@@ -17,7 +17,8 @@ enum ReleaseChannel: String, Codable, CaseIterable, Hashable {
         if prerelease == true ||
             version.range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
             title.range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
-            version.range(of: #"^v?\d+(?:\.\d+)*-"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            version.range(of: #"^v?\d+(?:\.\d+)*-"#, options: [.regularExpression, .caseInsensitive]) != nil ||
+            version.range(of: #"^v?\d+(?:[._]\d+)*[ab]\d*$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return self == .beta
         }
         return self == .stable && (prerelease == false ||

@@ -106,20 +106,35 @@ final class WatchStore: ObservableObject {
         scheduleRetry()
     }
 
-    func attachRepository(_ input: String, to id: String) -> Bool {
+    func attachRepository(_ input: String, to id: String) -> String? {
         guard let repo = repository(input), let index = apps.firstIndex(where: { $0.id == id }) else {
             notice = "invalid"
-            return false
+            return nil
         }
-        guard !apps.contains(where: { $0.id != id && $0.repo == repo }) else {
-            notice = "duplicate"
-            return false
+        if let other = apps.firstIndex(where: { $0.id != id && $0.repo == repo }) {
+            let imported = apps[index]
+            if let currentBundle = apps[other].bundleId, currentBundle.lowercased() != imported.bundleId?.lowercased() {
+                notice = "bundle-mismatch"
+                return nil
+            }
+            let existingID = apps[other].id
+            apps[other].name = imported.name ?? apps[other].name
+            apps[other].bundleId = imported.bundleId
+            apps[other].iconData = imported.iconData ?? apps[other].iconData
+            apps[other].importedVersion = imported.importedVersion ?? apps[other].importedVersion
+            if apps[other].installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                apps[other].installed = imported.installed
+            }
+            apps.remove(at: index)
+            notice = nil
+            save()
+            return existingID
         }
         apps[index].repo = repo
         apps[index].provider = .github
         notice = nil
         save()
-        return true
+        return id
     }
 
     func useImportedVersion(_ id: String) {
@@ -269,12 +284,13 @@ final class WatchStore: ObservableObject {
         if let release = result.release {
             apps[index].latest = release
             apps[index].feed = nil
-            if apps[index].name == nil, app.kind == .github, release.url.pathComponents.count > 2 {
-                apps[index].name = release.url.pathComponents[2]
-                    .replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
-            }
         }
         if let feed = result.feed { apps[index].feed = feed }
+        if let found = result.release ?? result.feed, apps[index].name == nil, app.kind == .github,
+           found.url.pathComponents.count > 2 {
+            apps[index].name = found.url.pathComponents[2]
+                .replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
+        }
         errors[id] = result.warning?.rawValue
         apps[index].retry = result.warning == .limited
         save()

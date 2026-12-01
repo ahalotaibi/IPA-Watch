@@ -86,7 +86,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testChannelAndLegacyMigrationInputs() throws {
-        for tag in ["v2.0.0-beta.2", "v2.0alpha2", "2.0.0-rc.1", "2.0rc1", "nightly", "2.0.0-preview"] {
+        for tag in ["v2.0.0-beta.2", "v2.0alpha2", "2.0.0-rc.1", "2.0rc1", "nightly", "2.0.0-preview", "2.3.3b"] {
             XCTAssertFalse(ReleaseChannel.stable.matches(tag, prerelease: false), tag)
         }
         XCTAssertTrue(ReleaseChannel.stable.matches("v2.0.0+beta-builder"))

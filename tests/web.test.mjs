@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { repository, status } from '../web/core.mjs';
 import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
-import { bulkRepositories, isAppIPA, normalizeSource } from '../web/imports.mjs';
+import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
 import { inspectIPA } from '../web/ipa.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
@@ -143,7 +143,7 @@ test('selects a stable release from real SideStore and LiveContainer entries', a
       assert.equal((await client.check(repo, null, null, 'beta')).release.tag, '0.7.0-alpha');
     }
   }
-  for (const tag of ['v2.0.0-beta.2', 'v2.0alpha2', '2.0.0-rc.1', '2.0rc1', 'nightly', '2.0.0-preview']) {
+  for (const tag of ['v2.0.0-beta.2', 'v2.0alpha2', '2.0.0-rc.1', '2.0rc1', 'nightly', '2.0.0-preview', '2.3.3b']) {
     assert.equal(matchesChannel(tag, 'stable', false), false, tag);
   }
   assert.ok(matchesChannel('v2.0.0+beta-builder', 'stable'));
@@ -231,6 +231,16 @@ test('reads an IPA binary plist and embedded icon without extracting files', asy
   assert.equal(info.importedVersion, '2.3.4');
   assert.match(info.icon, /^data:image\/png;base64,/);
   await assert.rejects(inspectIPA(new Blob(['not a zip'])), { message: 'ipaInvalid' });
+});
+
+test('linking imported metadata preserves the existing tracked repository and installed version', () => {
+  const existing = { repo: 'a/b', installed: '1.5', channel: 'beta', latest: { tag: '2.0' } };
+  const imported = { key: 'ipa:org.example', provider: 'ipa', bundleId: 'org.example',
+    name: 'Example', installed: '', importedVersion: '1.6' };
+  const tracked = [existing, imported];
+  assert.equal(linkImportedRepository(tracked, imported, 'a/b'), existing);
+  assert.deepEqual(tracked, [{ repo: 'a/b', installed: '1.5', channel: 'beta',
+    latest: { tag: '2.0' }, bundleId: 'org.example', name: 'Example', icon: undefined, importedVersion: '1.6' }]);
 });
 
 test('PWA precaches its local files and uses relative manifest paths', async () => {

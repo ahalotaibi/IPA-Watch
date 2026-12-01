@@ -60,6 +60,7 @@
 "use-installed" = "Use as installed version";
 "source-snapshot" = "Source snapshot. Import its URL to check for new versions.";
 "link-repo" = "Link a GitHub repository";
+"bundle-mismatch" = "That repository is already linked to a different bundle ID.";
 "download-share" = "Download and share the IPA";
 "download-failed" = "Could not download the IPA.";
 "automatic" = "Check for updates periodically";

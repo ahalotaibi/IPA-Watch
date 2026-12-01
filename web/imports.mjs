@@ -27,6 +27,23 @@ export function appName(app) {
   return app.name || app.repo?.split('/').at(-1)?.replace(/[-_]+/g, ' ') || app.bundleId;
 }
 
+export function linkImportedRepository(apps, imported, repo) {
+  const existing = apps.find(item => item !== imported && item.repo === repo);
+  if (!existing) {
+    imported.repo = repo;
+    imported.provider = 'github';
+    return imported;
+  }
+  if (existing.bundleId && existing.bundleId.toLowerCase() !== imported.bundleId?.toLowerCase()) return null;
+  existing.bundleId = imported.bundleId;
+  existing.name = imported.name ?? existing.name;
+  existing.icon = imported.icon ?? existing.icon;
+  existing.importedVersion = imported.importedVersion ?? existing.importedVersion;
+  if (!existing.installed.trim()) existing.installed = imported.installed;
+  apps.splice(apps.indexOf(imported), 1);
+  return existing;
+}
+
 export function normalizeSource(source, sourceURL) {
   if (!Array.isArray(source?.apps) || source.apps.length > 500) throw new Error('sourceInvalid');
   const items = new Map();

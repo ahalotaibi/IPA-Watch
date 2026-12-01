@@ -15,7 +15,7 @@ export function matchesChannel(tag, channel, prerelease, title = '') {
   const isNightly = development.test(version) || development.test(title);
   if (isNightly) return channel === 'nightly';
   const isBeta = prerelease === true || preview.test(version) || preview.test(title) ||
-    /^v?\d+(?:\.\d+)*-/i.test(version);
+    /^v?\d+(?:\.\d+)*-/i.test(version) || /^v?\d+(?:[._]\d+)*[ab]\d*$/i.test(version);
   if (isBeta) return channel === 'beta';
   // Public fallbacks don't provide GitHub's prerelease flag. Accept a clear version tag there.
   return channel === 'stable' && (prerelease === false || /^v?\d+(?:[._]\d+)*$/i.test(version));

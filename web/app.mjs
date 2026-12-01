@@ -1,6 +1,6 @@
 import { repository, status, githubURL } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
-import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
+import { appKey, appName, bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { inspectIPA } from './ipa.mjs';
 
 const words = {
@@ -29,6 +29,7 @@ const words = {
     sourceInvalid: 'The source is invalid or too large.', sourceUnavailable: 'Could not read the source URL. Try importing its JSON file.',
     ipaInvalid: 'Could not read the IPA metadata.', imported: 'Import finished', importFailed: 'Could not import',
     duplicateImport: 'No new apps to import.', noSource: 'Add a GitHub repository to check this app for updates.',
+    bundleMismatch: 'That repository is already linked to a different bundle ID.',
     sourceFile: 'Source snapshot. Import its URL to check for new versions.', importedVersion: 'IPA version',
     useInstalled: 'Use as installed version', linkRepository: 'Link repository', download: 'Download',
     shareUnavailable: 'File sharing is unavailable here. Use your device’s Files app.',
@@ -59,6 +60,7 @@ const words = {
     sourceInvalid: 'المصدر غير صالح أو حجمه كبير.', sourceUnavailable: 'تعذّرت قراءة الرابط. جرّب استيراد ملف JSON للمصدر.',
     ipaInvalid: 'تعذّرت قراءة معلومات ملف IPA.', imported: 'اكتمل الاستيراد', importFailed: 'تعذّر استيراد',
     duplicateImport: 'لا توجد تطبيقات جديدة للاستيراد.', noSource: 'أضف مستودع GitHub لفحص تحديثات هذا التطبيق.',
+    bundleMismatch: 'هذا المستودع مرتبط بالفعل بمعرّف تطبيق مختلف.',
     sourceFile: 'نسخة من ملف المصدر. استورد رابط المصدر لفحص الإصدارات الجديدة.', importedVersion: 'إصدار ملف IPA',
     useInstalled: 'استخدمه كإصدار مثبّت', linkRepository: 'اربط المستودع', download: 'تنزيل',
     shareUnavailable: 'مشاركة الملفات غير متاحة هنا. استخدم تطبيق الملفات على جهازك.',
@@ -308,15 +310,15 @@ function render() {
         document.activeElement?.blur();
         const repo = repository(input.value);
         importResult = null;
-        if (!repo || items.some(other => other !== item && other.repo === repo)) {
-          notice = repo ? 'duplicate' : 'invalid';
+        const linked = repo ? linkImportedRepository(items, item, repo) : null;
+        if (!linked) {
+          notice = repo ? 'bundleMismatch' : 'invalid';
           render();
           return;
         }
-        item.repo = repo;
-        item.provider = 'github';
+        notice = '';
         save();
-        void checkItem(item);
+        void checkItem(linked);
       };
       row.append(attach);
     } else if (item.provider === 'source' && !item.sourceURL) {
@@ -381,11 +383,12 @@ async function checkItem(item) {
       if (result.release) {
         item.latest = result.release;
         item.feed = null;
-        if (!item.name && item.provider === 'github' && githubURL(result.release.url)) {
-          item.name = new URL(result.release.url).pathname.split('/')[2]?.replace(/[-_]+/g, ' ');
-        }
       }
       if (result.feed) item.feed = result.feed;
+      const found = result.release ?? result.feed;
+      if (!item.name && found && item.provider === 'github' && githubURL(found.url)) {
+        item.name = new URL(found.url).pathname.split('/')[2]?.replace(/[-_]+/g, ' ');
+      }
       if (result.warning) {
         errors.set(item, result.warning.message);
         item.retry = result.warning.message === 'limited';

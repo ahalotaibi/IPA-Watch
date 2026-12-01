@@ -343,10 +343,10 @@ struct WatchView: View {
     }
 
     private func attach(_ app: TrackedApp) {
-        if store.attachRepository(attachedRepo, to: app.id) {
+        if let linked = store.attachRepository(attachedRepo, to: app.id) {
             field = nil
             attachID = nil
-            Task { await store.check(app.id) }
+            Task { await store.check(linked) }
         }
     }
 
