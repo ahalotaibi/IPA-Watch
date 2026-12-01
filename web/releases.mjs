@@ -56,7 +56,7 @@ export class ReleaseClient {
   #feedUnavailable = false;
   blockedUntil = 0;
 
-  constructor(fetcher = fetch, clock = Date.now, parseAtom = atomRelease) {
+  constructor(fetcher = globalThis.fetch.bind(globalThis), clock = Date.now, parseAtom = atomRelease) {
     this.fetcher = fetcher;
     this.clock = clock;
     this.parseAtom = parseAtom;

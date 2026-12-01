@@ -127,11 +127,27 @@ test('does not repeat a feed request blocked by browser CORS', async () => {
   assert.equal(urls.length, 2);
 });
 
+test('calls the browser fetch function with its global receiver', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = function () {
+    assert.equal(this, globalThis);
+    return Promise.resolve(new Response('', { status: 404 }));
+  };
+  try {
+    await assert.rejects(new ReleaseClient().check('a/b'), { message: 'missing' });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('PWA precaches its local files and uses relative manifest paths', async () => {
   let install;
   const root = new URL('../web/', import.meta.url);
   vm.runInNewContext(await readFile(new URL('sw.js', root), 'utf8'), {
-    self: { addEventListener: (name, callback) => { if (name === 'install') install = callback; } },
+    self: {
+      addEventListener: (name, callback) => { if (name === 'install') install = callback; },
+      skipWaiting: async () => {}
+    },
     caches: { open: async () => ({ addAll: files => Promise.all(files.map(file => access(new URL(file, root)))) }) }
   });
   let work;
