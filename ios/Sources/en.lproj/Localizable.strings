@@ -15,8 +15,8 @@
 "unknown" = "Version comparison unavailable";
 "invalid" = "Enter owner/repository or a GitHub repository URL.";
 "duplicate" = "You already track this repository.";
-"missing" = "No public stable release found.";
-"limited" = "GitHub rate limit reached. Try again later.";
+"missing" = "No public release found for this channel.";
+"limited" = "GitHub rate limit reached. Affected checks will retry after the reset.";
 "failed" = "Could not reach GitHub. Try again.";
 "storage" = "Local data could not be read or saved.";
 "settings" = "GitHub settings";
@@ -30,5 +30,11 @@
 "unauthorized" = "GitHub rejected the token. Replace or clear it in Settings.";
 "forbidden" = "GitHub denied access to this repository.";
 "GitHub API requests paused until %@" = "GitHub API requests paused until %@";
-"feed" = "From GitHub’s Atom feed. May include prereleases.";
+"feed" = "From GitHub’s Atom feed.";
+"redirect" = "From GitHub’s latest-release redirect.";
+"channel" = "Release channel";
+"stable" = "Stable";
+"beta" = "Beta";
+"nightly" = "Nightly";
+"done" = "Done";
 "edit" = "Edit installed version";

@@ -1,5 +1,39 @@
 import Foundation
 
+enum ReleaseChannel: String, Codable, CaseIterable, Hashable {
+    case stable, beta, nightly
+
+    func matches(_ tag: String, prerelease: Bool? = nil, title: String = "") -> Bool {
+        guard !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard title.range(of: #"\b(?:do not use|withdrawn|recalled|yanked)\b"#,
+                          options: [.regularExpression, .caseInsensitive]) == nil else { return false }
+        let version = String(tag.prefix(while: { $0 != "+" }))
+        let development = #"(?:^|[^a-z])(?:nightly|dev|canary|snapshot|experimental)(?=$|[^a-z])"#
+        let preview = #"(?:^|[^a-z])(?:pre[-_. ]?release|preview|alpha|beta|rc|release[-_. ]?candidate|testflight)(?=$|[^a-z])"#
+        if version.range(of: development, options: [.regularExpression, .caseInsensitive]) != nil ||
+            title.range(of: development, options: [.regularExpression, .caseInsensitive]) != nil {
+            return self == .nightly
+        }
+        if prerelease == true ||
+            version.range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
+            title.range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
+            version.range(of: #"^v?\d+(?:\.\d+)*-"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return self == .beta
+        }
+        return self == .stable && (prerelease == false ||
+            version.range(of: #"^v?\d+(?:[._]\d+)*$"#, options: [.regularExpression, .caseInsensitive]) != nil)
+    }
+}
+
+func releaseTag(_ url: URL, repo: String) -> String? {
+    guard githubURL(url),
+          let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+          let marker = path.range(of: "/releases/tag/"),
+          path[..<marker.lowerBound].lowercased() == "/" + repo,
+          let tag = path[marker.upperBound...].removingPercentEncoding, !tag.isEmpty else { return nil }
+    return tag
+}
+
 struct RateLimit {
     let limited: Bool
     let retryAt: Date
@@ -12,9 +46,12 @@ struct RateLimit {
             (exhausted || retry?.isEmpty == false || message.localizedCaseInsensitiveContains("rate limit"))
         guard limited || exhausted else { return nil }
         var dates: [Date] = []
+        var resetDate: Date?
         if exhausted, let reset = response.value(forHTTPHeaderField: "X-RateLimit-Reset"),
            let seconds = Int64(reset.trimmingCharacters(in: .whitespaces)), seconds > 0 {
-            dates.append(Date(timeIntervalSince1970: TimeInterval(seconds)))
+            let date = Date(timeIntervalSince1970: TimeInterval(seconds))
+            resetDate = date
+            dates.append(date)
         }
         if let retry {
             if let delay = Int64(retry), delay >= 0 {
@@ -27,7 +64,9 @@ struct RateLimit {
                 if let date = formatter.date(from: retry) { dates.append(date) }
             }
         }
-        retryAt = dates.filter { $0 > now }.max() ?? now.addingTimeInterval(60)
+        let future = dates.filter { $0 > now }.max()
+        if future == nil, !limited, let resetDate, resetDate <= now { return nil }
+        retryAt = future ?? now.addingTimeInterval(60)
     }
 }
 
@@ -41,6 +80,21 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
+    }
+}
+
+private struct GitHubRelease: Decodable {
+    let tag: String
+    let url: URL
+    let name: String?
+    let draft: Bool
+    let prerelease: Bool
+    let assets: [Release.Asset]
+
+    enum CodingKeys: String, CodingKey {
+        case tag = "tag_name"
+        case url = "html_url"
+        case name, draft, prerelease, assets
     }
 }
 
@@ -64,40 +118,43 @@ final class ReleaseClient {
         blockedUntil = token == nil ? anonymousReset : nil
     }
 
-    func check(_ repo: String, cached: Release?, feed: Release?) async -> ReleaseResult {
+    func check(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel) async -> ReleaseResult {
         guard let repo = repository(repo) else { return ReleaseResult(warning: .missing) }
-        if let existing = pending[repo] { return await existing.value }
+        let key = repo + ":" + channel.rawValue
+        if let existing = pending[key] { return await existing.value }
         let previous = lastRequest
         let task = Task {
             if let previous { _ = await previous.value }
-            return await resolve(repo, cached: cached, feed: feed)
+            return await resolve(repo, cached: cached, feed: feed, channel: channel)
         }
-        pending[repo] = task
+        pending[key] = task
         lastRequest = task
-        lastRequestID = repo
+        lastRequestID = key
         let result = await task.value
-        pending[repo] = nil
-        if lastRequestID == repo {
+        pending[key] = nil
+        if lastRequestID == key {
             lastRequest = nil
             lastRequestID = nil
         }
         return result
     }
 
-    private func resolve(_ repo: String, cached: Release?, feed: Release?) async -> ReleaseResult {
+    private func resolve(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel) async -> ReleaseResult {
         let now = clock()
-        if let cached, let checked = cached.checked, (0..<900).contains(now.timeIntervalSince(checked)) {
+        if let blockedUntil, blockedUntil <= now { self.blockedUntil = nil }
+        let current = cached?.channel == channel ? cached : nil
+        if let cached = current, let checked = cached.checked, (0..<900).contains(now.timeIntervalSince(checked)) {
             return ReleaseResult(release: cached)
         }
         let warning: WatchError
         do {
             if let blockedUntil, blockedUntil > now { throw WatchError.limited }
-            return ReleaseResult(release: try await fetchRelease(repo, cached: cached))
+            return ReleaseResult(release: try await fetchRelease(repo, cached: current, channel: channel))
         } catch {
             warning = (error as? WatchError) ?? .failed
             if [.missing, .unauthorized, .forbidden].contains(warning) { return ReleaseResult(warning: warning) }
         }
-        if let feed, let checked = feed.checked, (0..<300).contains(now.timeIntervalSince(checked)) {
+        if let feed, feed.channel == channel, let checked = feed.checked, (0..<300).contains(now.timeIntervalSince(checked)) {
             return ReleaseResult(feed: feed, warning: warning)
         }
         let url = URL(string: "https://github.com/\(repo)/releases.atom")!
@@ -105,17 +162,31 @@ final class ReleaseClient {
         do {
             let (data, response) = try await session.data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 200,
-               let feed = AtomRelease.parse(data, repo: repo, checked: clock()) {
+               let feed = AtomRelease.parse(data, repo: repo, checked: clock(), channel: channel) {
                 return ReleaseResult(feed: feed, warning: warning)
             }
         } catch {
             // Keep the API warning and the installed app's last cached release.
         }
+        if channel == .stable, let redirected = await redirectedRelease(repo) {
+            return ReleaseResult(feed: redirected, warning: warning)
+        }
         return ReleaseResult(warning: warning)
     }
 
-    private func fetchRelease(_ repo: String, cached: Release?) async throws -> Release {
-        let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
+    private func redirectedRelease(_ repo: String) async -> Release? {
+        let url = URL(string: "https://github.com/\(repo)/releases/latest")!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.httpMethod = "HEAD"
+        guard let (_, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let finalURL = http.url, let tag = releaseTag(finalURL, repo: repo),
+              ReleaseChannel.stable.matches(tag) else { return nil }
+        return Release(tag: tag, url: finalURL, assets: [], checked: clock(), channel: .stable, source: "redirect")
+    }
+
+    private func fetchRelease(_ repo: String, cached: Release?, channel: ReleaseChannel) async throws -> Release {
+        let url = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=100")!
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue(cached?.etag, forHTTPHeaderField: "If-None-Match")
@@ -140,11 +211,13 @@ final class ReleaseClient {
         case 200: break
         default: throw WatchError.failed
         }
-        let decoded = try JSONDecoder().decode(Release.self, from: data)
-        guard !decoded.tag.isEmpty, githubURL(decoded.url) else { throw WatchError.failed }
+        let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
+        guard let decoded = releases.first(where: {
+            !$0.draft && githubURL($0.url) && channel.matches($0.tag, prerelease: $0.prerelease, title: $0.name ?? "")
+        }) else { throw WatchError.missing }
         let assets = decoded.assets.filter { $0.name.lowercased().hasSuffix(".ipa") && githubURL($0.url) }
         return Release(tag: decoded.tag, url: decoded.url, assets: assets, checked: now,
-                       etag: http.value(forHTTPHeaderField: "ETag"))
+                       etag: http.value(forHTTPHeaderField: "ETag"), channel: channel)
     }
 }
 
@@ -152,17 +225,21 @@ final class AtomRelease: NSObject, XMLParserDelegate {
     private static let namespace = "http://www.w3.org/2005/Atom"
     private let repo: String
     private let checked: Date
+    private let channel: ReleaseChannel
     private var elements: [String] = []
     private var result: Release?
+    private var links: [URL] = []
+    private var title = ""
 
-    private init(repo: String, checked: Date) {
+    private init(repo: String, checked: Date, channel: ReleaseChannel) {
         self.repo = repo
         self.checked = checked
+        self.channel = channel
     }
 
-    static func parse(_ data: Data, repo: String, checked: Date) -> Release? {
+    static func parse(_ data: Data, repo: String, checked: Date, channel: ReleaseChannel = .stable) -> Release? {
         let parser = XMLParser(data: data)
-        let reader = AtomRelease(repo: repo, checked: checked)
+        let reader = AtomRelease(repo: repo, checked: checked, channel: channel)
         parser.shouldProcessNamespaces = true
         parser.shouldResolveExternalEntities = false
         parser.delegate = reader
@@ -172,17 +249,29 @@ final class AtomRelease: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
                 qualifiedName: String?, attributes: [String: String]) {
         elements.append(namespaceURI == Self.namespace ? elementName : "")
-        guard elements == ["feed", "entry", "link"], result == nil,
-              attributes["rel"] == nil || attributes["rel"] == "alternate",
-              let href = attributes["href"], let url = URL(string: href), githubURL(url),
-              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-              let marker = path.range(of: "/releases/tag/"),
-              path[..<marker.lowerBound].lowercased() == "/" + repo,
-              let tag = path[marker.upperBound...].removingPercentEncoding, !tag.isEmpty else { return }
-        result = Release(tag: tag, url: url, assets: [], checked: checked)
+        if elements == ["feed", "entry"] {
+            links.removeAll()
+            title = ""
+        } else if elements == ["feed", "entry", "link"], result == nil,
+                  attributes["rel"] == nil || attributes["rel"] == "alternate",
+                  let href = attributes["href"], let url = URL(string: href) {
+            links.append(url)
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if elements == ["feed", "entry", "title"] { title += string }
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
+        if elements == ["feed", "entry"], result == nil {
+            for url in links {
+                if let tag = releaseTag(url, repo: repo), channel.matches(tag, title: title) {
+                    result = Release(tag: tag, url: url, assets: [], checked: checked, channel: channel, source: "atom")
+                    break
+                }
+            }
+        }
         elements.removeLast()
     }
 }

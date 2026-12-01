@@ -57,9 +57,51 @@ final class CoreTests: XCTestCase {
           </entry>
         </feed>
         """
-        let feed = AtomRelease.parse(Data(xml.utf8), repo: "a/b", checked: Date())
+        let feed = AtomRelease.parse(Data(xml.utf8), repo: "a/b", checked: Date(), channel: .beta)
         XCTAssertEqual(feed?.tag, "v2/beta")
         XCTAssertEqual(feed?.assets.count, 0)
         XCTAssertNil(AtomRelease.parse(Data(xml.utf8), repo: "missing/repo", checked: Date()))
+    }
+
+    func testRealFeedEntriesForSideStoreAndLiveContainer() throws {
+        struct Sample: Decodable {
+            struct Entry: Decodable { let title: String; let url: String }
+            let repo: String
+            let stable: String
+            let entries: [Entry]
+        }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "release-channels", withExtension: "json"))
+        let samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: url))
+        for sample in samples {
+            let entries = sample.entries.map {
+                "<entry><title>\($0.title)</title><link rel=\"alternate\" href=\"\($0.url)\"/></entry>"
+            }.joined()
+            let data = Data("<feed xmlns=\"http://www.w3.org/2005/Atom\">\(entries)</feed>".utf8)
+            XCTAssertEqual(AtomRelease.parse(data, repo: sample.repo, checked: Date())?.tag, sample.stable)
+            XCTAssertEqual(AtomRelease.parse(data, repo: sample.repo, checked: Date(), channel: .nightly)?.tag, "nightly")
+            if sample.repo == "sidestore/sidestore" {
+                XCTAssertEqual(AtomRelease.parse(data, repo: sample.repo, checked: Date(), channel: .beta)?.tag, "0.7.0-alpha")
+            }
+        }
+    }
+
+    func testChannelAndLegacyMigrationInputs() throws {
+        for tag in ["v2.0.0-beta.2", "v2.0alpha2", "2.0.0-rc.1", "2.0rc1", "nightly", "2.0.0-preview"] {
+            XCTAssertFalse(ReleaseChannel.stable.matches(tag, prerelease: false), tag)
+        }
+        XCTAssertTrue(ReleaseChannel.stable.matches("v2.0.0+beta-builder"))
+        XCTAssertFalse(ReleaseChannel.stable.matches("2.0.0", prerelease: true))
+        let json = Data(#"[{"repo":"a/b","installed":"3.8.13","latest":null}]"#.utf8)
+        let existing = try JSONDecoder().decode([TrackedApp].self, from: json)
+        XCTAssertEqual(existing.first?.installed, "3.8.13")
+        XCTAssertEqual(existing.first?.selectedChannel, .stable)
+    }
+
+    func testExpiredSuccessfulResetDoesNotRestartCooldown() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let url = try XCTUnwrap(URL(string: "https://api.github.com"))
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+            headerFields: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1799999999"]))
+        XCTAssertNil(RateLimit(response: response, message: "", now: now))
     }
 }

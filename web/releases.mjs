@@ -2,6 +2,23 @@ import { githubURL, repository } from './core.mjs';
 
 const apiTTL = 15 * 60_000;
 const feedTTL = 5 * 60_000;
+export const channels = ['stable', 'beta', 'nightly'];
+
+export function matchesChannel(tag, channel, prerelease, title = '') {
+  if (typeof tag !== 'string' || !tag.trim()) return false;
+  if (/\b(?:do not use|withdrawn|recalled|yanked)\b/i.test(title)) return false;
+  // Build metadata does not change a version's release channel.
+  const version = tag.split('+', 1)[0];
+  const development = /(?:^|[^a-z])(?:nightly|dev|canary|snapshot|experimental)(?=$|[^a-z])/i;
+  const preview = /(?:^|[^a-z])(?:pre[-_. ]?release|preview|alpha|beta|rc|release[-_. ]?candidate|testflight)(?=$|[^a-z])/i;
+  const isNightly = development.test(version) || development.test(title);
+  if (isNightly) return channel === 'nightly';
+  const isBeta = prerelease === true || preview.test(version) || preview.test(title) ||
+    /^v?\d+(?:\.\d+)*-/i.test(version);
+  if (isBeta) return channel === 'beta';
+  // Public fallbacks don't provide GitHub's prerelease flag. Accept a clear version tag there.
+  return channel === 'stable' && (prerelease === false || /^v?\d+(?:[._]\d+)*$/i.test(version));
+}
 
 function fresh(release, now, ttl) {
   const age = now - Date.parse(release?.checked);
@@ -23,27 +40,38 @@ export function rateLimit(headers, status, message, now) {
   const retry = !retryAfter ? 0 : /^\d+$/.test(retryAfter)
     ? now + Number(retryAfter) * 1000 : Date.parse(retryAfter);
   const until = Math.max(...[reset, retry].filter(value => Number.isFinite(value) && value > now), 0);
+  if (!until && !limited && reset > 0 && reset <= now) return null;
   return { limited, retryAt: until || now + 60_000 };
 }
 
-function atomRelease(xml, repo, now) {
+export function releaseTag(url, repo) {
+  if (!githubURL(url)) return null;
+  const path = new URL(url).pathname;
+  const marker = '/releases/tag/';
+  const index = path.indexOf(marker);
+  if (index < 0 || path.slice(0, index).toLowerCase() !== '/' + repo) return null;
+  try { return decodeURIComponent(path.slice(index + marker.length)) || null; }
+  catch { return null; }
+}
+
+export function atomRelease(xml, repo, now, channel) {
   const document = new DOMParser().parseFromString(xml, 'application/xml');
   const namespace = 'http://www.w3.org/2005/Atom';
   if (document.documentElement.localName !== 'feed' ||
       document.documentElement.namespaceURI !== namespace) throw releaseError('failed');
   for (const entry of document.documentElement.children) {
     if (entry.localName !== 'entry' || entry.namespaceURI !== namespace) continue;
+    const title = [...entry.children].find(child => child.localName === 'title' &&
+      child.namespaceURI === namespace)?.textContent ?? '';
     for (const link of entry.children) {
       if (link.localName !== 'link' || link.namespaceURI !== namespace) continue;
       const rel = link.getAttribute('rel');
       const url = link.getAttribute('href');
-      if (rel && rel !== 'alternate' || !githubURL(url)) continue;
-      const path = new URL(url).pathname;
-      const marker = '/releases/tag/';
-      const index = path.indexOf(marker);
-      if (index < 0 || path.slice(0, index).toLowerCase() !== '/' + repo) continue;
-      const tag = decodeURIComponent(path.slice(index + marker.length));
-      if (tag) return { tag, url, assets: [], checked: new Date(now).toISOString() };
+      if (rel && rel !== 'alternate') continue;
+      const tag = releaseTag(url, repo);
+      if (matchesChannel(tag, channel, undefined, title)) {
+        return { tag, url, channel, source: 'atom', assets: [], checked: new Date(now).toISOString() };
+      }
     }
   }
   throw releaseError('missing');
@@ -54,6 +82,7 @@ export class ReleaseClient {
   #queue = Promise.resolve();
   #pending = new Map();
   #feedUnavailable = false;
+  #redirectUnavailable = false;
   blockedUntil = 0;
 
   constructor(fetcher = globalThis.fetch.bind(globalThis), clock = Date.now, parseAtom = atomRelease) {
@@ -69,50 +98,67 @@ export class ReleaseClient {
     this.blockedUntil = 0;
   }
 
-  check(repo, cached, feed) {
-    const key = repository(repo);
-    if (!key) return Promise.reject(releaseError('missing'));
+  check(repo, cached, feed, channel = 'stable') {
+    const canonical = repository(repo);
+    if (!canonical || !channels.includes(channel)) return Promise.reject(releaseError('missing'));
+    const key = canonical + ':' + channel;
     if (this.#pending.has(key)) return this.#pending.get(key);
-    const work = this.#queue.then(() => this.#check(key, cached, feed));
+    const work = this.#queue.then(() => this.#check(canonical, cached, feed, channel));
     this.#queue = work.catch(() => {});
     const tracked = work.finally(() => this.#pending.delete(key));
     this.#pending.set(key, tracked);
     return tracked;
   }
 
-  async #check(repo, cached, feed) {
+  async #check(repo, cached, feed, channel) {
     const now = this.clock();
-    if (fresh(cached, now, apiTTL)) return { release: cached };
+    if (this.blockedUntil <= now) this.blockedUntil = 0;
+    const current = cached?.channel === channel ? cached : undefined;
+    if (fresh(current, now, apiTTL)) return { release: current };
     let warning;
     try {
       if (this.blockedUntil > now) throw releaseError('limited', this.blockedUntil);
-      return { release: await this.#request(repo, cached) };
+      return { release: await this.#request(repo, current, channel) };
     } catch (error) {
       warning = ['limited', 'missing', 'unauthorized', 'forbidden'].includes(error.message)
         ? error : releaseError('failed');
-      if (['unauthorized', 'forbidden', 'missing'].includes(warning.message)) throw warning;
+      if (['unauthorized', 'forbidden'].includes(warning.message)) throw warning;
     }
 
-    if (fresh(feed, now, feedTTL)) return { feed, warning };
-    if (this.#feedUnavailable) throw warning;
-    try {
-      const response = await this.fetcher(`https://github.com/${repo}/releases.atom`, {
-        credentials: 'omit', signal: AbortSignal.timeout(5000)
-      });
-      if (!response.ok) throw warning;
-      return { feed: this.parseAtom(await response.text(), repo, this.clock()), warning };
-    } catch (error) {
-      // A browser usually reports CORS denial as a network TypeError. Avoid repeating it for every repo.
-      if (error instanceof TypeError) this.#feedUnavailable = true;
-      throw warning;
+    if (feed?.channel === channel && fresh(feed, now, feedTTL)) return { feed, warning };
+    if (!this.#feedUnavailable && warning.message !== 'missing') {
+      try {
+        const response = await this.fetcher(`https://github.com/${repo}/releases.atom`, {
+          credentials: 'omit', signal: AbortSignal.timeout(5000)
+        });
+        if (response.ok) return { feed: this.parseAtom(await response.text(), repo, this.clock(), channel), warning };
+      } catch (error) {
+        // A browser usually reports CORS denial as a network TypeError.
+        if (error instanceof TypeError) this.#feedUnavailable = true;
+      }
     }
+    if (channel === 'stable' && !this.#redirectUnavailable && warning.message !== 'missing') {
+      try {
+        const response = await this.fetcher(`https://github.com/${repo}/releases/latest`, {
+          method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5000)
+        });
+        const tag = response.redirected && response.ok ? releaseTag(response.url, repo) : null;
+        if (matchesChannel(tag, channel)) {
+          return { feed: { tag, url: response.url, assets: [], channel, source: 'redirect',
+            checked: new Date(this.clock()).toISOString() }, warning };
+        }
+      } catch (error) {
+        if (error instanceof TypeError) this.#redirectUnavailable = true;
+      }
+    }
+    throw warning;
   }
 
-  async #request(repo, cached) {
+  async #request(repo, cached, channel) {
     const headers = { Accept: 'application/vnd.github+json' };
     if (this.#token) headers.Authorization = `Bearer ${this.#token}`;
     if (cached?.etag) headers['If-None-Match'] = cached.etag;
-    const response = await this.fetcher(`https://api.github.com/repos/${repo}/releases/latest`, {
+    const response = await this.fetcher(`https://api.github.com/repos/${repo}/releases?per_page=100`, {
       headers, cache: 'no-store', credentials: 'omit', redirect: this.#token ? 'error' : 'follow',
       signal: AbortSignal.timeout(10000)
     });
@@ -129,11 +175,14 @@ export class ReleaseClient {
     if (response.status === 403) throw releaseError('forbidden');
     if (response.status === 404) throw releaseError('missing');
     if (!response.ok) throw releaseError('failed');
-    const data = await response.json();
-    if (typeof data.tag_name !== 'string' || !data.tag_name || !githubURL(data.html_url)) throw releaseError('failed');
+    const releases = await response.json();
+    if (!Array.isArray(releases)) throw releaseError('failed');
+    const data = releases.find(item => !item.draft && githubURL(item.html_url) &&
+      matchesChannel(item.tag_name, channel, item.prerelease === true, item.name ?? ''));
+    if (!data) throw releaseError('missing');
     return {
       tag: data.tag_name, url: data.html_url, checked: new Date(now).toISOString(),
-      etag: response.headers.get('etag'),
+      etag: response.headers.get('etag'), channel,
       assets: (data.assets ?? []).filter(item => /\.ipa$/i.test(item.name) && githubURL(item.browser_download_url))
         .map(item => ({ name: item.name, url: item.browser_download_url }))
     };

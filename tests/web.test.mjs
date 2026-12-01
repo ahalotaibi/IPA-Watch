@@ -3,7 +3,7 @@ import { readFile, access } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import { repository, status } from '../web/core.mjs';
-import { rateLimit, ReleaseClient } from '../web/releases.mjs';
+import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -27,15 +27,15 @@ test('compares numeric versions, prereleases, and unknown tags', () => {
 
 test('reads stable release and filters assets to GitHub IPA links', async () => {
   const client = new ReleaseClient(async url => {
-    assert.equal(url, 'https://api.github.com/repos/owner/repo/releases/latest');
-    return Response.json({
+    assert.equal(url, 'https://api.github.com/repos/owner/repo/releases?per_page=100');
+    return Response.json([{
       tag_name: 'v2', html_url: 'https://github.com/owner/repo/releases/tag/v2',
       assets: [
         { name: 'App.IPA', browser_download_url: 'https://github.com/owner/repo/releases/download/v2/App.IPA' },
         { name: 'Readme.txt', browser_download_url: 'https://github.com/other' },
         { name: 'Other.ipa', browser_download_url: 'https://elsewhere.example/app.ipa' }
       ]
-    });
+    }]);
   });
   const { release: result } = await client.check('owner/repo');
   assert.equal(result.tag, 'v2');
@@ -72,9 +72,9 @@ test('shares concurrent requests, uses fresh data and revalidates with an ETag',
     calls++;
     assert.equal(options.headers.Authorization, 'Bearer test_token');
     assert.equal(options.redirect, 'error');
-    if (calls === 1) return Response.json({
+    if (calls === 1) return Response.json([{
       tag_name: 'v2', html_url: 'https://github.com/a/b/releases/tag/v2', assets: []
-    }, { headers: { etag: '"release-v2"' } });
+    }], { headers: { etag: '"release-v2"' } });
     assert.equal(options.headers['If-None-Match'], '"release-v2"');
     return new Response(null, { status: 304 });
   }, () => now);
@@ -103,14 +103,14 @@ test('backs off across repos while public Atom requests omit the token', async (
     assert.equal(options.headers, undefined);
     assert.equal(options.credentials, 'omit');
     return new Response('<feed/>');
-  }, () => now, (_text, repo) => ({ tag: 'v2-rc', url: `https://github.com/${repo}/releases/tag/v2-rc`,
+  }, () => now, (_text, repo, _checked, channel) => ({ tag: 'v2', channel, url: `https://github.com/${repo}/releases/tag/v2`,
     checked: new Date(now).toISOString(), assets: [] }));
   client.setToken('test_token');
   const [one, two] = await Promise.all([client.check('a/b'), client.check('c/d')]);
   assert.equal(apiCalls.length, 1);
   assert.equal(feedCalls.length, 2);
   assert.equal(one.warning.retryAt, now + 120_000);
-  assert.equal(two.feed.tag, 'v2-rc');
+  assert.equal(two.feed.tag, 'v2');
   assert.equal((await client.check('a/b', null, one.feed)).feed, one.feed);
   assert.equal(feedCalls.length, 2);
 });
@@ -124,7 +124,62 @@ test('does not repeat a feed request blocked by browser CORS', async () => {
   });
   await assert.rejects(client.check('a/b'), { message: 'limited' });
   await assert.rejects(client.check('c/d'), { message: 'limited' });
-  assert.equal(urls.length, 2);
+  assert.equal(urls.length, 3);
+});
+
+test('selects a stable release from real SideStore and LiveContainer entries', async () => {
+  const samples = JSON.parse(await readFile(new URL('./fixtures/release-channels.json', import.meta.url), 'utf8'));
+  for (const { repo, stable, entries } of samples) {
+    assert.equal(entries.find(item => matchesChannel(item.tag, 'stable', undefined, item.title))?.tag, stable);
+    const client = new ReleaseClient(async () => Response.json(entries.filter(item => item.tag !== 'altstore-design-backup').map(item => ({
+      tag_name: item.tag, name: item.title, html_url: item.url, draft: false,
+      prerelease: ['nightly', 'alpha'].includes(item.tag), assets: []
+    }))));
+    assert.equal((await client.check(repo)).release.tag, stable);
+    assert.equal((await client.check(repo, null, null, 'nightly')).release.tag, 'nightly');
+    if (repo === 'sidestore/sidestore') {
+      assert.equal((await client.check(repo, null, null, 'beta')).release.tag, '0.7.0-alpha');
+    }
+  }
+  for (const tag of ['v2.0.0-beta.2', 'v2.0alpha2', '2.0.0-rc.1', '2.0rc1', 'nightly', '2.0.0-preview']) {
+    assert.equal(matchesChannel(tag, 'stable', false), false, tag);
+  }
+  assert.ok(matchesChannel('v2.0.0+beta-builder', 'stable'));
+  assert.equal(matchesChannel('2.0.0', 'stable', true), false);
+});
+
+test('validates stable redirect targets and skips them for other channels', async () => {
+  let redirects = 0;
+  const client = new ReleaseClient(async (url, options) => {
+    if (url.startsWith('https://api.github.com/')) return new Response('', { status: 429 });
+    if (url.endsWith('.atom')) return new Response('', { status: 404 });
+    redirects++;
+    assert.equal(options.method, 'HEAD');
+    return { ok: true, redirected: true,
+      url: url.replace('/releases/latest', url.includes('/side/') ? '/releases/tag/v2-alpha' : '/releases/tag/v2') };
+  });
+  await assert.rejects(client.check('side/app'), { message: 'limited' });
+  assert.equal((await client.check('live/app')).feed.source, 'redirect');
+  await assert.rejects(client.check('live/app', null, null, 'beta'), { message: 'limited' });
+  assert.equal(redirects, 2);
+});
+
+test('retries after the cooldown and ignores an expired reset on success', async () => {
+  let now = Date.UTC(2026, 0, 1), requests = 0;
+  const client = new ReleaseClient(async url => {
+    if (!url.startsWith('https://api.github.com/')) return new Response('', { status: 404 });
+    requests++;
+    if (requests === 1) return new Response('', { status: 429, headers: { 'retry-after': '1' } });
+    return Response.json([{ tag_name: 'v2', html_url: 'https://github.com/a/b/releases/tag/v2', assets: [] }],
+      { headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((now - 1000) / 1000) } });
+  }, () => now);
+  await assert.rejects(client.check('a/b'), { message: 'limited' });
+  await assert.rejects(client.check('a/b'), { message: 'limited' });
+  assert.equal(requests, 1);
+  now += 1000;
+  assert.equal((await client.check('a/b')).release.tag, 'v2');
+  assert.equal(requests, 2);
+  assert.equal(client.blockedUntil, 0);
 });
 
 test('calls the browser fetch function with its global receiver', async () => {

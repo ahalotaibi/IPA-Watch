@@ -15,8 +15,8 @@
 "unknown" = "تعذّرت مقارنة الإصدارين";
 "invalid" = "أدخل owner/repository أو رابط مستودع GitHub.";
 "duplicate" = "أنت تتابع هذا المستودع بالفعل.";
-"missing" = "لم يُعثر على إصدار مستقر عام.";
-"limited" = "بلغت حد طلبات GitHub. جرّب لاحقاً.";
+"missing" = "لم يُعثر على إصدار عام لهذه القناة.";
+"limited" = "بلغت حد طلبات GitHub. سيُعاد الفحص بعد إعادة الضبط.";
 "failed" = "تعذّر الاتصال بـ GitHub. حاول مرة أخرى.";
 "storage" = "تعذّرت قراءة البيانات المحلية أو حفظها.";
 "settings" = "إعدادات GitHub";
@@ -30,7 +30,13 @@
 "unauthorized" = "رفض GitHub الرمز. استبدله أو امسحه من الإعدادات.";
 "forbidden" = "رفض GitHub الوصول إلى هذا المستودع.";
 "GitHub API requests paused until %@" = "طلبات GitHub متوقفة مؤقتاً حتى %@";
-"feed" = "من موجز Atom في GitHub وقد يتضمن إصدارات تجريبية.";
+"feed" = "من موجز Atom في GitHub.";
+"redirect" = "من رابط أحدث إصدار في GitHub.";
+"channel" = "قناة الإصدار";
+"stable" = "مستقر";
+"beta" = "تجريبي";
+"nightly" = "ليلي";
+"done" = "تم";
 "edit" = "عدّل الإصدار المثبّت";
 "Latest release: %@" = "آخر إصدار: %@";
 "Last successful check: %@" = "آخر فحص ناجح: %@";

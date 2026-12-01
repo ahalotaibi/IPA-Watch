@@ -17,7 +17,12 @@
 <p id="intro"></p>
 <form id="add">
 <label><span id="repo-label"></span><input id="repo" dir="ltr" placeholder="owner/repository" required maxlength="220" autocapitalize="none" spellcheck="false"></label>
-<label><span id="version-label"></span><input id="version" dir="ltr" placeholder="1.2.0" maxlength="100" spellcheck="false"></label>
+<label><span id="version-label"></span><input id="version" dir="ltr" placeholder="1.2.0" maxlength="100" spellcheck="false" enterkeyhint="done"></label>
+<label><span id="channel-label"></span><select id="channel">
+<option value="stable">Stable</option>
+<option value="beta">Beta</option>
+<option value="nightly">Nightly</option>
+</select></label>
 <button id="add-label"></button>
 </form>
 <p id="notice" role="status"></p>

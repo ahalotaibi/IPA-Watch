@@ -6,6 +6,10 @@ struct TrackedApp: Identifiable, Codable {
     var installed: String
     var latest: Release?
     var feed: Release? = nil
+    var channel: ReleaseChannel? = nil
+    var retry: Bool? = nil
+
+    var selectedChannel: ReleaseChannel { channel ?? .stable }
 }
 
 struct Release: Codable {
@@ -25,11 +29,13 @@ struct Release: Codable {
     let assets: [Asset]
     var checked: Date? = nil
     var etag: String? = nil
+    var channel: ReleaseChannel? = nil
+    var source: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked, etag
+        case assets, checked, etag, channel, source
     }
 }
 

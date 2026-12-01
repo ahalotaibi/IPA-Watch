@@ -1,4 +1,4 @@
-const cacheName = 'ipa-watch-shell-v3';
+const cacheName = 'ipa-watch-shell-v4';
 const files = ['./', './index.html', './style.css', './core.mjs', './app.mjs',
   './releases.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
