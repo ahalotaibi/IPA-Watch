@@ -1,0 +1,11 @@
+*.xcodeproj/
+DerivedData/
+dist/
+.DS_Store
+*.p12
+*.pfx
+*.mobileprovision
+*.pem
+*.key
+.env
+.env.*
