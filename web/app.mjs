@@ -249,6 +249,7 @@ function render() {
       event.preventDefault();
       document.activeElement?.blur();
       version.blur();
+      render();
     };
     const channel = element('select');
     channel.disabled = pending.has(item);
@@ -559,7 +560,7 @@ function onCooldownTimer() {
     save();
   }
   const retries = items.filter(item => item.retry);
-  if (retries.length) void checkBatch(retries);
+  if (retries.length) void checkBatch(retries).then(notifyUpdates);
   else render();
 }
 
@@ -593,6 +594,7 @@ byId('add').onsubmit = event => {
   const item = { repo, provider: 'github', installed: byId('version').value.trim(), channel: byId('channel').value, latest: null };
   items.push(item);
   notice = '';
+  updatesOnly = false;
   document.activeElement?.blur();
   event.target.reset();
   save();
