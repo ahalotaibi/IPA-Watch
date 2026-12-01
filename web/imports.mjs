@@ -1,0 +1,102 @@
+import { repository } from './core.mjs';
+
+export function publicURL(value, base) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = new URL(value, base);
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+  } catch {}
+  return null;
+}
+
+export function isAppIPA(name) {
+  if (typeof name !== 'string' || !/\.ipa$/i.test(name)) return false;
+  const stem = name.slice(0, -4);
+  return !/(?:ui[-_. ]?tests?|unit[-_. ]?tests?|test[-_. ]?runner|xctest)/i.test(stem) &&
+    !/(?:^|[-_. ])(?:runner|tests?)(?=$|[-_. ])/i.test(stem) &&
+    !/Tests(?:Runner)?$/.test(stem);
+}
+
+export function bulkRepositories(text) {
+  return [...new Set(text.split(/[\s,;]+/).map(repository).filter(Boolean))];
+}
+
+export function appKey(app) { return app.key ?? app.repo; }
+
+export function appName(app) {
+  return app.name || app.repo?.split('/').at(-1)?.replace(/[-_]+/g, ' ') || app.bundleId;
+}
+
+export function normalizeSource(source, sourceURL) {
+  if (!Array.isArray(source?.apps) || source.apps.length > 500) throw new Error('sourceInvalid');
+  const items = new Map();
+  for (const app of source.apps) {
+    if (typeof app?.bundleIdentifier !== 'string' || typeof app.name !== 'string' ||
+        !app.bundleIdentifier.trim() || !app.name.trim()) continue;
+    const bundleId = app.bundleIdentifier.trim();
+    const identity = bundleId.toLowerCase();
+    if (items.has(identity)) continue;
+    const versions = Array.isArray(app.versions) ? [...app.versions, app] : [app];
+    let release = null;
+    for (const version of versions) {
+      const download = publicURL(version?.downloadURL, sourceURL);
+      if (typeof version?.version !== 'string' || !version.version.trim() || !download || version.hidden === true) continue;
+      let filename;
+      try { filename = decodeURIComponent(new URL(download).pathname.split('/').at(-1)); }
+      catch { continue; }
+      if (/\.ipa$/i.test(filename) && !isAppIPA(filename)) continue;
+      if (!/\.ipa$/i.test(filename)) filename = app.name.replace(/[^\p{L}\p{N}._ -]/gu, '') + '.ipa';
+      const landing = publicURL(app.website, sourceURL);
+      release = {
+        tag: version.version.trim(), url: landing ?? sourceURL ?? download,
+        checked: new Date().toISOString(), source: 'source', assets: [{ name: filename, url: download }]
+      };
+      break;
+    }
+    items.set(identity, {
+      key: 'source:' + identity, provider: 'source', bundleId, name: app.name.trim(),
+      iconURL: publicURL(app.iconURL, sourceURL), sourceURL, installed: '', latest: release, channel: 'stable'
+    });
+  }
+  return [...items.values()];
+}
+
+export class SourceClient {
+  #cache = new Map();
+
+  read(url) {
+    const prior = this.#cache.get(url);
+    if (prior && prior.until > Date.now()) return prior.promise;
+    const entry = { until: Infinity, promise: null };
+    entry.promise = this.#download(url).then(items => {
+      entry.until = Date.now() + 15 * 60_000;
+      return items;
+    }).catch(error => {
+      this.#cache.delete(url);
+      throw error;
+    });
+    this.#cache.set(url, entry);
+    return entry.promise;
+  }
+
+  async #download(url) {
+    if (!publicURL(url)) throw new Error('sourceInvalid');
+    const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+    if (!response.ok || !publicURL(response.url)) throw new Error('sourceUnavailable');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let length = 0, json = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        length += value.length;
+        if (length > 8 * 1024 * 1024) throw new Error('sourceInvalid');
+        json += decoder.decode(value, { stream: true });
+      }
+      return normalizeSource(JSON.parse(json + decoder.decode()), url);
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+}

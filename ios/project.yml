@@ -1,4 +1,8 @@
 name: IPAWatch
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    exactVersion: "0.9.21"
 options:
   deploymentTarget:
     iOS: "16.0"
@@ -7,6 +11,15 @@ targets:
     type: application
     platform: iOS
     sources: [Sources]
+    dependencies:
+      - package: ZIPFoundation
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: IPA Watch
+        UILaunchScreen: {}
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [org.ipawatch.app.refresh]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.app
@@ -15,8 +28,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.1.2"
-        CURRENT_PROJECT_VERSION: 3
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: 4
         SWIFT_VERSION: "5.0"
   IPAWatchTests:
     type: bundle.unit-test
@@ -24,6 +37,8 @@ targets:
     sources:
       - Tests
       - path: ../tests/fixtures/release-channels.json
+        buildPhase: resources
+      - path: ../tests/fixtures/sample.ipa
         buildPhase: resources
     dependencies:
       - target: IPAWatch

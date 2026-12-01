@@ -6,7 +6,11 @@ Track stable GitHub releases for sideloaded iOS apps. IPA Watch is an MIT-licens
 
 1. Enter a public GitHub repository (for example, `SideStore/SideStore`).
 2. Enter the version you have installed, if known. You can edit it later.
-3. Check an app or use **Check all**. Open the release or one of its linked IPA assets when available.
+3. Check an app or use **Check all**. The **Updates** tab counts apps with an installed version and a verified newer version. Download releases from their cards. On iOS, tapping an IPA downloads the file and opens the share sheet for compatible signing apps. In the PWA, download the file, then select it in **Choose a downloaded IPA to share** to share it as a file in browsers that support Web Share. The web app can also share a download link.
+
+**Import apps** accepts bulk GitHub lists, AltStore or SideStore source URLs, source JSON files, and IPA files. URL imports can refresh all apps from the same source using one request. If a source blocks browser requests, import its JSON file as a snapshot. IPA import reads the main app’s name, bundle ID, marketing version, and available PNG icon locally. Icons found only in compiled asset catalogs may fall back to initials. GitHub repositories use a friendly name and initials until app metadata is available. Select **Use as installed version** to record that version after installation. Link an imported IPA to GitHub for update checks, or import a matching source.
+
+An ordinary iOS app cannot read the full installed-app list or other apps’ installed versions through public APIs. URL-scheme queries can only detect apps with specific registered schemes and provide no version. IPA Watch uses explicit installed versions and local file metadata.
 
 Both apps support English, Arabic, and system light and dark modes. The web app has a language switch, and the iOS app uses the system’s preferred language for IPA Watch. Each app keeps its own local list, installed versions, and last successful checks. Edit any app’s installed version in its row. The new comparison is calculated locally as you type.
 
@@ -17,6 +21,8 @@ The apps reuse successful REST checks for 15 minutes and send an ETag when avail
 Both apps attempt the public GitHub Releases Atom feed during rate limits or connection failures and filter it by channel. On Stable, they can also try GitHub’s latest-release redirect and validate its destination tag. These fallbacks do not provide direct IPA asset links. Browsers can block them through CORS, in which case the web app shows the saved release. The web app can also reopen offline after its service worker caches it.
 
 Under **GitHub settings**, you can use an optional fine-grained personal access token with read access to the release repositories. iOS stores it in the device’s Keychain. The web app keeps it in page memory over HTTPS and clears it on reload or close. Both apps send it only to GitHub’s REST API. Public checks work without a token.
+
+Periodic checks run about every 30 minutes while the apps are open. iOS can also grant background refresh time at its discretion. The PWA checks while open or when it returns to the foreground and uses browser notifications where permission and service workers are supported. It has no push server. Turn on the notification setting to receive alerts for newly detected updates.
 
 ## Run on Windows
 
@@ -52,8 +58,6 @@ The **iOS tests and unsigned IPA** workflow runs on a GitHub-hosted Mac. After a
 
 To build locally on a Mac with Xcode and XcodeGen, run `xcodegen generate --spec ios/project.yml --project ios`, then open `ios/IPAWatch.xcodeproj` and select the **IPAWatch** scheme and an iPhone simulator.
 
-## Shared roadmap
+## Test fixtures
 
-- **AltStore and SideStore sources** — Add a provider for public source JSON, map source apps by bundle ID, show source version history and IPA links, and reuse GitHub’s version comparison and status display. Support source failures and preserve the last successful result.
-- **IPA import** — Accept a user-selected IPA on web and iOS. Read the main app’s `Info.plist` locally and show its bundle ID, marketing version, and build number. Let the user confirm which tracked app to update. Handle binary plists, invalid archives, and bounded reads. Leave signing and installation to the user’s signing tool.
-- **Shared compatibility checks** — Keep common version, source, and import fixtures so web and iOS can be tested against the same cases as providers are added.
+The shared fixtures cover SideStore and LiveContainer release channels and a small sample IPA with a binary property list and an embedded PNG. ZIPFoundation handles archive reads in the native app.

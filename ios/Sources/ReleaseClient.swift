@@ -215,7 +215,7 @@ final class ReleaseClient {
         guard let decoded = releases.first(where: {
             !$0.draft && githubURL($0.url) && channel.matches($0.tag, prerelease: $0.prerelease, title: $0.name ?? "")
         }) else { throw WatchError.missing }
-        let assets = decoded.assets.filter { $0.name.lowercased().hasSuffix(".ipa") && githubURL($0.url) }
+        let assets = decoded.assets.filter { isAppIPA($0.name) && githubURL($0.url) }
         return Release(tag: decoded.tag, url: decoded.url, assets: assets, checked: now,
                        etag: http.value(forHTTPHeaderField: "ETag"), channel: channel)
     }

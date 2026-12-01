@@ -1,4 +1,5 @@
 import { githubURL, repository } from './core.mjs';
+import { isAppIPA } from './imports.mjs';
 
 const apiTTL = 15 * 60_000;
 const feedTTL = 5 * 60_000;
@@ -183,7 +184,7 @@ export class ReleaseClient {
     return {
       tag: data.tag_name, url: data.html_url, checked: new Date(now).toISOString(),
       etag: response.headers.get('etag'), channel,
-      assets: (data.assets ?? []).filter(item => /\.ipa$/i.test(item.name) && githubURL(item.browser_download_url))
+      assets: (data.assets ?? []).filter(item => isAppIPA(item.name) && githubURL(item.browser_download_url))
         .map(item => ({ name: item.name, url: item.browser_download_url }))
     };
   }

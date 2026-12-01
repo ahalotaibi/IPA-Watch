@@ -27,6 +27,23 @@
 </form>
 <p id="notice" role="status"></p>
 <details>
+<summary id="imports-label"></summary>
+<form id="bulk-form">
+<label><span id="bulk-label"></span><textarea id="bulk" rows="4" dir="ltr" placeholder="SideStore/SideStore&#10;LiveContainer/LiveContainer"></textarea></label>
+<button id="bulk-add"></button>
+</form>
+<form id="source-form">
+<label><span id="source-label"></span><input id="source-url" type="url" placeholder="https://" dir="ltr" required></label>
+<button id="source-add"></button>
+</form>
+<label><span id="json-label"></span><input id="source-file" type="file" accept=".json,application/json"></label>
+<label><span id="ipa-label"></span><input id="ipa-file" type="file" accept=".ipa" multiple></label>
+<div class="actions">
+<label id="share-file-label"><span id="share-file-text"></span><input id="share-file" type="file" accept=".ipa"></label>
+<button id="share-file-action" type="button" hidden></button>
+</div>
+</details>
+<details>
 <summary id="settings"></summary>
 <form id="github-settings" autocomplete="off">
 <p id="token-help"></p>
@@ -35,9 +52,16 @@
 <button id="token-remove" type="button"></button>
 </form>
 <p id="token-state" role="status"></p>
+<label class="setting"><input type="checkbox" id="automatic"><span id="automatic-label"></span></label>
+<button id="notifications" type="button" hidden></button>
+<p id="notifications-state" role="status"></p>
 </details>
 <p id="rate" role="status"></p>
 <section aria-labelledby="tracked">
+<div class="actions" aria-label="Apps">
+<button type="button" id="all-tab" aria-pressed="true"></button>
+<button type="button" id="updates-tab" aria-pressed="false"></button>
+</div>
 <header><h2 id="tracked"></h2><button id="refresh" type="button"></button></header>
 <p id="empty"></p>
 <ul id="list"></ul>

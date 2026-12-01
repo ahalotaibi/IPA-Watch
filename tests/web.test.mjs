@@ -4,6 +4,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { repository, status } from '../web/core.mjs';
 import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
+import { bulkRepositories, isAppIPA, normalizeSource } from '../web/imports.mjs';
+import { inspectIPA } from '../web/ipa.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -193,6 +195,42 @@ test('calls the browser fetch function with its global receiver', async () => {
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('bulk imports canonical repositories and filters test packages', () => {
+  assert.deepEqual(bulkRepositories('SideStore/SideStore\nhttps://github.com/LiveContainer/LiveContainer.git sideStore/SideStore;garbage'),
+    ['sidestore/sidestore', 'livecontainer/livecontainer']);
+  for (const name of ['iCTRLUITests-Runner.ipa', 'Runner.ipa', 'App-Tests.ipa', 'app.txt']) {
+    assert.equal(isAppIPA(name), false, name);
+  }
+  assert.equal(isAppIPA('iCTRL.ipa'), true);
+  assert.equal(isAppIPA('LiveContainer+SideStore.ipa'), true);
+});
+
+test('imports modern and legacy AltStore source apps without unsafe assets', () => {
+  const apps = normalizeSource({ apps: [
+    { name: 'Sample', bundleIdentifier: 'org.example.Modern', iconURL: '/icon.png',
+      versions: [{ version: '3', downloadURL: '/UITests-Runner.ipa' }, { version: '2', downloadURL: '/Sample.ipa' }] },
+    { name: 'Legacy', bundleIdentifier: 'org.example.legacy', version: '1.2', downloadURL: 'https://alt.example/app.ipa' },
+    { name: 'Duplicate', bundleIdentifier: 'org.example.modern' },
+    { name: 'Unsafe', bundleIdentifier: 'org.example.unsafe', version: '9', downloadURL: 'javascript:alert(1)' }
+  ] }, 'https://alt.example/catalog.json');
+  assert.equal(apps.length, 3);
+  assert.equal(apps[0].latest.tag, '2');
+  assert.equal(apps[0].latest.assets[0].url, 'https://alt.example/Sample.ipa');
+  assert.equal(apps[0].iconURL, 'https://alt.example/icon.png');
+  assert.equal(apps[1].latest.tag, '1.2');
+  assert.equal(apps[2].latest, null);
+});
+
+test('reads an IPA binary plist and embedded icon without extracting files', async () => {
+  const file = new Blob([await readFile(new URL('./fixtures/sample.ipa', import.meta.url))]);
+  const info = await inspectIPA(file);
+  assert.equal(info.name, 'Demo Watch');
+  assert.equal(info.bundleId, 'org.example.watch');
+  assert.equal(info.importedVersion, '2.3.4');
+  assert.match(info.icon, /^data:image\/png;base64,/);
+  await assert.rejects(inspectIPA(new Blob(['not a zip'])), { message: 'ipaInvalid' });
 });
 
 test('PWA precaches its local files and uses relative manifest paths', async () => {

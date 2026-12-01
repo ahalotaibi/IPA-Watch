@@ -104,4 +104,37 @@ final class CoreTests: XCTestCase {
             headerFields: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1799999999"]))
         XCTAssertNil(RateLimit(response: response, message: "", now: now))
     }
+
+    func testBulkRepositoriesAndTestAssets() {
+        XCTAssertEqual(bulkRepositories("SideStore/SideStore\nhttps://github.com/LiveContainer/LiveContainer.git sidestore/sidestore"),
+                       ["sidestore/sidestore", "livecontainer/livecontainer"])
+        XCTAssertTrue(isAppIPA("iCTRL.ipa"))
+        XCTAssertTrue(isAppIPA("LiveContainer+SideStore.ipa"))
+        for file in ["iCTRLUITests-Runner.ipa", "Runner.ipa", "App-Tests.ipa", "app.txt"] {
+            XCTAssertFalse(isAppIPA(file))
+        }
+    }
+
+    func testSourceImportSupportsModernAndLegacyEntries() throws {
+        let data = Data("""
+        {"apps":[{"name":"Sample","bundleIdentifier":"org.sample","iconURL":"/icon.png",
+        "versions":[{"version":"3","downloadURL":"/UITests-Runner.ipa"},{"version":"2","downloadURL":"/Sample.ipa"}]},
+        {"name":"Legacy","bundleIdentifier":"org.legacy","version":"1.2","downloadURL":"https://alt.example/App.ipa"},
+        {"name":"Duplicate","bundleIdentifier":"org.sample"}]}
+        """.utf8)
+        let imported = try sourceApps(data, url: URL(string: "https://alt.example/catalog.json"))
+        XCTAssertEqual(imported.count, 2)
+        XCTAssertEqual(imported[0].latest?.tag, "2")
+        XCTAssertEqual(imported[0].iconURL?.absoluteString, "https://alt.example/icon.png")
+        XCTAssertEqual(imported[1].latest?.tag, "1.2")
+    }
+
+    func testReadsIPANameVersionBundleAndIcon() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample", withExtension: "ipa"))
+        let metadata = try IPAMetadata.read(url)
+        XCTAssertEqual(metadata.name, "Demo Watch")
+        XCTAssertEqual(metadata.bundleId, "org.example.watch")
+        XCTAssertEqual(metadata.version, "2.3.4")
+        XCTAssertNotNil(metadata.icon)
+    }
 }

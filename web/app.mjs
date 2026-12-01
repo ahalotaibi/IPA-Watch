@@ -1,5 +1,7 @@
 import { repository, status, githubURL } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
+import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
+import { inspectIPA } from './ipa.mjs';
 
 const words = {
   en: { intro: 'Track stable GitHub releases for the iOS apps you sideload.', repo: 'GitHub repository',
@@ -19,7 +21,19 @@ const words = {
     forbidden: 'GitHub denied access to this repository.',
     feed: 'From GitHub’s Atom feed.', redirect: 'From GitHub’s latest-release redirect.',
     edit: 'Edit installed version', done: 'Done', channel: 'Release channel',
-    stable: 'Stable', beta: 'Beta', nightly: 'Nightly' },
+    stable: 'Stable', beta: 'Beta', nightly: 'Nightly',
+    imports: 'Import apps', bulk: 'GitHub repositories, one per line', bulkAdd: 'Import repositories',
+    source: 'AltStore or SideStore source URL', sourceAdd: 'Import source', json: 'Import a source JSON file',
+    ipa: 'Import IPA files', shareFile: 'Choose a downloaded IPA to share', share: 'Share',
+    all: 'All apps', updates: 'Updates', noUpdates: 'No updates found for apps with an installed version.',
+    sourceInvalid: 'The source is invalid or too large.', sourceUnavailable: 'Could not read the source URL. Try importing its JSON file.',
+    ipaInvalid: 'Could not read the IPA metadata.', imported: 'Import finished', importFailed: 'Could not import',
+    duplicateImport: 'No new apps to import.', noSource: 'Add a GitHub repository to check this app for updates.',
+    sourceFile: 'Source snapshot. Import its URL to check for new versions.', importedVersion: 'IPA version',
+    useInstalled: 'Use as installed version', linkRepository: 'Link repository', download: 'Download',
+    shareUnavailable: 'File sharing is unavailable here. Use your device’s Files app.',
+    automatic: 'Check periodically while the app is open', notifications: 'Enable notifications',
+    notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.' },
   ar: { intro: 'تابع إصدارات GitHub المستقرة لتطبيقات الآيفون التي تثبّتها من خارج المتجر.', repo: 'مستودع GitHub',
     installed: 'الإصدار المثبّت', add: 'تابع التطبيق', list: 'التطبيقات المتابَعة', refresh: 'افحص الكل',
     check: 'افحص', remove: 'إزالة', empty: 'أضف مستودع GitHub عاماً للبدء.',
@@ -37,13 +51,28 @@ const words = {
     forbidden: 'رفض GitHub الوصول إلى هذا المستودع.',
     feed: 'من موجز Atom في GitHub.', redirect: 'من رابط أحدث إصدار في GitHub.',
     edit: 'عدّل الإصدار المثبّت', done: 'تم', channel: 'قناة الإصدار',
-    stable: 'مستقر', beta: 'تجريبي', nightly: 'ليلي' }
+    stable: 'مستقر', beta: 'تجريبي', nightly: 'ليلي',
+    imports: 'استيراد التطبيقات', bulk: 'مستودعات GitHub، مستودع في كل سطر', bulkAdd: 'استورد المستودعات',
+    source: 'رابط مصدر AltStore أو SideStore', sourceAdd: 'استورد المصدر', json: 'استورد ملف JSON للمصدر',
+    ipa: 'استورد ملفات IPA', shareFile: 'اختر ملف IPA منزّلاً للمشاركة', share: 'مشاركة',
+    all: 'كل التطبيقات', updates: 'التحديثات', noUpdates: 'لا توجد تحديثات مكتشفة للتطبيقات التي لها إصدار مثبّت.',
+    sourceInvalid: 'المصدر غير صالح أو حجمه كبير.', sourceUnavailable: 'تعذّرت قراءة الرابط. جرّب استيراد ملف JSON للمصدر.',
+    ipaInvalid: 'تعذّرت قراءة معلومات ملف IPA.', imported: 'اكتمل الاستيراد', importFailed: 'تعذّر استيراد',
+    duplicateImport: 'لا توجد تطبيقات جديدة للاستيراد.', noSource: 'أضف مستودع GitHub لفحص تحديثات هذا التطبيق.',
+    sourceFile: 'نسخة من ملف المصدر. استورد رابط المصدر لفحص الإصدارات الجديدة.', importedVersion: 'إصدار ملف IPA',
+    useInstalled: 'استخدمه كإصدار مثبّت', linkRepository: 'اربط المستودع', download: 'تنزيل',
+    shareUnavailable: 'مشاركة الملفات غير متاحة هنا. استخدم تطبيق الملفات على جهازك.',
+    automatic: 'افحص دورياً أثناء فتح التطبيق', notifications: 'فعّل التنبيهات',
+    notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.' }
 };
 
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
+let importResult, importing = false, updatesOnly = false, automatic = true, lastAutomatic = 0;
+let shareFile;
 const pending = new Set(), errors = new Map();
 const client = new ReleaseClient();
+const sourceClient = new SourceClient();
 const tokenAllowed = window.isSecureContext && window.location.protocol === 'https:';
 let anonymousReset = 0;
 let resetTimer;
@@ -52,6 +81,7 @@ try {
   items = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]');
   if (!Array.isArray(items)) items = [];
   for (const item of items) {
+    if (!item.provider) item.provider = 'github';
     const legacy = !channels.includes(item.channel);
     if (legacy) item.channel = 'stable';
     if (item.latest?.channel !== item.channel &&
@@ -62,6 +92,8 @@ try {
   const reset = Number(localStorage.getItem('ipa-watch-anonymous-reset'));
   if (Number.isFinite(reset) && reset > Date.now()) anonymousReset = reset;
   client.blockedUntil = anonymousReset;
+  automatic = localStorage.getItem('ipa-watch-periodic') !== 'off';
+  lastAutomatic = Number(localStorage.getItem('ipa-watch-last-periodic')) || 0;
 } catch { notice = 'storage'; }
 
 const t = key => words[language][key];
@@ -70,6 +102,8 @@ function save() {
     localStorage.setItem('ipa-watch-v1', JSON.stringify(items));
     localStorage.setItem('ipa-watch-language', language);
     localStorage.setItem('ipa-watch-anonymous-reset', String(anonymousReset));
+    localStorage.setItem('ipa-watch-periodic', automatic ? 'on' : 'off');
+    localStorage.setItem('ipa-watch-last-periodic', String(lastAutomatic));
   } catch { notice = 'storage'; }
 }
 function element(tag, value) {
@@ -85,8 +119,62 @@ function button(label, action) {
 }
 function link(label, url) {
   const node = element('a', label);
-  if (githubURL(url)) node.href = url;
+  const safe = publicURL(url);
+  if (safe) node.href = safe;
   return node;
+}
+
+const visibleRelease = item => item.feed ?? item.latest;
+const hasUpdate = item => {
+  const release = visibleRelease(item);
+  return release && status(item.installed, release.tag) === 'update';
+};
+const canCheck = item => item.provider === 'github' || Boolean(item.sourceURL);
+const supportsNotifications = () => 'Notification' in window && 'serviceWorker' in navigator;
+
+function appHeader(item) {
+  const header = element('div');
+  header.className = 'app-title';
+  const name = appName(item);
+  const iconURL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon : publicURL(item.iconURL);
+  const image = element('span', name.slice(0, 2).toUpperCase());
+  image.className = 'app-icon';
+  image.setAttribute('aria-hidden', 'true');
+  if (iconURL) {
+    const icon = element('img');
+    icon.src = iconURL;
+    icon.alt = '';
+    icon.referrerPolicy = 'no-referrer';
+    icon.loading = 'lazy';
+    icon.addEventListener('error', () => icon.remove(), { once: true });
+    image.append(icon);
+  }
+  const text = element('div');
+  const title = element('h3', name);
+  title.dir = 'auto';
+  text.append(title);
+  const identity = item.bundleId || item.repo;
+  if (identity && identity !== name) text.append(element('small', identity));
+  header.append(image, text);
+  return header;
+}
+
+function assetLinks(assets) {
+  const group = element('div');
+  group.className = 'actions';
+  for (const asset of assets) {
+    if (!isAppIPA(asset.name) || !publicURL(asset.url)) continue;
+    const download = link(t('download') + ' ' + asset.name, asset.url);
+    download.download = asset.name;
+    group.append(download);
+    if (navigator.share) group.append(button('share', async () => {
+      try { await navigator.share({ title: asset.name, url: asset.url }); }
+      catch (error) {
+        if (error.name !== 'AbortError') { notice = 'shareUnavailable'; render(); }
+      }
+    }));
+  }
+  return group;
 }
 
 function render() {
@@ -101,8 +189,26 @@ function render() {
   for (const [id, key] of Object.entries({
     intro: 'intro', 'repo-label': 'repo', 'version-label': 'installed', 'add-label': 'add', 'channel-label': 'channel',
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
-    'token-save': 'tokenSave', 'token-remove': 'tokenRemove'
+    'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'imports-label': 'imports',
+    'bulk-label': 'bulk', 'bulk-add': 'bulkAdd', 'source-label': 'source', 'source-add': 'sourceAdd',
+    'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
+    'automatic-label': 'automatic', notifications: 'notifications', 'all-tab': 'all'
   })) byId(id).textContent = t(key);
+  const updateCount = items.filter(hasUpdate).length;
+  byId('updates-tab').textContent = t('updates') + ' (' + updateCount + ')';
+  byId('all-tab').setAttribute('aria-pressed', String(!updatesOnly));
+  byId('updates-tab').setAttribute('aria-pressed', String(updatesOnly));
+  byId('tracked').textContent = t(updatesOnly ? 'updates' : 'list');
+  byId('automatic').checked = automatic;
+  byId('notifications').hidden = !supportsNotifications();
+  if (supportsNotifications()) {
+    byId('notifications').disabled = Notification.permission !== 'default';
+    byId('notifications-state').textContent = Notification.permission === 'granted' ? t('notificationsOn')
+      : Notification.permission === 'denied' ? t('notificationsOff') : '';
+  }
+  byId('share-file-label').hidden = !navigator.share || !navigator.canShare;
+  byId('share-file-action').hidden = !shareFile;
+  for (const id of ['bulk-add', 'source-add', 'source-file', 'ipa-file']) byId(id).disabled = importing;
   for (const option of byId('channel').options) option.textContent = t(option.value);
   byId('token-help').textContent = t(tokenAllowed ? 'tokenHelp' : 'tokenHTTPS');
   byId('token-state').textContent = t(client.hasToken ? 'tokenSet' : 'tokenUnset');
@@ -116,20 +222,21 @@ function render() {
     const delay = remaining > 0 ? remaining + 10 : checkingAll || pending.size ? 250 : 0;
     resetTimer = setTimeout(onCooldownTimer, Math.min(delay, 2_147_483_647));
   }
-  byId('notice').textContent = notice ? t(notice) : '';
-  byId('empty').textContent = items.length ? '' : t('empty');
-  byId('refresh').disabled = checkingAll || !items.some(item => !pending.has(item));
-  byId('list').replaceChildren(...items.map(item => {
+  byId('notice').textContent = importResult ? t('imported') + ' (' + importResult.total + ')' +
+    (importResult.failed ? ' · ' + t('importFailed') + ' (' + importResult.failed + ')' : '') : notice ? t(notice) : '';
+  const shown = updatesOnly ? items.filter(hasUpdate) : items;
+  byId('empty').textContent = shown.length ? '' : t(updatesOnly ? 'noUpdates' : 'empty');
+  byId('refresh').disabled = checkingAll || !items.some(item => canCheck(item) && !pending.has(item));
+  byId('list').replaceChildren(...shown.map(item => {
     const row = element('li');
-    const title = element('h3', item.repo);
-    title.dir = 'ltr';
+    const title = appHeader(item);
     const version = element('input');
     version.dir = 'ltr';
     version.enterKeyHint = 'done';
     version.maxLength = 100;
     version.value = item.installed;
-    version.dataset.installedRepo = item.repo;
-    if (editing === item.repo) editor = version;
+    version.dataset.installedRepo = appKey(item);
+    if (editing === appKey(item)) editor = version;
     const label = element('label', t('edit'));
     label.append(version);
     const edit = element('form');
@@ -160,7 +267,7 @@ function render() {
     };
     const result = element('p');
     result.setAttribute('role', 'status');
-    const release = item.feed ?? item.latest;
+    const release = visibleRelease(item);
     const updateStatus = () => {
       const key = release ? status(item.installed, release.tag) : 'unchecked';
       result.textContent = t(key);
@@ -171,9 +278,51 @@ function render() {
       item.installed = version.value;
       save();
       updateStatus();
+      byId('updates-tab').textContent = t('updates') + ' (' + items.filter(hasUpdate).length + ')';
       byId('notice').textContent = notice ? t(notice) : '';
     };
-    row.append(title, channelLabel, edit, result);
+    row.append(title);
+    if (item.provider === 'github') row.append(channelLabel);
+    row.append(edit);
+    if (item.importedVersion) {
+      const imported = element('div', t('importedVersion') + ' ' + item.importedVersion);
+      imported.className = 'actions';
+      imported.append(button('useInstalled', () => {
+        item.installed = item.importedVersion;
+        save();
+        render();
+      }));
+      row.append(imported);
+    }
+    if (item.provider === 'ipa') {
+      const attach = element('form');
+      attach.className = 'installed-editor';
+      const hint = element('label', t('noSource'));
+      const input = element('input');
+      input.placeholder = 'owner/repository';
+      input.required = true;
+      hint.append(input);
+      attach.append(hint, element('button', t('linkRepository')));
+      attach.onsubmit = event => {
+        event.preventDefault();
+        document.activeElement?.blur();
+        const repo = repository(input.value);
+        importResult = null;
+        if (!repo || items.some(other => other !== item && other.repo === repo)) {
+          notice = repo ? 'duplicate' : 'invalid';
+          render();
+          return;
+        }
+        item.repo = repo;
+        item.provider = 'github';
+        save();
+        void checkItem(item);
+      };
+      row.append(attach);
+    } else if (item.provider === 'source' && !item.sourceURL) {
+      row.append(element('small', t('sourceFile')));
+    }
+    if (release) row.append(result);
     if (release) {
       const releaseTag = element('bdi', release.tag);
       const latest = element('p', t('latest') + ' ');
@@ -181,11 +330,8 @@ function render() {
       row.append(latest, element('small', t('checked') + ' ' +
         new Date(release.checked).toLocaleString(language)));
       if (item.feed) row.append(element('p', t(item.feed.source === 'redirect' ? 'redirect' : 'feed')));
-      const assets = element('div');
-      assets.className = 'actions';
       const assetSource = item.feed?.tag === item.latest?.tag ? item.latest : release;
-      for (const asset of assetSource?.assets ?? []) assets.append(link(asset.name, asset.url));
-      row.append(assets);
+      row.append(assetLinks(assetSource?.assets ?? []));
     }
     const alert = pending.has(item) ? 'checking' : errors.get(item);
     if (alert) {
@@ -197,7 +343,8 @@ function render() {
     actions.className = 'actions';
     const check = button('check', () => checkItem(item));
     check.disabled = pending.has(item);
-    actions.append(check, button('remove', () => {
+    if (canCheck(item)) actions.append(check);
+    actions.append(button('remove', () => {
       items = items.filter(other => other !== item);
       errors.delete(item);
       save();
@@ -213,15 +360,31 @@ function render() {
 }
 
 async function checkItem(item) {
-  if (pending.has(item) || !items.includes(item)) return;
+  if (pending.has(item) || !items.includes(item) || !canCheck(item)) return;
   pending.add(item);
   item.retry = false;
   errors.delete(item);
   render();
   try {
-    const result = await client.check(item.repo, item.latest, item.feed, item.channel);
+    let result;
+    if (item.provider === 'source') {
+      const imported = (await sourceClient.read(item.sourceURL)).find(entry =>
+        entry.bundleId.toLowerCase() === item.bundleId.toLowerCase());
+      if (!imported?.latest) throw new Error('missing');
+      item.name = imported.name;
+      item.iconURL = imported.iconURL;
+      result = { release: imported.latest };
+    } else {
+      result = await client.check(item.repo, item.latest, item.feed, item.channel);
+    }
     if (items.includes(item)) {
-      if (result.release) { item.latest = result.release; item.feed = null; }
+      if (result.release) {
+        item.latest = result.release;
+        item.feed = null;
+        if (!item.name && item.provider === 'github' && githubURL(result.release.url)) {
+          item.name = new URL(result.release.url).pathname.split('/')[2]?.replace(/[-_]+/g, ' ');
+        }
+      }
       if (result.feed) item.feed = result.feed;
       if (result.warning) {
         errors.set(item, result.warning.message);
@@ -252,6 +415,135 @@ async function checkBatch(batch) {
     render();
   }
 }
+
+async function notifyUpdates() {
+  if (!supportsNotifications() || Notification.permission !== 'granted') return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  if (!registration?.showNotification) return;
+  const updates = items.filter(item => hasUpdate(item) && item.lastNotified !== visibleRelease(item).tag);
+  if (!updates.length) return;
+  try {
+    await registration.showNotification(t('updates') + ' (' + updates.length + ')', {
+      body: updates.slice(0, 3).map(item => appName(item)).join(', '), tag: 'ipa-watch-updates'
+    });
+    for (const item of updates) item.lastNotified = visibleRelease(item)?.tag;
+    save();
+  } catch {}
+}
+
+async function periodicCheck() {
+  if (!automatic || document.hidden || checkingAll || pending.size ||
+      Date.now() - lastAutomatic < 30 * 60_000 || !items.some(canCheck)) return;
+  lastAutomatic = Date.now();
+  save();
+  await checkBatch([...items]);
+  await notifyUpdates();
+}
+
+byId('all-tab').onclick = () => { updatesOnly = false; render(); };
+byId('updates-tab').onclick = () => { updatesOnly = true; render(); };
+byId('automatic').onchange = () => { automatic = byId('automatic').checked; save(); void periodicCheck(); };
+byId('notifications').onclick = async () => { await Notification.requestPermission(); render(); };
+byId('share-file').onchange = () => { shareFile = byId('share-file').files[0]; render(); };
+byId('share-file-action').onclick = async () => {
+  const data = { files: [shareFile] };
+  if (!navigator.canShare?.(data)) { notice = 'shareUnavailable'; importResult = null; render(); return; }
+  try { await navigator.share(data); }
+  catch (error) { if (error.name !== 'AbortError') { notice = 'shareUnavailable'; importResult = null; render(); } }
+};
+
+function mergeSource(entries) {
+  let total = 0;
+  for (const incoming of entries) {
+    const existing = items.find(item => item.bundleId?.toLowerCase() === incoming.bundleId.toLowerCase());
+    if (existing) {
+      existing.name = incoming.name;
+      existing.iconURL = incoming.iconURL ?? existing.iconURL;
+      if (existing.provider !== 'github') {
+        existing.provider = 'source';
+        if (incoming.sourceURL) existing.sourceURL = incoming.sourceURL;
+        if (incoming.latest) existing.latest = incoming.latest;
+      }
+    } else items.push(incoming);
+    total++;
+  }
+  return total;
+}
+
+function finishImport(total, failed = 0) {
+  importResult = { total, failed };
+  notice = '';
+  updatesOnly = false;
+  importing = false;
+  save();
+  render();
+}
+
+byId('bulk-form').onsubmit = event => {
+  event.preventDefault();
+  const repos = bulkRepositories(byId('bulk').value).filter(repo => !items.some(item => item.repo === repo));
+  if (!repos.length || repos.length > 100) { importResult = null; notice = 'duplicateImport'; render(); return; }
+  document.activeElement?.blur();
+  const added = repos.map(repo => ({ repo, provider: 'github', installed: '', channel: 'stable', latest: null }));
+  items.push(...added);
+  event.target.reset();
+  finishImport(added.length);
+  void checkBatch(added);
+};
+
+async function importSource(load) {
+  importing = true;
+  importResult = null;
+  render();
+  try { finishImport(mergeSource(await load())); }
+  catch (error) {
+    notice = error.message === 'sourceInvalid' ? 'sourceInvalid' : 'sourceUnavailable';
+    importing = false;
+    render();
+  }
+}
+
+byId('source-form').onsubmit = event => {
+  event.preventDefault();
+  const url = publicURL(byId('source-url').value.trim());
+  if (!url) { importResult = null; notice = 'sourceInvalid'; render(); return; }
+  document.activeElement?.blur();
+  void importSource(() => sourceClient.read(url));
+};
+byId('source-file').onchange = () => {
+  const file = byId('source-file').files[0];
+  byId('source-file').value = '';
+  if (!file) return;
+  void importSource(async () => {
+    if (file.size > 8 * 1024 * 1024) throw new Error('sourceInvalid');
+    try { return normalizeSource(JSON.parse(await file.text())); }
+    catch { throw new Error('sourceInvalid'); }
+  });
+};
+byId('ipa-file').onchange = async () => {
+  const files = [...byId('ipa-file').files];
+  byId('ipa-file').value = '';
+  if (!files.length) return;
+  importing = true;
+  render();
+  let added = 0, failed = 0;
+  for (const file of files) {
+    try {
+      const metadata = await inspectIPA(file);
+      const identity = metadata.bundleId.toLowerCase();
+      const existing = items.find(item => item.bundleId?.toLowerCase() === identity);
+      if (existing) {
+        existing.name = metadata.name;
+        existing.importedVersion = metadata.importedVersion;
+        if (metadata.icon) existing.icon = metadata.icon;
+      } else {
+        items.push({ ...metadata, provider: 'ipa', key: 'ipa:' + identity, installed: '', channel: 'stable' });
+      }
+      added++;
+    } catch { failed++; }
+  }
+  finishImport(added, failed);
+};
 
 function onCooldownTimer() {
   if (client.blockedUntil > Date.now() || checkingAll || pending.size) {
@@ -288,13 +580,14 @@ byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; s
 byId('refresh').onclick = () => checkBatch([...items]);
 byId('add').onsubmit = event => {
   event.preventDefault();
+  importResult = null;
   const repo = repository(byId('repo').value);
   if (!repo || items.some(item => item.repo === repo)) {
     notice = repo ? 'duplicate' : 'invalid';
     render();
     return;
   }
-  const item = { repo, installed: byId('version').value.trim(), channel: byId('channel').value, latest: null };
+  const item = { repo, provider: 'github', installed: byId('version').value.trim(), channel: byId('channel').value, latest: null };
   items.push(item);
   notice = '';
   document.activeElement?.blur();
@@ -304,6 +597,7 @@ byId('add').onsubmit = event => {
 };
 
 render();
-window.addEventListener('pageshow', render);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+window.addEventListener('pageshow', () => { render(); void periodicCheck(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); void periodicCheck(); } });
+setInterval(periodicCheck, 60_000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);

@@ -1,28 +1,59 @@
 import SwiftUI
+import UIKit
+import BackgroundTasks
+import UserNotifications
 
 @main
 struct IPAWatchApp: App {
+    @StateObject private var store = WatchStore()
+    @UIApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
+
     var body: some Scene {
-        WindowGroup { WatchView() }
+        WindowGroup { WatchView(store: store) }
+            .backgroundTask(.appRefresh(WatchStore.refreshID)) {
+                await store.runBackgroundCheck()
+            }
+    }
+}
+
+final class WatchAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions {
+        [.banner, .list]
     }
 }
 
 @MainActor
 final class WatchStore: ObservableObject {
+    static let refreshID = "org.ipawatch.app.refresh"
     @Published private(set) var apps: [TrackedApp] = []
     @Published private(set) var pending: Set<String> = []
     @Published private(set) var errors: [String: String] = [:]
     @Published private(set) var hasToken = false
     @Published private(set) var blockedUntil: Date?
     @Published private(set) var checkingAll = false
+    @Published private(set) var automatic = true
+    @Published private(set) var notifications = false
+    @Published private(set) var importing = false
+    @Published private(set) var importCount: Int?
+    @Published private(set) var importFailed = 0
     @Published var notice: String?
     private let storageKey = "ipa-watch-v1"
     private let resetKey = "ipa-watch-anonymous-reset"
     private let authenticatedResetKey = "ipa-watch-authenticated-reset"
     private let client = ReleaseClient()
+    private let sources = SourceClient()
     private var anonymousReset: Date?
     private var retryTask: Task<Void, Never>?
+    private var periodicTask: Task<Void, Never>?
     private var isActive = false
+    private var lastPeriodic: Date?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: storageKey) {
@@ -35,6 +66,9 @@ final class WatchStore: ObservableObject {
         client.setToken(token, anonymousReset: anonymousReset)
         if hasToken { client.blockedUntil = UserDefaults.standard.object(forKey: authenticatedResetKey) as? Date }
         blockedUntil = client.blockedUntil
+        automatic = UserDefaults.standard.object(forKey: "ipa-watch-periodic") as? Bool ?? true
+        notifications = UserDefaults.standard.bool(forKey: "ipa-watch-notifications")
+        lastPeriodic = UserDefaults.standard.object(forKey: "ipa-watch-last-periodic") as? Date
         for index in apps.indices where apps[index].channel == nil {
             apps[index].channel = .stable
             if let latest = apps[index].latest, !ReleaseChannel.stable.matches(latest.tag) {
@@ -52,7 +86,7 @@ final class WatchStore: ObservableObject {
 
     func add(_ input: String, installed: String, channel: ReleaseChannel) -> String? {
         guard let repo = repository(input) else { notice = "invalid"; return nil }
-        guard !apps.contains(where: { $0.id == repo }) else { notice = "duplicate"; return nil }
+        guard !apps.contains(where: { $0.repo == repo }) else { notice = "duplicate"; return nil }
         notice = nil
         apps.append(TrackedApp(repo: repo, installed: installed, latest: nil, channel: channel))
         save()
@@ -70,6 +104,113 @@ final class WatchStore: ObservableObject {
         errors[id] = nil
         save()
         scheduleRetry()
+    }
+
+    func attachRepository(_ input: String, to id: String) -> Bool {
+        guard let repo = repository(input), let index = apps.firstIndex(where: { $0.id == id }) else {
+            notice = "invalid"
+            return false
+        }
+        guard !apps.contains(where: { $0.id != id && $0.repo == repo }) else {
+            notice = "duplicate"
+            return false
+        }
+        apps[index].repo = repo
+        apps[index].provider = .github
+        notice = nil
+        save()
+        return true
+    }
+
+    func useImportedVersion(_ id: String) {
+        guard let app = apps.first(where: { $0.id == id }), let version = app.importedVersion else { return }
+        edit(id, installed: version)
+    }
+
+    func importRepositories(_ input: String) async {
+        let repos = bulkRepositories(input).filter { repo in !apps.contains(where: { $0.repo == repo }) }
+        guard !repos.isEmpty, repos.count <= 100 else { notice = "noImport"; return }
+        apps.append(contentsOf: repos.map { TrackedApp(repo: $0, installed: "", latest: nil, channel: .stable) })
+        finishImport(repos.count)
+        await checkBatch(repos)
+    }
+
+    func importSourceURL(_ input: String) async {
+        guard !importing, let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            notice = "source-invalid"
+            return
+        }
+        importing = true
+        defer { importing = false }
+        do { finishImport(mergeSource(try await sources.read(url))) }
+        catch { notice = "source-unavailable" }
+    }
+
+    func importFiles(_ urls: [URL], isIPA: Bool) async {
+        guard !importing, !urls.isEmpty else { return }
+        importing = true
+        defer { importing = false }
+        if !isIPA {
+            do {
+                let url = urls[0]
+                let data = try await Task.detached {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                          size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
+                    return try Data(contentsOf: url)
+                }.value
+                finishImport(mergeSource(try sourceApps(data)))
+            } catch { notice = "source-invalid" }
+            return
+        }
+        var count = 0
+        var failures = 0
+        for url in urls {
+            do {
+                let metadata = try await Task.detached { try IPAMetadata.read(url) }.value
+                mergeIPA(metadata)
+                count += 1
+            } catch { failures += 1 }
+        }
+        finishImport(count, failures: failures)
+    }
+
+    private func mergeSource(_ entries: [TrackedApp]) -> Int {
+        for entry in entries {
+            guard let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == entry.bundleId?.lowercased() }) else {
+                apps.append(entry)
+                continue
+            }
+            apps[index].name = entry.name
+            apps[index].iconURL = entry.iconURL ?? apps[index].iconURL
+            if apps[index].kind != .github {
+                apps[index].provider = .source
+                apps[index].sourceURL = entry.sourceURL ?? apps[index].sourceURL
+                apps[index].latest = entry.latest ?? apps[index].latest
+            }
+        }
+        return entries.count
+    }
+
+    private func mergeIPA(_ metadata: IPAMetadata) {
+        if let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == metadata.bundleId.lowercased() }) {
+            apps[index].name = metadata.name
+            apps[index].importedVersion = metadata.version
+            apps[index].iconData = metadata.icon ?? apps[index].iconData
+        } else {
+            apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
+                                   key: "ipa:" + metadata.bundleId.lowercased(), provider: .ipa,
+                                   name: metadata.name, bundleId: metadata.bundleId,
+                                   iconData: metadata.icon, importedVersion: metadata.version))
+        }
+    }
+
+    private func finishImport(_ count: Int, failures: Int = 0) {
+        notice = nil
+        importCount = count
+        importFailed = failures
+        save()
     }
 
     func changeChannel(_ id: String, to channel: ReleaseChannel) async {
@@ -96,13 +237,23 @@ final class WatchStore: ObservableObject {
     }
 
     func check(_ id: String) async {
-        guard let app = apps.first(where: { $0.id == id }), pending.insert(id).inserted else { return }
+        guard let app = apps.first(where: { $0.id == id }), app.canCheck, pending.insert(id).inserted else { return }
         errors[id] = nil
         defer {
             pending.remove(id)
             scheduleRetry()
         }
-        let result = await client.check(id, cached: app.latest, feed: app.feed, channel: app.selectedChannel)
+        let result: ReleaseResult
+        var sourceMetadata: TrackedApp?
+        if let url = app.sourceURL, app.kind == .source {
+            do {
+                sourceMetadata = try await sources.read(url).first { $0.bundleId?.lowercased() == app.bundleId?.lowercased() }
+                if let entry = sourceMetadata, let release = entry.latest { result = ReleaseResult(release: release) }
+                else { result = ReleaseResult(warning: .missing) }
+            } catch { result = ReleaseResult(warning: .failed) }
+        } else {
+            result = await client.check(app.repo, cached: app.latest, feed: app.feed, channel: app.selectedChannel)
+        }
         blockedUntil = client.blockedUntil
         if hasToken {
             UserDefaults.standard.set(blockedUntil, forKey: authenticatedResetKey)
@@ -111,9 +262,17 @@ final class WatchStore: ObservableObject {
             UserDefaults.standard.set(anonymousReset, forKey: resetKey)
         }
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if let sourceMetadata {
+            apps[index].name = sourceMetadata.name
+            apps[index].iconURL = sourceMetadata.iconURL
+        }
         if let release = result.release {
             apps[index].latest = release
             apps[index].feed = nil
+            if apps[index].name == nil, app.kind == .github, release.url.pathComponents.count > 2 {
+                apps[index].name = release.url.pathComponents[2]
+                    .replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
+            }
         }
         if let feed = result.feed { apps[index].feed = feed }
         errors[id] = result.warning?.rawValue
@@ -128,14 +287,92 @@ final class WatchStore: ObservableObject {
     func setActive(_ active: Bool) {
         isActive = active
         scheduleRetry()
+        schedulePeriodic()
+        if active {
+            Task { await scheduleBackground() }
+        }
     }
 
     private func checkBatch(_ ids: [String]) async {
         guard !checkingAll else { return }
         checkingAll = true
-        for id in ids { await check(id) }
+        for id in ids {
+            if Task.isCancelled { break }
+            await check(id)
+        }
         checkingAll = false
         scheduleRetry()
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        automatic = enabled
+        UserDefaults.standard.set(enabled, forKey: "ipa-watch-periodic")
+        schedulePeriodic()
+        if enabled { Task { await scheduleBackground() } }
+        else { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID) }
+    }
+
+    func setNotifications(_ enabled: Bool) async {
+        if enabled {
+            notifications = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
+            if !notifications { notice = "notificationsDenied" }
+        } else { notifications = false }
+        UserDefaults.standard.set(notifications, forKey: "ipa-watch-notifications")
+    }
+
+    private func schedulePeriodic() {
+        periodicTask?.cancel()
+        periodicTask = nil
+        guard isActive, automatic else { return }
+        periodicTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.performPeriodic()
+                do { try await Task.sleep(for: .seconds(60)) }
+                catch { return }
+            }
+        }
+    }
+
+    private func performPeriodic() async {
+        guard automatic, !checkingAll, pending.isEmpty, apps.contains(where: \.canCheck),
+              lastPeriodic.map({ Date().timeIntervalSince($0) >= 1800 }) ?? true else { return }
+        lastPeriodic = .now
+        UserDefaults.standard.set(lastPeriodic, forKey: "ipa-watch-last-periodic")
+        await checkAll()
+        guard notifications, !Task.isCancelled else { return }
+        let updates = apps.filter { $0.hasUpdate && $0.lastNotified != $0.release?.tag }
+        guard !updates.isEmpty else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(format: NSLocalizedString("Updates (%lld)", comment: ""), Int64(updates.count))
+        content.body = updates.prefix(3).map(\.displayName).joined(separator: ", ")
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "ipa-watch-new-updates", content: content, trigger: nil)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            for app in updates {
+                if let index = apps.firstIndex(where: { $0.id == app.id }) {
+                    apps[index].lastNotified = app.release?.tag
+                }
+            }
+            save()
+        } catch {}
+    }
+
+    func runBackgroundCheck() async {
+        await scheduleBackground()
+        await performPeriodic()
+    }
+
+    private func scheduleBackground() async {
+        guard automatic else { return }
+        let requests: [BGTaskRequest] = await withCheckedContinuation { continuation in
+            BGTaskScheduler.shared.getPendingTaskRequests { continuation.resume(returning: $0) }
+        }
+        guard automatic, !requests.contains(where: { $0.identifier == Self.refreshID }) else { return }
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
+        request.earliestBeginDate = Date().addingTimeInterval(1800)
+        try? BGTaskScheduler.shared.submit(request)
     }
 
     private func scheduleRetry() {
@@ -164,172 +401,5 @@ final class WatchStore: ObservableObject {
             if retryIDs.isEmpty { self.scheduleRetry() }
             else { await self.checkBatch(retryIDs) }
         }
-    }
-}
-
-struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, installed(String) }
-
-    @StateObject private var store = WatchStore()
-    @Environment(\.scenePhase) private var scenePhase
-    @FocusState private var field: Field?
-    @State private var repo = ""
-    @State private var installed = ""
-    @State private var channel: ReleaseChannel = .stable
-    @State private var tokenInput = ""
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    TextField("repo", text: $repo)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .focused($field, equals: .repository)
-                        .submitLabel(.next)
-                        .onSubmit { field = .version }
-                    TextField("installed", text: $installed)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($field, equals: .version)
-                        .submitLabel(.done)
-                        .onSubmit(addApp)
-                    Picker("channel", selection: $channel) {
-                        channelOptions
-                    }
-                    Button("add", action: addApp)
-                    if let notice = store.notice {
-                        Text(LocalizedStringKey(notice)).foregroundStyle(.secondary)
-                    }
-                } header: { Text("intro") }
-                Section("settings") {
-                    DisclosureGroup("token") {
-                        Text("token-help").font(.caption).foregroundStyle(.secondary)
-                        SecureField("token", text: $tokenInput)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .focused($field, equals: .token)
-                        Button("token-save") {
-                            let token = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !token.isEmpty, token.count <= 256,
-                                  !token.contains(where: { $0.isWhitespace }) else { return }
-                            tokenInput = ""
-                            field = nil
-                            store.setToken(token)
-                        }
-                        if store.hasToken {
-                            Button("token-remove", role: .destructive) {
-                                tokenInput = ""
-                                store.setToken(nil)
-                            }
-                        }
-                    }
-                    .disabled(store.checkingAll || !store.pending.isEmpty)
-                    Text(LocalizedStringKey(store.hasToken ? "token-set" : "token-unset")).foregroundStyle(.secondary)
-                    if let reset = store.blockedUntil, reset > .now {
-                        Text("GitHub API requests paused until \(reset.formatted(date: .abbreviated, time: .shortened))")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Section("tracked") {
-                    if store.apps.isEmpty { Text("empty").foregroundStyle(.secondary) }
-                    ForEach(store.apps) { app in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(app.repo).font(.headline)
-                            Picker("channel", selection: Binding(
-                                get: { store.apps.first { $0.id == app.id }?.selectedChannel ?? .stable },
-                                set: { value in
-                                    field = nil
-                                    Task { await store.changeChannel(app.id, to: value) }
-                                }
-                            )) {
-                                channelOptions
-                            }
-                            .pickerStyle(.menu)
-                            .disabled(store.pending.contains(app.id))
-                            Text("edit").font(.caption).foregroundStyle(.secondary)
-                            TextField("installed", text: Binding(
-                                get: { store.apps.first { $0.id == app.id }?.installed ?? "" },
-                                set: { store.edit(app.id, installed: $0) }
-                            ))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityLabel(Text("edit"))
-                            .focused($field, equals: .installed(app.id))
-                            .submitLabel(.done)
-                            .onSubmit { field = nil }
-                            if let release = app.feed ?? app.latest {
-                                Text(LocalizedStringKey(versionStatus(app.installed, release.tag).rawValue))
-                                    .fontWeight(.semibold)
-                                Text("Latest release: \(release.tag)")
-                                Link("open", destination: release.url).buttonStyle(.borderless)
-                                if let checked = release.checked {
-                                    Text(checked.formatted(date: .abbreviated, time: .shortened))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                        .accessibilityLabel(Text("Last successful check: \(checked.formatted())"))
-                                }
-                                if let feed = app.feed {
-                                    Text(LocalizedStringKey(feed.source == "redirect" ? "redirect" : "feed"))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
-                                ForEach(assets) { asset in
-                                    Link(asset.name, destination: asset.url).buttonStyle(.borderless)
-                                }
-                            }
-                            if store.pending.contains(app.id) {
-                                ProgressView("checking")
-                            } else if let error = store.errors[app.id] {
-                                Text(LocalizedStringKey(error)).foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                Button("check") {
-                                    field = nil
-                                    Task { await store.check(app.id) }
-                                }
-                                    .disabled(store.pending.contains(app.id))
-                                Spacer()
-                                Button("remove", role: .destructive) { store.remove(app.id) }
-                                    .disabled(store.pending.contains(app.id))
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        .padding(.vertical, 5)
-                    }
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .task(id: scenePhase) { store.setActive(scenePhase == .active) }
-            .navigationTitle("IPA Watch")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("refresh") {
-                        field = nil
-                        Task { await store.checkAll() }
-                    }
-                    .disabled(store.apps.isEmpty || store.checkingAll)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("done") { field = nil }
-                }
-            }
-        }
-    }
-
-    private var channelOptions: some View {
-        ForEach(ReleaseChannel.allCases, id: \.self) { value in
-            Text(LocalizedStringKey(value.rawValue)).tag(value)
-        }
-    }
-
-    private func addApp() {
-        guard let id = store.add(repo, installed: installed, channel: channel) else { return }
-        field = nil
-        repo = ""
-        installed = ""
-        channel = .stable
-        Task { await store.check(id) }
     }
 }

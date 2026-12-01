@@ -1,0 +1,185 @@
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import ZIPFoundation
+
+enum ImportError: Error { case invalidSource, invalidIPA, invalidDownload }
+
+func publicURL(_ input: String, base: URL? = nil) -> URL? {
+    guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          let url = URL(string: input, relativeTo: base)?.absoluteURL,
+          url.scheme?.lowercased() == "https", url.host?.isEmpty == false,
+          url.user == nil, url.password == nil else { return nil }
+    return url
+}
+
+func isAppIPA(_ name: String) -> Bool {
+    guard name.lowercased().hasSuffix(".ipa") else { return false }
+    let stem = String(name.dropLast(4))
+    return stem.range(of: #"(?:ui[-_. ]?tests?|unit[-_. ]?tests?|test[-_. ]?runner|xctest)"#,
+                      options: [.regularExpression, .caseInsensitive]) == nil &&
+        stem.range(of: #"(?:^|[-_. ])(?:runner|tests?)(?=$|[-_. ])"#,
+                   options: [.regularExpression, .caseInsensitive]) == nil &&
+        stem.range(of: #"Tests(?:Runner)?$"#, options: .regularExpression) == nil
+}
+
+func bulkRepositories(_ input: String) -> [String] {
+    var seen: Set<String> = []
+    return input.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" })
+        .compactMap { repository(String($0)) }
+        .filter { seen.insert($0).inserted }
+}
+
+func sourceApps(_ data: Data, url: URL? = nil) throws -> [TrackedApp] {
+    guard data.count <= 8 * 1024 * 1024,
+          let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let apps = json["apps"] as? [Any], apps.count <= 500 else { throw ImportError.invalidSource }
+    var seen: Set<String> = []
+    return apps.compactMap { value in
+        guard let app = value as? [String: Any],
+              let bundleId = app["bundleIdentifier"] as? String, !bundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let name = app["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              seen.insert(bundleId.lowercased()).inserted else { return nil }
+        let versions = (app["versions"] as? [[String: Any]] ?? []) + [app]
+        let releases: [Release] = versions.prefix(500).compactMap { version in
+            guard let tag = version["version"] as? String, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let link = version["downloadURL"] as? String, let download = publicURL(link, base: url),
+                  version["hidden"] as? Bool != true else { return nil }
+            let filename = download.lastPathComponent
+            if filename.lowercased().hasSuffix(".ipa"), !isAppIPA(filename) { return nil }
+            let asset = filename.lowercased().hasSuffix(".ipa") ? filename : name + ".ipa"
+            let website = (app["website"] as? String).flatMap { publicURL($0, base: url) }
+            return Release(tag: tag, url: website ?? url ?? download, assets: [Release.Asset(name: asset, url: download)],
+                           checked: Date(), source: "source")
+        }
+        let iconURL = (app["iconURL"] as? String).flatMap { publicURL($0, base: url) }
+        return TrackedApp(repo: "", installed: "", latest: releases.first, channel: .stable,
+                          key: "source:" + bundleId.lowercased(), provider: .source,
+                          name: name, bundleId: bundleId, iconURL: iconURL, sourceURL: url)
+    }
+}
+
+@MainActor
+final class SourceClient {
+    private var cached: [URL: (until: Date, apps: [TrackedApp])] = [:]
+    private var pending: [URL: Task<[TrackedApp], Error>] = [:]
+
+    func read(_ url: URL) async throws -> [TrackedApp] {
+        if let entry = cached[url], entry.until > .now { return entry.apps }
+        if let request = pending[url] { return try await request.value }
+        let request = Task {
+            let (file, response) = try await URLSession.shared.download(
+                for: URLRequest(url: url, timeoutInterval: 15))
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let resultURL = http.url, publicURL(resultURL.absoluteString) != nil,
+                  let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
+            return try sourceApps(Data(contentsOf: file), url: url)
+        }
+        pending[url] = request
+        defer { pending[url] = nil }
+        let result = try await request.value
+        cached[url] = (Date().addingTimeInterval(900), result)
+        return result
+    }
+}
+
+struct IPAMetadata {
+    let name: String
+    let bundleId: String
+    let version: String
+    let icon: Data?
+
+    static func read(_ url: URL) throws -> IPAMetadata {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let archive = try Archive(url: url, accessMode: .read)
+        let entries = Array(archive.prefix(30_000))
+        guard let info = entries.first(where: {
+            $0.type == .file && $0.path.range(of: #"^Payload/[^/]+\.app/Info\.plist$"#,
+                                             options: [.regularExpression, .caseInsensitive]) != nil
+        }),
+        let plist = try PropertyListSerialization.propertyList(from: extract(archive, info, limit: 2 * 1024 * 1024),
+                                                               options: [], format: nil) as? [String: Any],
+        let bundle = plist["CFBundleIdentifier"] as? String, !bundle.isEmpty,
+        let rawVersion = plist["CFBundleShortVersionString"] ?? plist["CFBundleVersion"] else {
+            throw ImportError.invalidIPA
+        }
+        let version = String(describing: rawVersion).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !version.isEmpty else { throw ImportError.invalidIPA }
+        let folder = String(info.path.dropLast("Info.plist".count))
+        let name = plist["CFBundleDisplayName"] as? String ?? plist["CFBundleName"] as? String ??
+            String(folder.split(separator: "/").last?.dropLast(4) ?? "")
+        let candidates: [[String: Any]] = ["CFBundleIcons", "CFBundleIcons~ipad"].compactMap {
+            (plist[$0] as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
+        }
+        var iconNames = plist["CFBundleIconFiles"] as? [String] ?? []
+        for key in ["CFBundleIconName", "CFBundleIconFile"] {
+            if let filename = plist[key] as? String { iconNames.append(filename) }
+        }
+        for candidate in candidates {
+            iconNames += candidate["CFBundleIconFiles"] as? [String] ?? []
+            if let iconName = candidate["CFBundleIconName"] as? String { iconNames.append(iconName) }
+        }
+        let stems = iconNames.map(iconStem)
+        let icons = entries.filter { entry in
+            guard entry.type == .file, entry.path.hasPrefix(folder) else { return false }
+            let basename = String(entry.path.dropFirst(folder.count))
+            guard !basename.contains("/"), basename.lowercased().hasSuffix(".png") else { return false }
+            let stem = iconStem(basename)
+            return stem.hasPrefix("appicon") || stems.contains { stem == $0 || stem.hasPrefix($0 + "-") }
+        }.sorted { $0.uncompressedSize > $1.uncompressedSize }
+        let icon = icons.prefix(8).lazy.compactMap { entry -> Data? in
+            guard let data = try? extract(archive, entry, limit: 4 * 1024 * 1024) else { return nil }
+            return thumbnail(data)
+        }.first
+        return IPAMetadata(name: name, bundleId: bundle, version: version, icon: icon)
+    }
+
+    private static func iconStem(_ name: String) -> String {
+        name.lowercased()
+            .replacingOccurrences(of: #"\.png$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"@[123]x(?:~(?:iphone|ipad))?$"#, with: "", options: .regularExpression)
+    }
+
+    private static func extract(_ archive: Archive, _ entry: Entry, limit: Int) throws -> Data {
+        guard entry.uncompressedSize <= UInt64(limit) else { throw ImportError.invalidIPA }
+        var data = Data()
+        let crc = try archive.extract(entry) { chunk in
+            guard chunk.count <= limit - data.count else { throw ImportError.invalidIPA }
+            data.append(chunk)
+        }
+        guard crc == entry.checksum, data.count == Int(entry.uncompressedSize) else { throw ImportError.invalidIPA }
+        return data
+    }
+
+    private static func thumbnail(_ data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 96
+              ] as CFDictionary) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? output as Data : nil
+    }
+}
+
+func downloadIPA(_ asset: Release.Asset) async throws -> URL {
+    guard isAppIPA(asset.name), publicURL(asset.url.absoluteString) != nil else { throw ImportError.invalidDownload }
+    let (temporary, response) = try await URLSession.shared.download(for: URLRequest(url: asset.url, timeoutInterval: 90))
+    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+          let final = http.url, publicURL(final.absoluteString) != nil else { throw ImportError.invalidDownload }
+    let handle = try FileHandle(forReadingFrom: temporary)
+    defer { try? handle.close() }
+    guard try handle.read(upToCount: 4) == Data([0x50, 0x4B, 0x03, 0x04]) else { throw ImportError.invalidDownload }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let basename = URL(fileURLWithPath: asset.name.replacingOccurrences(of: "\\", with: "/")).lastPathComponent
+    let destination = directory.appendingPathComponent(basename)
+    try FileManager.default.moveItem(at: temporary, to: destination)
+    return destination
+}

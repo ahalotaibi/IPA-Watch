@@ -1,16 +1,37 @@
 import Foundation
 
 struct TrackedApp: Identifiable, Codable {
-    var id: String { repo }
-    let repo: String
+    var id: String { key ?? repo }
+    var repo: String
     var installed: String
     var latest: Release?
     var feed: Release? = nil
     var channel: ReleaseChannel? = nil
     var retry: Bool? = nil
+    var key: String? = nil
+    var provider: AppProvider? = nil
+    var name: String? = nil
+    var bundleId: String? = nil
+    var iconURL: URL? = nil
+    var iconData: Data? = nil
+    var sourceURL: URL? = nil
+    var importedVersion: String? = nil
+    var lastNotified: String? = nil
 
     var selectedChannel: ReleaseChannel { channel ?? .stable }
+    var kind: AppProvider { provider ?? .github }
+    var release: Release? { feed ?? latest }
+    var canCheck: Bool { kind == .github || sourceURL != nil }
+    var displayName: String {
+        name ?? repo.split(separator: "/").last?.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression) ?? bundleId ?? ""
+    }
+    var hasUpdate: Bool {
+        guard let release else { return false }
+        return versionStatus(installed, release.tag) == .update
+    }
 }
+
+enum AppProvider: String, Codable { case github, source, ipa }
 
 struct Release: Codable {
     struct Asset: Codable, Identifiable {
