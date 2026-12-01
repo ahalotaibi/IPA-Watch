@@ -17,13 +17,6 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
-      - name: Run simulator tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in sorted(devices.items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
-          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
-            -destination "platform=iOS Simulator,id=$simulator" CODE_SIGNING_ALLOWED=NO
       - name: Build and package unsigned device app
         shell: bash
         run: |
@@ -44,3 +37,11 @@ jobs:
           name: IPA-Watch-unsigned
           path: dist/IPA-Watch-unsigned.ipa
           if-no-files-found: error
+      - name: Run simulator tests
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in sorted(devices.items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
