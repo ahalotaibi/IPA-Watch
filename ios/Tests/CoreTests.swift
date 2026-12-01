@@ -30,5 +30,36 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(restored.latest?.assets.first?.name, "App.ipa")
         XCTAssertEqual(restored.installed, "1")
         XCTAssertEqual(restored.latest?.tag, "v2")
+        XCTAssertNil(restored.feed)
+    }
+
+    func testRateLimitHeadersAndSecondaryLimit() throws {
+        let url = try XCTUnwrap(URL(string: "https://api.github.com"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let headers = ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1800000120", "Retry-After": "30"]
+        let exhausted = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers))
+        let reset = try XCTUnwrap(RateLimit(response: exhausted, message: "", now: now))
+        XCTAssertFalse(reset.limited)
+        XCTAssertEqual(reset.retryAt, now.addingTimeInterval(120))
+        let forbidden = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil))
+        XCTAssertNil(RateLimit(response: forbidden, message: "Forbidden", now: now))
+        let secondary = try XCTUnwrap(RateLimit(response: forbidden, message: "secondary rate limit", now: now))
+        XCTAssertEqual(secondary.retryAt, now.addingTimeInterval(60))
+    }
+
+    func testAtomUsesTheReleaseLinkAndDecodesTheTag() {
+        let xml = """
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><link rel="alternate" href="https://github.com/other/repo/releases/tag/wrong"/></entry>
+          <entry>
+            <title>A title that is not the tag</title>
+            <link rel="alternate" href="https://github.com/a/b/releases/tag/v2%2Fbeta"/>
+          </entry>
+        </feed>
+        """
+        let feed = AtomRelease.parse(Data(xml.utf8), repo: "a/b", checked: Date())
+        XCTAssertEqual(feed?.tag, "v2/beta")
+        XCTAssertEqual(feed?.assets.count, 0)
+        XCTAssertNil(AtomRelease.parse(Data(xml.utf8), repo: "missing/repo", checked: Date()))
     }
 }

@@ -8,7 +8,13 @@ Track stable GitHub releases for sideloaded iOS apps. IPA Watch is an MIT-licens
 2. Enter the version you have installed, if known. You can edit it later.
 3. Check an app or use **Check all**. Open the release or one of its linked IPA assets when available.
 
-Both apps support English, Arabic, and system light and dark modes. The web app has a language switch, and the iOS app uses the system’s preferred language for IPA Watch. Each app keeps its own local list, installed versions, and last successful checks. The web app can reopen offline after the service worker finishes caching it. New checks need a connection and use GitHub’s unauthenticated public API, which can rate-limit requests. GitHub’s latest stable release endpoint excludes drafts and prereleases. Tags with unsupported version formats report an unknown comparison unless the two texts match. Checks run on demand. Installed versions are entered manually.
+Both apps support English, Arabic, and system light and dark modes. The web app has a language switch, and the iOS app uses the system’s preferred language for IPA Watch. Each app keeps its own local list, installed versions, and last successful checks. Edit any app’s installed version in its row. The new comparison is calculated locally as you type.
+
+The apps reuse successful REST checks for 15 minutes and send an ETag when available after that. Checks for the same repository share a request, and requests for different repositories run in sequence. If GitHub limits requests, the apps keep the last saved release and show when API checks can resume. GitHub’s latest release endpoint excludes releases marked as drafts or prereleases. Alt tags such as `-beta` can still be returned if the publisher marks them as ordinary releases.
+
+Both apps attempt the public GitHub Releases Atom feed during rate limits or connection failures. Atom results are labeled because they may include prereleases and omit IPA assets. Browsers can block the feed through CORS, in which case the web app shows the saved release. The web app can also reopen offline after its service worker caches it.
+
+Under **GitHub settings**, you can use an optional fine-grained personal access token with read access to the release repositories. iOS stores it in the device’s Keychain. The web app keeps it in page memory over HTTPS and clears it on reload or close. Both apps send it only to GitHub’s REST API. Public checks work without a token.
 
 ## Run on Windows
 

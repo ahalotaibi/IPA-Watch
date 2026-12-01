@@ -19,3 +19,16 @@
 "limited" = "GitHub rate limit reached. Try again later.";
 "failed" = "Could not reach GitHub. Try again.";
 "storage" = "Local data could not be read or saved.";
+"settings" = "GitHub settings";
+"token" = "Personal access token (optional)";
+"token-help" = "Use a read-only GitHub token. It is stored in this device’s Keychain.";
+"token-save" = "Use token";
+"token-remove" = "Clear token";
+"token-set" = "Using a GitHub token.";
+"token-unset" = "Using GitHub without a token.";
+"keychain" = "Could not update the token in Keychain.";
+"unauthorized" = "GitHub rejected the token. Replace or clear it in Settings.";
+"forbidden" = "GitHub denied access to this repository.";
+"GitHub API requests paused until %@" = "GitHub API requests paused until %@";
+"feed" = "From GitHub’s Atom feed. May include prereleases.";
+"edit" = "Edit installed version";

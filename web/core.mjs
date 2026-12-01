@@ -35,23 +35,6 @@ export function status(installed, latest) {
   return order < 0 ? 'update' : order > 0 ? 'ahead' : 'current';
 }
 
-export async function release(repo, fetcher = fetch) {
-  const response = await fetcher(`https://api.github.com/repos/${repo}/releases/latest`, {
-    headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store',
-    signal: AbortSignal.timeout(15000)
-  });
-  if (response.status === 404) throw new Error('missing');
-  if (response.status === 429 || response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') throw new Error('limited');
-  if (!response.ok) throw new Error('failed');
-  const data = await response.json();
-  if (!data.tag_name || !githubURL(data.html_url)) throw new Error('failed');
-  return {
-    tag: data.tag_name, url: data.html_url, checked: new Date().toISOString(),
-    assets: (data.assets ?? []).filter(item => /\.ipa$/i.test(item.name) && githubURL(item.browser_download_url))
-      .map(item => ({ name: item.name, url: item.browser_download_url }))
-  };
-}
-
 export function githubURL(url) {
   try { return new URL(url).origin === 'https://github.com'; }
   catch { return false; }

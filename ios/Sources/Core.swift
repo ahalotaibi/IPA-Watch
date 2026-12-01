@@ -5,6 +5,7 @@ struct TrackedApp: Identifiable, Codable {
     let repo: String
     var installed: String
     var latest: Release?
+    var feed: Release? = nil
 }
 
 struct Release: Codable {
@@ -23,16 +24,17 @@ struct Release: Codable {
     let url: URL
     let assets: [Asset]
     var checked: Date? = nil
+    var etag: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked
+        case assets, checked, etag
     }
 }
 
-enum WatchError: Error {
-    case missing, limited, failed
+enum WatchError: String, Error {
+    case missing, limited, failed, unauthorized, forbidden
 }
 
 func githubURL(_ url: URL) -> Bool {
@@ -50,26 +52,6 @@ func repository(_ input: String) -> String? {
     if path.hasSuffix(".git") { path.removeLast(4) }
     guard !path.hasSuffix("/"), !path.hasSuffix("/."), !path.hasSuffix("/..") else { return nil }
     return path
-}
-
-func fetchRelease(_ repo: String, session: URLSession = .shared) async throws -> Release {
-    var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!,
-                             cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-    let (data, response) = try await session.data(for: request)
-    guard let http = response as? HTTPURLResponse else { throw WatchError.failed }
-    switch http.statusCode {
-    case 404: throw WatchError.missing
-    case 429: throw WatchError.limited
-    case 403 where http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0":
-        throw WatchError.limited
-    case 200: break
-    default: throw WatchError.failed
-    }
-    let decoded = try JSONDecoder().decode(Release.self, from: data)
-    guard !decoded.tag.isEmpty, githubURL(decoded.url) else { throw WatchError.failed }
-    let assets = decoded.assets.filter { $0.name.lowercased().hasSuffix(".ipa") && githubURL($0.url) }
-    return Release(tag: decoded.tag, url: decoded.url, assets: assets, checked: Date())
 }
 
 enum VersionStatus: String {

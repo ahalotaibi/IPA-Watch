@@ -12,14 +12,24 @@ final class WatchStore: ObservableObject {
     @Published private(set) var apps: [TrackedApp] = []
     @Published private(set) var pending: Set<String> = []
     @Published private(set) var errors: [String: String] = [:]
+    @Published private(set) var hasToken = false
+    @Published private(set) var blockedUntil: Date?
     @Published var notice: String?
     private let storageKey = "ipa-watch-v1"
+    private let resetKey = "ipa-watch-anonymous-reset"
+    private let client = ReleaseClient()
+    private var anonymousReset: Date?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: storageKey) {
             do { apps = try JSONDecoder().decode([TrackedApp].self, from: data) }
             catch { notice = "storage" }
         }
+        anonymousReset = UserDefaults.standard.object(forKey: resetKey) as? Date
+        let token = GitHubToken.load()
+        hasToken = token != nil
+        client.setToken(token, anonymousReset: anonymousReset)
+        blockedUntil = client.blockedUntil
     }
 
     private func save() {
@@ -48,23 +58,34 @@ final class WatchStore: ObservableObject {
         save()
     }
 
+    func setToken(_ token: String?) {
+        guard pending.isEmpty else { return }
+        guard GitHubToken.save(token) else { notice = "keychain"; return }
+        notice = nil
+        hasToken = token != nil
+        client.setToken(token, anonymousReset: anonymousReset)
+        blockedUntil = client.blockedUntil
+        errors.removeAll()
+    }
+
     func check(_ id: String) async {
-        guard apps.contains(where: { $0.id == id }), pending.insert(id).inserted else { return }
+        guard let app = apps.first(where: { $0.id == id }), pending.insert(id).inserted else { return }
         errors[id] = nil
         defer { pending.remove(id) }
-        do {
-            let release = try await fetchRelease(id)
-            guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
-            apps[index].latest = release
-            save()
-        } catch {
-            guard apps.contains(where: { $0.id == id }) else { return }
-            switch error as? WatchError {
-            case .missing: errors[id] = "missing"
-            case .limited: errors[id] = "limited"
-            default: errors[id] = "failed"
-            }
+        let result = await client.check(id, cached: app.latest, feed: app.feed)
+        blockedUntil = client.blockedUntil
+        if !hasToken {
+            anonymousReset = blockedUntil
+            UserDefaults.standard.set(anonymousReset, forKey: resetKey)
         }
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if let release = result.release {
+            apps[index].latest = release
+            apps[index].feed = nil
+        }
+        if let feed = result.feed { apps[index].feed = feed }
+        errors[id] = result.warning?.rawValue
+        save()
     }
 
     func checkAll() async {
@@ -77,6 +98,8 @@ struct WatchView: View {
     @State private var repo = ""
     @State private var installed = ""
     @State private var checkingAll = false
+    @State private var tokenInput = ""
+    @State private var resetElapsed = false
 
     var body: some View {
         NavigationStack {
@@ -99,18 +122,47 @@ struct WatchView: View {
                         Text(LocalizedStringKey(notice)).foregroundStyle(.secondary)
                     }
                 } header: { Text("intro") }
+                Section("settings") {
+                    DisclosureGroup("token") {
+                        Text("token-help").font(.caption).foregroundStyle(.secondary)
+                        SecureField("token", text: $tokenInput)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button("token-save") {
+                            let token = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !token.isEmpty, token.count <= 256,
+                                  !token.contains(where: { $0.isWhitespace }) else { return }
+                            tokenInput = ""
+                            store.setToken(token)
+                        }
+                        if store.hasToken {
+                            Button("token-remove", role: .destructive) {
+                                tokenInput = ""
+                                store.setToken(nil)
+                            }
+                        }
+                    }
+                    .disabled(checkingAll || !store.pending.isEmpty)
+                    Text(LocalizedStringKey(store.hasToken ? "token-set" : "token-unset")).foregroundStyle(.secondary)
+                    if let reset = store.blockedUntil, reset > .now, !resetElapsed {
+                        Text("GitHub API requests paused until \(reset.formatted(date: .abbreviated, time: .shortened))")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Section("tracked") {
                     if store.apps.isEmpty { Text("empty").foregroundStyle(.secondary) }
                     ForEach(store.apps) { app in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(app.repo).font(.headline)
+                            Text("edit").font(.caption).foregroundStyle(.secondary)
                             TextField("installed", text: Binding(
                                 get: { store.apps.first { $0.id == app.id }?.installed ?? "" },
                                 set: { store.edit(app.id, installed: $0) }
                             ))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            if let release = app.latest {
+                            .accessibilityLabel(Text("edit"))
+                            if let release = app.feed ?? app.latest {
                                 Text(LocalizedStringKey(versionStatus(app.installed, release.tag).rawValue))
                                     .fontWeight(.semibold)
                                 Text("Latest release: \(release.tag)")
@@ -120,7 +172,11 @@ struct WatchView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                         .accessibilityLabel(Text("Last successful check: \(checked.formatted())"))
                                 }
-                                ForEach(release.assets) { asset in
+                                if app.feed != nil {
+                                    Text("feed").font(.caption).foregroundStyle(.secondary)
+                                }
+                                let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+                                ForEach(assets) { asset in
                                     Link(asset.name, destination: asset.url).buttonStyle(.borderless)
                                 }
                             }
@@ -141,6 +197,14 @@ struct WatchView: View {
                         .padding(.vertical, 5)
                     }
                 }
+            }
+            .task(id: store.blockedUntil) {
+                resetElapsed = false
+                guard let reset = store.blockedUntil, reset > .now else { return }
+                while !Task.isCancelled && reset > .now {
+                    try? await Task.sleep(for: .seconds(min(reset.timeIntervalSinceNow, 3600)))
+                }
+                if !Task.isCancelled { resetElapsed = true }
             }
             .navigationTitle("IPA Watch")
             .toolbar {

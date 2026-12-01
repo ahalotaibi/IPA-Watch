@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
-import { repository, status, release } from '../web/core.mjs';
+import { repository, status } from '../web/core.mjs';
+import { rateLimit, ReleaseClient } from '../web/releases.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -25,7 +26,7 @@ test('compares numeric versions, prereleases, and unknown tags', () => {
 });
 
 test('reads stable release and filters assets to GitHub IPA links', async () => {
-  const result = await release('owner/repo', async url => {
+  const client = new ReleaseClient(async url => {
     assert.equal(url, 'https://api.github.com/repos/owner/repo/releases/latest');
     return Response.json({
       tag_name: 'v2', html_url: 'https://github.com/owner/repo/releases/tag/v2',
@@ -36,6 +37,7 @@ test('reads stable release and filters assets to GitHub IPA links', async () => 
       ]
     });
   });
+  const { release: result } = await client.check('owner/repo');
   assert.equal(result.tag, 'v2');
   assert.deepEqual(result.assets.map(asset => asset.name), ['App.IPA']);
   assert.ok(Number.isFinite(Date.parse(result.checked)));
@@ -44,10 +46,85 @@ test('reads stable release and filters assets to GitHub IPA links', async () => 
 test('reports GitHub release, rate limit, and service errors', async () => {
   for (const [code, headers, message] of [
     [404, {}, 'missing'], [403, { 'x-ratelimit-remaining': '0' }, 'limited'],
-    [429, {}, 'limited'], [500, {}, 'failed']
+    [429, {}, 'limited'], [500, {}, 'failed'], [401, {}, 'unauthorized'], [403, {}, 'forbidden']
   ]) {
-    await assert.rejects(release('a/b', async () => new Response('', { status: code, headers })), { message });
+    const client = new ReleaseClient(async () => new Response('', { status: code, headers }));
+    await assert.rejects(client.check('a/b'), { message });
   }
+});
+
+test('uses quota and retry headers, including secondary limits and successful exhaustion', () => {
+  const now = Date.UTC(2026, 0, 1);
+  const reset = now + 120_000;
+  assert.deepEqual(rateLimit(new Headers({
+    'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(reset / 1000), 'retry-after': '30'
+  }), 200, '', now), { limited: false, retryAt: reset });
+  assert.deepEqual(rateLimit(new Headers({
+    'retry-after': new Date(reset).toUTCString(), 'x-ratelimit-remaining': '7'
+  }), 403, '', now), { limited: true, retryAt: reset });
+  assert.deepEqual(rateLimit(new Headers(), 403, 'secondary rate limit', now),
+    { limited: true, retryAt: now + 60_000 });
+});
+
+test('shares concurrent requests, uses fresh data and revalidates with an ETag', async () => {
+  let now = Date.UTC(2026, 0, 1), calls = 0;
+  const client = new ReleaseClient(async (_url, options) => {
+    calls++;
+    assert.equal(options.headers.Authorization, 'Bearer test_token');
+    assert.equal(options.redirect, 'error');
+    if (calls === 1) return Response.json({
+      tag_name: 'v2', html_url: 'https://github.com/a/b/releases/tag/v2', assets: []
+    }, { headers: { etag: '"release-v2"' } });
+    assert.equal(options.headers['If-None-Match'], '"release-v2"');
+    return new Response(null, { status: 304 });
+  }, () => now);
+  client.setToken('test_token');
+  const firstCheck = client.check('A/B');
+  assert.equal(client.check('a/b'), firstCheck);
+  const { release: cached } = await firstCheck;
+  assert.equal((await client.check('a/b', cached)).release, cached);
+  assert.equal(calls, 1);
+  now += 901_000;
+  const { release: revalidated } = await client.check('a/b', cached);
+  assert.equal(calls, 2);
+  assert.equal(revalidated.tag, cached.tag);
+  assert.equal(Date.parse(revalidated.checked), now);
+});
+
+test('backs off across repos while public Atom requests omit the token', async () => {
+  const now = Date.UTC(2026, 0, 1);
+  const apiCalls = [], feedCalls = [];
+  const client = new ReleaseClient(async (url, options) => {
+    if (url.startsWith('https://api.github.com/')) {
+      apiCalls.push(url);
+      return new Response('', { status: 429, headers: { 'retry-after': '120' } });
+    }
+    feedCalls.push(url);
+    assert.equal(options.headers, undefined);
+    assert.equal(options.credentials, 'omit');
+    return new Response('<feed/>');
+  }, () => now, (_text, repo) => ({ tag: 'v2-rc', url: `https://github.com/${repo}/releases/tag/v2-rc`,
+    checked: new Date(now).toISOString(), assets: [] }));
+  client.setToken('test_token');
+  const [one, two] = await Promise.all([client.check('a/b'), client.check('c/d')]);
+  assert.equal(apiCalls.length, 1);
+  assert.equal(feedCalls.length, 2);
+  assert.equal(one.warning.retryAt, now + 120_000);
+  assert.equal(two.feed.tag, 'v2-rc');
+  assert.equal((await client.check('a/b', null, one.feed)).feed, one.feed);
+  assert.equal(feedCalls.length, 2);
+});
+
+test('does not repeat a feed request blocked by browser CORS', async () => {
+  const urls = [];
+  const client = new ReleaseClient(async url => {
+    urls.push(url);
+    if (url.startsWith('https://github.com/')) throw new TypeError('Failed to fetch');
+    return new Response('', { status: 429 });
+  });
+  await assert.rejects(client.check('a/b'), { message: 'limited' });
+  await assert.rejects(client.check('c/d'), { message: 'limited' });
+  assert.equal(urls.length, 2);
 });
 
 test('PWA precaches its local files and uses relative manifest paths', async () => {

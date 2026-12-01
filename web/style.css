@@ -11,6 +11,8 @@ h1, h2, h3 { line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
 h1 { font-size: clamp(2rem, 6vw, 3rem); }
 h3 { width: fit-content; }
 section, form { margin-top: 1.5rem; }
+summary { cursor: pointer; }
+#github-settings p { flex: 1 0 100%; margin: 0; }
 form, li { background: var(--surface); border: 1px solid var(--border); padding: 1rem; border-radius: .8rem; }
 form { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; }
 form label { flex: 1 1 10rem; margin: 0; }
