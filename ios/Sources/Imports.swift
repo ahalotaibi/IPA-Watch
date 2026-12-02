@@ -49,8 +49,15 @@ func sourceApps(_ data: Data, url: URL? = nil) throws -> [TrackedApp] {
             if filename.lowercased().hasSuffix(".ipa"), !isAppIPA(filename) { return nil }
             let asset = filename.lowercased().hasSuffix(".ipa") ? filename : name + ".ipa"
             let website = (app["website"] as? String).flatMap { publicURL($0, base: url) }
+            let officialRyuk = url?.host == "source.ryuksign.com" &&
+                name.range(of: #"^RyukGram(?:$|\s*\()"#, options: [.regularExpression, .caseInsensitive]) != nil
+            let notes = version["localizedDescription"] as? String ?? version["versionDescription"] as? String
+            let subtitle = tag == (app["version"] as? String) ? app["subtitle"] as? String : nil
+            let tweak = version["tweakVersion"] as? String ?? (officialRyuk ? ryukGramTweak(notes) ?? ryukGramTweak(subtitle) : nil)
             return Release(tag: tag, url: website ?? url ?? download, assets: [Release.Asset(name: asset, url: download)],
-                           checked: Date(), source: "source", build: buildNumber(version["buildVersion"]))
+                           checked: Date(), source: "source", build: buildNumber(version["buildVersion"]),
+                           baseVersion: version["baseVersion"] as? String, tweakVersion: tweak,
+                           tweakBuild: buildNumber(version["tweakBuildVersion"]))
         }
         let iconURL = (app["iconURL"] as? String).flatMap { publicURL($0, base: url) }
         return TrackedApp(repo: "", installed: "", latest: releases.first, channel: .stable,
@@ -199,6 +206,8 @@ struct InstalledAppRecord: Decodable {
     let name: String?
     let installedVersion: String?
     let installedBuildVersion: String?
+    let installedTweakVersion: String?
+    let installedTweakBuildVersion: String?
 
     var bundleId: String { (originalBundleIdentifier ?? bundleIdentifier).trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -211,4 +220,11 @@ struct InstalledAppRecord: Decodable {
               Set(entries.map { $0.bundleId.lowercased() }).count == entries.count else { throw ImportError.invalidSource }
         return entries
     }
+}
+
+private func ryukGramTweak(_ text: String?) -> String? {
+    guard let text,
+          let range = text.range(of: #"\bRyukGram\s+v\d+(?:\.\d+)+\b"#, options: [.regularExpression, .caseInsensitive]),
+          let version = text[range].split(whereSeparator: \.isWhitespace).last else { return nil }
+    return VersionParts(String(version))?.version
 }

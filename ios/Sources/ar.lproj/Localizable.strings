@@ -132,3 +132,11 @@
 "origin-website" = "موقع ويب";
 "origin-inventory" = "قائمة التطبيقات المثبّتة";
 "origin-empty" = "ما فيه تطبيقات من هذا المصدر.";
+
+"buildUnverified" = "الإصدار مطابق — رقم البناء غير مؤكّد";
+"base-installed" = "إصدار التطبيق الأساسي المثبّت";
+"tweak-installed" = "إصدار التعديل المثبّت";
+"tweak-build" = "رقم بناء التعديل المثبّت";
+"base-latest" = "أحدث إصدار أساسي";
+"tweak-latest" = "أحدث إصدار للتعديل";
+"unknown-version" = "غير معروف";

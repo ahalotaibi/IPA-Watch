@@ -39,3 +39,23 @@ export function githubURL(url) {
   try { return new URL(url).origin === 'https://github.com'; }
   catch { return false; }
 }
+
+export function versionParts(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (/^(?:nightly|dev|canary|snapshot|experimental|preview|alpha|beta|rc|testflight)[-_.]/i.test(text)) return null;
+  const buildTag = /^(?:[a-z][a-z0-9_.-]*-v?)(\d+(?:\.\d+)+)-(\d+(?:\.\d+)*)$/i.exec(text);
+  if (buildTag) return { version: buildTag[1], build: buildTag[2] };
+  const display = /^v?(\d+(?:\.\d+)+)\s+\((?:build\s+)?(\d+(?:\.\d+)*)\)$/i.exec(text);
+  if (display) return { version: display[1], build: display[2] };
+  const candidate = /^v?\d/i.test(text) ? text : text.replace(/^[a-z][a-z0-9_.-]*?-(?=v?\d+\.)/i, '');
+  const normalized = candidate.replace(/^v(?=\d)/i, '');
+  return parse(normalized) ? { version: normalized, build: null } : null;
+}
+
+export function isRyukGramRepository(repo) {
+  return repo?.toLowerCase() === 'faroukbmiled/ryukgram';
+}
+
+export function ryukGramTweak(text) {
+  return typeof text === 'string' ? /\bRyukGram\s+v(\d+(?:\.\d+)+)\b/i.exec(text)?.[1] ?? null : null;
+}

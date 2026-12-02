@@ -20,8 +20,14 @@ struct TrackedApp: Identifiable, Codable {
     var lastNotified: String? = nil
     var notifiedReleases: [String]? = nil
     var installedBuild: String? = nil
+    var installedTweak: String? = nil
+    var installedTweakBuild: String? = nil
+    var versionLayout: String? = nil
     var installationConfirmed: Bool? = nil
     var downloadedBuild: String? = nil
+    var downloadedBase: String? = nil
+    var downloadedTweak: String? = nil
+    var downloadedTweakBuild: String? = nil
     var downloadedVersion: String? = nil
     var inventoryOnly: Bool? = nil
     var websiteDirect: Bool? = nil
@@ -35,11 +41,54 @@ struct TrackedApp: Identifiable, Codable {
     var displayName: String {
         name ?? repo.split(separator: "/").last?.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression) ?? bundleId ?? ""
     }
-    var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || installedTweak?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     func comparison(with release: Release) -> VersionStatus {
-        let result = versionStatus(installed, release.tag)
-        guard result == .current, let build = release.build else { return result }
-        return versionStatus(installedBuild ?? "", build)
+        let parts = releaseVersions(release)
+        let legacyTweak = isRyukGramRepository && versionLayout == nil
+        var results: [VersionStatus] = []
+        if parts.base != nil || !isRyukGramRepository || (!legacyTweak && !installed.isEmpty) {
+            results.append(compareVersionParts(VersionParts(installed), parts.base, installedBuild, release.build))
+        }
+        if parts.tweak != nil || tracksTweak {
+            results.append(compareVersionParts(VersionParts(installedTweak ?? (legacyTweak ? installed : "")),
+                                               parts.tweak, legacyTweak ? installedBuild : installedTweakBuild,
+                                               release.tweakBuild))
+        }
+        return [.update, .unknown, .ahead, .buildUnverified, .current].first { results.contains($0) } ?? .unknown
+    }
+    var isRyukGramRepository: Bool { repo.lowercased() == "faroukbmiled/ryukgram" }
+    var tracksTweak: Bool {
+        isRyukGramRepository || installedTweak?.isEmpty == false || release?.tweakVersion != nil ||
+            (sourceURL?.host == "source.ryuksign.com" &&
+             name?.range(of: #"^RyukGram(?:$|\s*\()"#, options: [.regularExpression, .caseInsensitive]) != nil)
+    }
+
+    func releaseVersions(_ release: Release) -> (base: VersionParts?, tweak: VersionParts?) {
+        (VersionParts(release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
+         VersionParts(release.tweakVersion ?? (isRyukGramRepository ? release.tag : "")))
+    }
+
+    @discardableResult
+    mutating func normalizeInstalled() -> Bool {
+        let before = [installed, installedBuild, installedTweak, installedTweakBuild, versionLayout]
+        if let parts = VersionParts(installed) {
+            installed = parts.version
+            installedBuild = buildNumber(installedBuild) ?? parts.build
+        }
+        if isRyukGramRepository, versionLayout == nil {
+            if installedTweak?.isEmpty != false {
+                installedTweak = installed.isEmpty ? nil : installed
+                installedTweakBuild = installedBuild
+            }
+            installed = ""
+            installedBuild = nil
+            versionLayout = "split"
+        }
+        if let parts = VersionParts(installedTweak ?? "") {
+            installedTweak = parts.version
+            installedTweakBuild = buildNumber(installedTweakBuild) ?? parts.build
+        }
+        return before != [installed, installedBuild, installedTweak, installedTweakBuild, versionLayout]
     }
     var origin: AppOrigin {
         switch kind {
@@ -92,12 +141,19 @@ struct Release: Codable {
     var channel: ReleaseChannel? = nil
     var source: String? = nil
     var build: String? = nil
-    var versionLabel: String { build.map { tag + " (" + $0 + ")" } ?? tag }
+    var baseVersion: String? = nil
+    var tweakVersion: String? = nil
+    var tweakBuild: String? = nil
+    var versionLabel: String {
+        let parts = VersionParts(tag)
+        let version = parts?.version ?? tag
+        return (build ?? parts?.build).map { version + " (" + $0 + ")" } ?? version
+    }
 
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked, etag, channel, source, build
+        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild
     }
 }
 
@@ -123,7 +179,7 @@ func repository(_ input: String) -> String? {
 }
 
 enum VersionStatus: String {
-    case update, current, ahead, unknown
+    case update, current, ahead, unknown, buildUnverified
 }
 
 private struct Version {
@@ -179,4 +235,45 @@ func versionStatus(_ installed: String, _ latest: String) -> VersionStatus {
         }
         return a.count == b.count ? .current : a.count < b.count ? .update : .ahead
     }
+}
+
+struct VersionParts {
+    let version: String
+    let build: String?
+
+    init?(_ input: String) {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.range(of: #"^(?:nightly|dev|canary|snapshot|experimental|preview|alpha|beta|rc|testflight)[-_.]"#,
+                         options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        let formats = [
+            #"^[a-z][a-z0-9_.-]*-v?(\d+(?:\.\d+)+)-(\d+(?:\.\d+)*)$"#,
+            #"^v?(\d+(?:\.\d+)+)\s+\((?:build\s+)?(\d+(?:\.\d+)*)\)$"#
+        ]
+        for pattern in formats {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                  let version = Range(match.range(at: 1), in: text),
+                  let build = Range(match.range(at: 2), in: text) else { continue }
+            self.version = String(text[version])
+            self.build = String(text[build])
+            return
+        }
+        let candidate = text.range(of: #"^v?\d"#, options: [.regularExpression, .caseInsensitive]) != nil ? text :
+            text.replacingOccurrences(of: #"^[a-z][a-z0-9_.-]*?-(?=v?\d+\.)"#, with: "",
+                                      options: [.regularExpression, .caseInsensitive])
+        let normalized = candidate.replacingOccurrences(of: #"^v(?=\d)"#, with: "", options: [.regularExpression, .caseInsensitive])
+        guard Version(normalized) != nil else { return nil }
+        version = normalized
+        build = nil
+    }
+}
+
+private func compareVersionParts(_ left: VersionParts?, _ right: VersionParts?,
+                                 _ installedBuild: String?, _ latestBuild: String?) -> VersionStatus {
+    guard let left, let right else { return .unknown }
+    let result = versionStatus(left.version, right.version)
+    guard result == .current else { return result }
+    guard let a = buildNumber(installedBuild) ?? left.build,
+          let b = buildNumber(latestBuild) ?? right.build else { return .buildUnverified }
+    return versionStatus(a, b)
 }

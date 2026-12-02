@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), attach(String) }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), tweak(String), tweakBuild(String), attach(String) }
     private enum Page: Hashable { case add, apps, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source, inventory
@@ -453,7 +453,7 @@ struct WatchView: View {
                 .disabled(store.pending.contains(app.id))
             }
             Text("edit").font(.caption).foregroundStyle(.secondary)
-            TextField("installed", text: Binding(
+            TextField(LocalizedStringKey(app.tracksTweak ? "base-installed" : "installed"), text: Binding(
                 get: { store.apps.first { $0.id == app.id }?.installed ?? "" },
                 set: { store.edit(app.id, installed: $0) }
             ))
@@ -463,8 +463,24 @@ struct WatchView: View {
             .focused($field, equals: .installed(app.id))
             .submitLabel(.done)
             .onSubmit { field = nil }
+            if app.tracksTweak {
+                TextField("tweak-installed", text: Binding(
+                    get: { store.apps.first { $0.id == app.id }?.installedTweak ?? "" },
+                    set: { store.editTweak(app.id, version: $0) }
+                ))
+                .focused($field, equals: .tweak(app.id))
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+                TextField("tweak-build", text: Binding(
+                    get: { store.apps.first { $0.id == app.id }?.installedTweakBuild ?? "" },
+                    set: { store.editTweak(app.id, build: $0) }
+                ))
+                .focused($field, equals: .tweakBuild(app.id))
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+            }
             if app.isInstalled {
-                if app.installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if app.installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !app.isRyukGramRepository {
                     Text("installed-unknown").foregroundStyle(.secondary)
                 }
                 TextField("installed-build", text: Binding(
@@ -560,10 +576,22 @@ struct WatchView: View {
         }
     }
 
+    private func versionLabel(_ parts: VersionParts, build: String?) -> String {
+        (build ?? parts.build).map { parts.version + " (" + $0 + ")" } ?? parts.version
+    }
+
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
         Text(LocalizedStringKey(app.comparison(with: release).rawValue)).fontWeight(.semibold)
-        Text("Latest release: \(release.versionLabel)")
+        if app.tracksTweak {
+            let parts = app.releaseVersions(release)
+            let base = parts.base.map { versionLabel($0, build: release.build) }
+            let tweak = parts.tweak.map { versionLabel($0, build: release.tweakBuild) }
+            LabeledContent("base-latest", value: base ?? String(localized: "unknown-version"))
+            LabeledContent("tweak-latest", value: tweak ?? String(localized: "unknown-version"))
+        } else {
+            Text("Latest release: \(release.versionLabel)")
+        }
         if publicURL(release.url.absoluteString) != nil {
             Link(LocalizedStringKey(app.kind == .website ? "website-open" : "open"),
                  destination: release.url).buttonStyle(.borderless)

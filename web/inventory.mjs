@@ -1,4 +1,4 @@
-import { status } from './core.mjs';
+import { status, versionParts, isRyukGramRepository } from './core.mjs';
 
 export function buildNumber(value) {
   const text = typeof value === 'string' || Number.isSafeInteger(value) ? String(value).trim() : '';
@@ -6,12 +6,61 @@ export function buildNumber(value) {
 }
 
 export function isInstalled(app) {
-  return app.installationConfirmed === true || !!app.installed?.trim();
+  return app.installationConfirmed === true || !!app.installed?.trim() || !!app.installedTweak?.trim();
+}
+
+export function normalizeInstalled(app) {
+  const parsed = versionParts(app.installed);
+  if (parsed) {
+    app.installed = parsed.version;
+    if (parsed.build && !buildNumber(app.installedBuild)) app.installedBuild = parsed.build;
+  }
+  if (isRyukGramRepository(app.repo) && !app.versionLayout) {
+    app.installedTweak = app.installedTweak || app.installed;
+    app.installedTweakBuild = app.installedTweakBuild || app.installedBuild;
+    app.installed = '';
+    app.installedBuild = null;
+    app.versionLayout = 'split';
+  }
+  const tweak = versionParts(app.installedTweak);
+  if (tweak) {
+    app.installedTweak = tweak.version;
+    if (tweak.build && !buildNumber(app.installedTweakBuild)) app.installedTweakBuild = tweak.build;
+  }
+}
+
+export function tracksTweak(app, release = app.feed ?? app.latest) {
+  return isRyukGramRepository(app.repo) || !!(app.installedTweak || release?.tweakVersion) ||
+    (app.sourceURL && /^https:\/\/source\.ryuksign\.com(?:[/:?#]|$)/i.test(app.sourceURL) &&
+      /^RyukGram(?:$|\s*\()/i.test(app.name ?? ''));
+}
+
+export function releaseVersions(app, release) {
+  return {
+    base: versionParts(release.baseVersion ?? (isRyukGramRepository(app.repo) ? null : release.tag)),
+    tweak: versionParts(release.tweakVersion ?? (isRyukGramRepository(app.repo) ? release.tag : null))
+  };
 }
 
 export function installationStatus(app, release) {
-  const result = status(app.installed ?? '', release.tag);
-  return result === 'current' && release.build ? status(app.installedBuild ?? '', release.build) : result;
+  const { base, tweak } = releaseVersions(app, release);
+  const repoTweak = isRyukGramRepository(app.repo);
+  const legacyTweak = repoTweak && !app.versionLayout;
+  const installed = versionParts(app.installed);
+  const installedTweak = versionParts(app.installedTweak || (legacyTweak ? app.installed : ''));
+  const comparisons = [];
+  const compare = (left, right, installedBuild, latestBuild) => {
+    if (!left || !right) return 'unknown';
+    const result = status(left.version, right.version);
+    if (result !== 'current') return result;
+    const a = buildNumber(installedBuild) ?? left.build;
+    const b = buildNumber(latestBuild) ?? right.build;
+    return a && b ? status(a, b) : 'buildUnverified';
+  };
+  if (base || !repoTweak || (!legacyTweak && app.installed?.trim())) comparisons.push(compare(installed, base, app.installedBuild, release.build));
+  if (tweak || tracksTweak(app, release)) comparisons.push(compare(installedTweak, tweak,
+    legacyTweak ? app.installedBuild : app.installedTweakBuild, release.tweakBuild));
+  return ['update', 'unknown', 'ahead', 'buildUnverified', 'current'].find(value => comparisons.includes(value)) ?? 'unknown';
 }
 
 export function mergeInventory(items, document) {
@@ -36,6 +85,11 @@ export function mergeInventory(items, document) {
       app.installed = entry.installedVersion.trim();
       app.installedBuild = buildNumber(entry.installedBuildVersion);
     }
+    if (typeof entry.installedTweakVersion === 'string' && entry.installedTweakVersion.trim()) {
+      app.installedTweak = entry.installedTweakVersion.trim();
+      app.installedTweakBuild = buildNumber(entry.installedTweakBuildVersion);
+    }
+    normalizeInstalled(app);
   }
   return records.size;
 }

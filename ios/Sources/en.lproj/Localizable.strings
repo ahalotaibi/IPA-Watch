@@ -130,3 +130,11 @@
 "origin-website" = "Website";
 "origin-inventory" = "Installed inventory";
 "origin-empty" = "No apps from this source.";
+
+"buildUnverified" = "Version matches — build unverified";
+"base-installed" = "Installed base app version";
+"tweak-installed" = "Installed tweak version";
+"tweak-build" = "Installed tweak build";
+"base-latest" = "Latest base app";
+"tweak-latest" = "Latest tweak";
+"unknown-version" = "Unknown";

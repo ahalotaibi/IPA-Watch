@@ -98,6 +98,11 @@ final class WatchStore: ObservableObject {
             apps[index].feed = nil
             apps[index].retry = apps[index].latest == nil
         }
+        var changed = false
+        for index in apps.indices {
+            if apps[index].normalizeInstalled() { changed = true }
+        }
+        if changed { save(syncBadge: false) }
     }
 
     private func save(syncBadge: Bool = true) {
@@ -110,7 +115,9 @@ final class WatchStore: ObservableObject {
         guard let repo = repository(input) else { notice = "invalid"; return nil }
         guard !apps.contains(where: { $0.repo == repo }) else { notice = "duplicate"; return nil }
         notice = nil
-        apps.append(TrackedApp(repo: repo, installed: installed, latest: nil, channel: channel))
+        var app = TrackedApp(repo: repo, installed: installed, latest: nil, channel: channel)
+        app.normalizeInstalled()
+        apps.append(app)
         save()
         Task { await scheduleBackground() }
         return repo
@@ -118,8 +125,24 @@ final class WatchStore: ObservableObject {
 
     func edit(_ id: String, installed: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
-        if apps[index].installed != installed { apps[index].installedBuild = nil }
+        if (VersionParts(apps[index].installed)?.version ?? apps[index].installed) !=
+            (VersionParts(installed)?.version ?? installed) { apps[index].installedBuild = nil }
         apps[index].installed = installed
+        if let build = VersionParts(installed)?.build { apps[index].installedBuild = build }
+        apps[index].normalizeInstalled()
+        save()
+    }
+
+    func editTweak(_ id: String, version: String? = nil, build: String? = nil) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if let version {
+            if (VersionParts(apps[index].installedTweak ?? "")?.version ?? apps[index].installedTweak ?? "") !=
+                (VersionParts(version)?.version ?? version) { apps[index].installedTweakBuild = nil }
+            apps[index].installedTweak = version.isEmpty ? nil : version
+            if let embedded = VersionParts(version)?.build { apps[index].installedTweakBuild = embedded }
+        }
+        if let build { apps[index].installedTweakBuild = buildNumber(build) }
+        apps[index].normalizeInstalled()
         save()
     }
 
@@ -153,6 +176,8 @@ final class WatchStore: ObservableObject {
             if apps[other].installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 apps[other].installed = imported.installed
                 apps[other].installedBuild = imported.installedBuild
+                apps[other].installedTweak = imported.installedTweak ?? apps[other].installedTweak
+                apps[other].installedTweakBuild = imported.installedTweakBuild ?? apps[other].installedTweakBuild
                 apps[other].installationConfirmed = imported.installationConfirmed ?? apps[other].installationConfirmed
             }
             apps.remove(at: index)
@@ -161,6 +186,7 @@ final class WatchStore: ObservableObject {
             return existingID
         }
         apps[index].repo = repo
+        if apps[index].repo == "faroukbmiled/ryukgram" { apps[index].versionLayout = "split" }
         apps[index].provider = .github
         notice = nil
         save()
@@ -173,6 +199,7 @@ final class WatchStore: ObservableObject {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].installed = version
         apps[index].installedBuild = app.importedBuild
+        apps[index].normalizeInstalled()
         apps[index].installationConfirmed = true
         save()
     }
@@ -180,7 +207,18 @@ final class WatchStore: ObservableObject {
     func recordVersionForInstallation(_ version: String?, for id: String) {
         guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].downloadedVersion = version
-        apps[index].downloadedBuild = apps[index].release?.tag == version ? apps[index].release?.build : nil
+        if let release = apps[index].release, release.tag == version {
+            let parts = apps[index].releaseVersions(release)
+            apps[index].downloadedBase = parts.base?.version
+            apps[index].downloadedBuild = release.build ?? parts.base?.build
+            apps[index].downloadedTweak = parts.tweak?.version
+            apps[index].downloadedTweakBuild = release.tweakBuild ?? parts.tweak?.build
+        } else {
+            apps[index].downloadedBase = nil
+            apps[index].downloadedBuild = nil
+            apps[index].downloadedTweak = nil
+            apps[index].downloadedTweakBuild = nil
+        }
         save()
     }
 
@@ -188,11 +226,28 @@ final class WatchStore: ObservableObject {
         guard let index = apps.firstIndex(where: { $0.id == id }),
               apps[index].markableVersion == version else { return }
         let release = apps[index].release
-        let build = release?.tag == version && apps[index].downloadedVersion == nil ? release?.build : apps[index].downloadedBuild
-        apps[index].installed = version
-        apps[index].installedBuild = build
+        let pending = apps[index].downloadedVersion == version
+        let parts = release.flatMap { $0.tag == version && !pending ? apps[index].releaseVersions($0) : nil }
+        let plain = VersionParts(version)
+        let base = pending
+            ? apps[index].downloadedBase ?? (apps[index].isRyukGramRepository ? nil : plain?.version)
+            : parts?.base?.version
+        let tweak = pending
+            ? apps[index].downloadedTweak ?? (apps[index].isRyukGramRepository ? plain?.version : nil)
+            : parts?.tweak?.version
+        if let base {
+            apps[index].installed = base
+            apps[index].installedBuild = pending ? apps[index].downloadedBuild ?? plain?.build : release?.build ?? parts?.base?.build
+        }
+        if let tweak {
+            apps[index].installedTweak = tweak
+            apps[index].installedTweakBuild = pending ? apps[index].downloadedTweakBuild : release?.tweakBuild ?? parts?.tweak?.build
+        }
         apps[index].installationConfirmed = true
         apps[index].downloadedBuild = nil
+        apps[index].downloadedBase = nil
+        apps[index].downloadedTweak = nil
+        apps[index].downloadedTweakBuild = nil
         apps[index].downloadedVersion = nil
         save()
     }
@@ -200,7 +255,11 @@ final class WatchStore: ObservableObject {
     func importRepositories(_ input: String) async {
         let repos = bulkRepositories(input).filter { repo in !apps.contains(where: { $0.repo == repo }) }
         guard !repos.isEmpty, repos.count <= 100 else { notice = "noImport"; return }
-        apps.append(contentsOf: repos.map { TrackedApp(repo: $0, installed: "", latest: nil, channel: .stable) })
+        apps.append(contentsOf: repos.map { repo in
+            var app = TrackedApp(repo: repo, installed: "", latest: nil, channel: .stable)
+            app.normalizeInstalled()
+            return app
+        })
         finishImport(repos.count)
         await checkBatch(repos)
     }
@@ -295,6 +354,11 @@ final class WatchStore: ObservableObject {
                 apps[index].installed = version
                 apps[index].installedBuild = buildNumber(entry.installedBuildVersion)
             }
+            if let tweak = entry.installedTweakVersion, !tweak.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                apps[index].installedTweak = tweak
+                apps[index].installedTweakBuild = buildNumber(entry.installedTweakBuildVersion)
+            }
+            apps[index].normalizeInstalled()
         }
         save()
         return entries.count
@@ -541,7 +605,9 @@ final class WatchStore: ObservableObject {
             for id in ids {
                 guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate,
                       let release = app.release else { continue }
-                let version = release.build.map { release.tag + "\n" + $0 } ?? release.tag
+                let parts = app.releaseVersions(release)
+                let version = [release.tag, release.build ?? parts.base?.build, release.tweakVersion,
+                               release.tweakBuild ?? parts.tweak?.build].compactMap { $0 }.joined(separator: "\n")
                 guard !app.wasNotified(about: version) else { continue }
                 do {
                     try await notificationDelivery.postUpdate(id: id + "\n" + version, name: app.displayName, version: release.versionLabel)

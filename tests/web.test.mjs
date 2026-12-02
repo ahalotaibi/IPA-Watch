@@ -334,8 +334,51 @@ test('iSH 1.3.2 build 494 requires explicit installation evidence', async () => 
   assert.equal(installationStatus(app, { ...app.latest, build: '494' }), 'current');
   assert.equal(installationStatus(app, { ...app.latest, build: '495' }), 'update');
   assert.equal(installationStatus(app, { tag: '1.3.3', build: '1' }), 'update');
-  assert.equal(installationStatus({ ...app, installedBuild: null }, { ...app.latest, build: '495' }), 'unknown');
+  assert.equal(installationStatus({ ...app, installedBuild: null }, { ...app.latest, build: '495' }), 'buildUnverified');
   mergeInventory(items, { installedApps: [{ bundleIdentifier: 'com.example.unknown' }] });
   assert.equal(isInstalled(items[1]), true);
   assert.equal(installationStatus(items[1], app.latest), 'unknown');
+});
+
+test('Andarium tags normalize without turning numeric prereleases into builds', async () => {
+  const { versionParts } = await import('../web/core.mjs');
+  const { installationStatus, normalizeInstalled } = await import('../web/inventory.mjs');
+  assert.deepEqual(versionParts('v1.2'), { version: '1.2', build: null });
+  assert.deepEqual(versionParts('andarium-1.2'), { version: '1.2', build: null });
+  assert.deepEqual(versionParts('andarium-1.2-19'), { version: '1.2', build: '19' });
+  assert.deepEqual(versionParts('v1.2-19'), { version: '1.2-19', build: null });
+  assert.equal(matchesChannel('andarium-1.2-19', 'stable'), true);
+  assert.equal(matchesChannel('andarium-1.2-rc.2', 'stable'), false);
+  const app = { installed: 'andarium-1.2-19' };
+  normalizeInstalled(app);
+  assert.deepEqual(app, { installed: '1.2', installedBuild: '19' });
+  assert.equal(installationStatus(app, { tag: 'v1.3' }), 'update');
+  assert.equal(installationStatus(app, { tag: 'andarium-1.2' }), 'buildUnverified');
+  assert.equal(installationStatus(app, { tag: 'andarium-1.2-19' }), 'current');
+  assert.equal(installationStatus(app, { tag: 'andarium-1.2-20' }), 'update');
+  assert.equal(installationStatus({ installed: 'nightly' }, { tag: 'nightly' }), 'unknown');
+});
+
+test('RyukGram source and GitHub keep tweak, Instagram and build independent', async () => {
+  const { installationStatus, normalizeInstalled, releaseVersions } = await import('../web/inventory.mjs');
+  const source = { apps: [{
+    name: 'RyukGram', bundleIdentifier: 'com.burbn.instagram', version: '456.0.0',
+    subtitle: 'Instagram, supercharged with RyukGram · by @axryuk · RyukGram v1.6.0',
+    versions: [{ version: '456.0.0', localizedDescription: '# [release] RyukGram v1.6.0',
+      downloadURL: 'https://source.ryuksign.com/ipas/7df9c5576919b003ebdb.ipa' }]
+  }] };
+  const app = normalizeSource(source, 'https://source.ryuksign.com/')[0];
+  assert.equal(app.latest.tweakVersion, '1.6.0');
+  assert.equal(app.latest.tag, '456.0.0');
+  assert.equal(installationStatus({ ...app, installed: '456.0.0', installedTweak: '1.5.0' }, app.latest), 'update');
+  assert.equal(installationStatus({ ...app, installed: '456.0.0' }, app.latest), 'unknown');
+  assert.equal(installationStatus({ ...app, installed: '456.0.0', installedTweak: '1.6.0' }, app.latest), 'buildUnverified');
+  assert.equal(installationStatus({ ...app, installed: '456.0.0', installedBuild: '42',
+    installedTweak: '1.6.0', installedTweakBuild: '9' }, { ...app.latest, build: '42', tweakBuild: '9' }), 'current');
+  const github = { repo: 'faroukbmiled/ryukgram', installed: 'v1.5.0' };
+  normalizeInstalled(github);
+  assert.equal(github.installed, '');
+  assert.equal(github.installedTweak, '1.5.0');
+  assert.equal(installationStatus(github, { tag: 'v1.6.0', baseVersion: '456.0.0' }), 'update');
+  assert.equal(releaseVersions(github, { tag: 'v1.6.0' }).base, null);
 });

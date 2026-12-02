@@ -7,15 +7,15 @@ enum ReleaseChannel: String, Codable, CaseIterable, Hashable {
         guard !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard title.range(of: #"\b(?:do not use|withdrawn|recalled|yanked)\b"#,
                           options: [.regularExpression, .caseInsensitive]) == nil else { return false }
-        let version = String(tag.prefix(while: { $0 != "+" }))
+        let version = String((VersionParts(tag)?.version ?? tag).prefix(while: { $0 != "+" }))
         let development = #"(?:^|[^a-z])(?:nightly|dev|canary|snapshot|experimental)(?=$|[^a-z])"#
         let preview = #"(?:^|[^a-z])(?:pre[-_. ]?release|preview|alpha|beta|rc|release[-_. ]?candidate|testflight)(?=$|[^a-z])"#
-        if version.range(of: development, options: [.regularExpression, .caseInsensitive]) != nil ||
+        if String(tag.prefix(while: { $0 != "+" })).range(of: development, options: [.regularExpression, .caseInsensitive]) != nil ||
             title.range(of: development, options: [.regularExpression, .caseInsensitive]) != nil {
             return self == .nightly
         }
         if prerelease == true ||
-            version.range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
+            String(tag.prefix(while: { $0 != "+" })).range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
             title.range(of: preview, options: [.regularExpression, .caseInsensitive]) != nil ||
             version.range(of: #"^v?\d+(?:\.\d+)*-"#, options: [.regularExpression, .caseInsensitive]) != nil ||
             version.range(of: #"^v?\d+(?:[._]\d+)*[ab]\d*$"#, options: [.regularExpression, .caseInsensitive]) != nil {
@@ -217,8 +217,24 @@ final class ReleaseClient {
             !$0.draft && githubURL($0.url) && channel.matches($0.tag, prerelease: $0.prerelease, title: $0.name ?? "")
         }) else { throw WatchError.missing }
         let assets = decoded.assets.filter { isAppIPA($0.name) && githubURL($0.url) }
+        let baseVersion = repo == "faroukbmiled/ryukgram" ? ryukGramBase(decoded) : nil
         return Release(tag: decoded.tag, url: decoded.url, assets: assets, checked: now,
-                       etag: http.value(forHTTPHeaderField: "ETag"), channel: channel)
+                       etag: http.value(forHTTPHeaderField: "ETag"), channel: channel, baseVersion: baseVersion)
+    }
+
+    private func ryukGramBase(_ release: GitHubRelease) -> String? {
+        guard let tweak = VersionParts(release.tag)?.version,
+              let regex = try? NSRegularExpression(
+                pattern: #"^RyukGram_(\d+(?:\.\d+)+)_IG(\d+(?:\.\d+)+)_(?:rootful|roothide|rootless)\.deb$"#,
+                options: [.caseInsensitive]) else { return nil }
+        let candidates: Set<String> = Set(release.assets.compactMap { asset in
+            guard githubURL(asset.url),
+                  let match = regex.firstMatch(in: asset.name, range: NSRange(asset.name.startIndex..., in: asset.name)),
+                  let tweakRange = Range(match.range(at: 1), in: asset.name), asset.name[tweakRange] == tweak,
+                  let baseRange = Range(match.range(at: 2), in: asset.name) else { return nil }
+            return String(asset.name[baseRange])
+        })
+        return candidates.count == 1 ? candidates.first : nil
     }
 }
 

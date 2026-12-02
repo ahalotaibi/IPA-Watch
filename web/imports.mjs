@@ -1,3 +1,4 @@
+import { ryukGramTweak, isRyukGramRepository } from './core.mjs';
 import { buildNumber } from './inventory.mjs';
 import { repository } from './core.mjs';
 
@@ -33,6 +34,7 @@ export function linkImportedRepository(apps, imported, repo) {
   if (!existing) {
     imported.repo = repo;
     imported.provider = 'github';
+    if (isRyukGramRepository(repo)) imported.versionLayout = 'split';
     return imported;
   }
   if (existing.bundleId && existing.bundleId.toLowerCase() !== imported.bundleId?.toLowerCase()) return null;
@@ -44,6 +46,10 @@ export function linkImportedRepository(apps, imported, repo) {
     existing.installed = imported.installed;
     existing.installedBuild = imported.installedBuild;
     existing.installationConfirmed ||= imported.installationConfirmed;
+  }
+  if (imported.installedTweak && !existing.installedTweak) {
+    existing.installedTweak = imported.installedTweak;
+    existing.installedTweakBuild = imported.installedTweakBuild;
   }
   if (imported.importedBuild != null) existing.importedBuild = imported.importedBuild;
   apps.splice(apps.indexOf(imported), 1);
@@ -70,7 +76,14 @@ export function normalizeSource(source, sourceURL) {
       if (/\.ipa$/i.test(filename) && !isAppIPA(filename)) continue;
       if (!/\.ipa$/i.test(filename)) filename = app.name.replace(/[^\p{L}\p{N}._ -]/gu, '') + '.ipa';
       const landing = publicURL(app.website, sourceURL);
+      const officialRyuk = sourceURL && new URL(sourceURL).hostname === 'source.ryuksign.com' &&
+        /^RyukGram(?:$|\s*\()/i.test(app.name);
+      const tweakVersion = typeof version.tweakVersion === 'string' ? version.tweakVersion :
+        officialRyuk ? ryukGramTweak(version.localizedDescription ?? version.versionDescription) ??
+          (version.version === app.version ? ryukGramTweak(app.subtitle) : null) : null;
       release = {
+        tweakVersion, baseVersion: typeof version.baseVersion === 'string' ? version.baseVersion : null,
+        tweakBuild: buildNumber(version.tweakBuildVersion),
         tag: version.version.trim(), url: landing ?? sourceURL ?? download,
         build: buildNumber(version.buildVersion), checked: new Date().toISOString(), source: 'source', assets: [{ name: filename, url: download }]
       };

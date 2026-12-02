@@ -1,4 +1,4 @@
-import { githubURL, repository } from './core.mjs';
+import { githubURL, repository, versionParts, isRyukGramRepository } from './core.mjs';
 import { isAppIPA } from './imports.mjs';
 
 const apiTTL = 15 * 60_000;
@@ -9,12 +9,12 @@ export function matchesChannel(tag, channel, prerelease, title = '') {
   if (typeof tag !== 'string' || !tag.trim()) return false;
   if (/\b(?:do not use|withdrawn|recalled|yanked)\b/i.test(title)) return false;
   // Build metadata does not change a version's release channel.
-  const version = tag.split('+', 1)[0];
+  const version = (versionParts(tag)?.version ?? tag).split('+', 1)[0];
   const development = /(?:^|[^a-z])(?:nightly|dev|canary|snapshot|experimental)(?=$|[^a-z])/i;
   const preview = /(?:^|[^a-z])(?:pre[-_. ]?release|preview|alpha|beta|rc|release[-_. ]?candidate|testflight)(?=$|[^a-z])/i;
-  const isNightly = development.test(version) || development.test(title);
+  const isNightly = development.test(tag.split('+', 1)[0]) || development.test(title);
   if (isNightly) return channel === 'nightly';
-  const isBeta = prerelease === true || preview.test(version) || preview.test(title) ||
+  const isBeta = prerelease === true || preview.test(tag.split('+', 1)[0]) || preview.test(title) ||
     /^v?\d+(?:\.\d+)*-/i.test(version) || /^v?\d+(?:[._]\d+)*[ab]\d*$/i.test(version);
   if (isBeta) return channel === 'beta';
   // Public fallbacks don't provide GitHub's prerelease flag. Accept a clear version tag there.
@@ -181,7 +181,16 @@ export class ReleaseClient {
     const data = releases.find(item => !item.draft && githubURL(item.html_url) &&
       matchesChannel(item.tag_name, channel, item.prerelease === true, item.name ?? ''));
     if (!data) throw releaseError('missing');
+    let baseVersion;
+    if (isRyukGramRepository(repo)) {
+      const versions = new Set((data.assets ?? []).filter(asset => githubURL(asset.browser_download_url))
+        .map(asset => /^RyukGram_(\d+(?:\.\d+)+)_IG(\d+(?:\.\d+)+)_(?:rootful|roothide|rootless)\.deb$/i.exec(asset.name))
+        .filter(match => match && match[1] === versionParts(data.tag_name)?.version)
+        .map(match => match[2]));
+      if (versions.size === 1) [baseVersion] = versions;
+    }
     return {
+      ...(baseVersion ? { baseVersion } : {}),
       tag: data.tag_name, url: data.html_url, checked: new Date(now).toISOString(),
       etag: response.headers.get('etag'), channel,
       assets: (data.assets ?? []).filter(item => isAppIPA(item.name) && githubURL(item.browser_download_url))

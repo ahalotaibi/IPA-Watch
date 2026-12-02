@@ -43,7 +43,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(store.updateCount, 0)
         XCTAssertEqual(delivery.badges, [1, 0])
         let restored = WatchStore(defaults: defaults, notificationDelivery: delivery)
-        XCTAssertEqual(restored.apps.first?.installed, "v2.0")
+        XCTAssertEqual(restored.apps.first?.installed, "2.0")
         XCTAssertTrue(restored.apps.first?.wasNotified(about: "2.0.0") == true)
         XCTAssertTrue(restored.notifications)
     }

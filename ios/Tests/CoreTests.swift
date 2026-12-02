@@ -179,3 +179,49 @@ extension CoreTests {
         XCTAssertEqual(WatchStore(defaults: defaults).apps.first?.installedBuild, "494")
     }
 }
+
+extension CoreTests {
+    func testAndariumVersionAndBuild() throws {
+        XCTAssertEqual(VersionParts("v1.2")?.version, "1.2")
+        XCTAssertEqual(VersionParts("andarium-1.2")?.version, "1.2")
+        XCTAssertEqual(VersionParts("andarium-1.2-19")?.build, "19")
+        XCTAssertNil(VersionParts("v1.2-19")?.build)
+        XCTAssertTrue(ReleaseChannel.stable.matches("andarium-1.2-19"))
+        XCTAssertFalse(ReleaseChannel.stable.matches("andarium-1.2-rc.2"))
+        let url = try XCTUnwrap(URL(string: "https://github.com/imxieyi/Kernarium/releases/tag/andarium-1.2"))
+        var app = TrackedApp(repo: "imxieyi/kernarium", installed: "andarium-1.2-19", latest: nil)
+        XCTAssertTrue(app.normalizeInstalled())
+        XCTAssertEqual(app.installed, "1.2")
+        XCTAssertEqual(app.installedBuild, "19")
+        XCTAssertEqual(app.comparison(with: Release(tag: "andarium-1.2", url: url, assets: [])), .buildUnverified)
+        XCTAssertEqual(app.comparison(with: Release(tag: "andarium-1.2-19", url: url, assets: [])), .current)
+        XCTAssertEqual(app.comparison(with: Release(tag: "andarium-1.2-20", url: url, assets: [])), .update)
+        XCTAssertEqual(app.comparison(with: Release(tag: "v1.3", url: url, assets: [])), .update)
+    }
+
+    func testRyukGramTweakUpdateOnUnchangedBase() throws {
+        let url = try XCTUnwrap(URL(string: "https://source.ryuksign.com/"))
+        let data = Data(#"{"apps":[{"name":"RyukGram","bundleIdentifier":"com.burbn.instagram","version":"456.0.0","subtitle":"Instagram, supercharged with RyukGram · by @axryuk · RyukGram v1.6.0","versions":[{"version":"456.0.0","localizedDescription":"# [release] RyukGram v1.6.0","downloadURL":"https://source.ryuksign.com/ipas/7df9c5576919b003ebdb.ipa"}]}]}"#.utf8)
+        var app = try XCTUnwrap(sourceApps(data, url: url).first)
+        var release = try XCTUnwrap(app.release)
+        XCTAssertEqual(release.tag, "456.0.0")
+        XCTAssertEqual(release.tweakVersion, "1.6.0")
+        app.installed = "456.0.0"
+        XCTAssertEqual(app.comparison(with: release), .unknown)
+        app.installedTweak = "1.5.0"
+        XCTAssertEqual(app.comparison(with: release), .update)
+        app.installedTweak = "1.6.0"
+        XCTAssertEqual(app.comparison(with: release), .buildUnverified)
+        app.installedBuild = "42"
+        app.installedTweakBuild = "9"
+        release.build = "42"
+        release.tweakBuild = "9"
+        XCTAssertEqual(app.comparison(with: release), .current)
+        var github = TrackedApp(repo: "faroukbmiled/ryukgram", installed: "v1.5.0", latest: nil)
+        XCTAssertTrue(github.normalizeInstalled())
+        XCTAssertEqual(github.installed, "")
+        XCTAssertEqual(github.installedTweak, "1.5.0")
+        let githubRelease = Release(tag: "v1.6.0", url: url, assets: [], baseVersion: "456.0.0")
+        XCTAssertEqual(github.comparison(with: githubRelease), .update)
+    }
+}
