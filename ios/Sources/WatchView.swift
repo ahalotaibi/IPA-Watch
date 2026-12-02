@@ -38,6 +38,7 @@ struct WatchView: View {
     @State private var search = ""
     @State private var selectedInventoryApps = Set<String>()
     @State private var selectedSourceApps = Set<String>()
+    @State private var confirmingTrackedReset = false
     @State private var backupDocument: WatchBackup?
     @State private var exportingBackup = false
     @FocusState private var field: Field?
@@ -359,6 +360,9 @@ struct WatchView: View {
                         }
                     }
                     Button("backup-restore") { presentation = .importFiles(.backup) }
+                    Button("reset-my-apps", role: .destructive) { confirmingTrackedReset = true }
+                        .disabled(store.checkingAll || !store.pending.isEmpty || store.importing ||
+                                  !store.apps.contains(where: \.inMyApps))
                     if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
                 }.listRowBackground(cardBackground)
                 DisclosureGroup("advanced-settings") { settingsSection }.listRowBackground(cardBackground)
@@ -367,6 +371,15 @@ struct WatchView: View {
             .scrollContentBackground(aurora ? .hidden : .visible)
             .background { if aurora { AuroraBackground(palette: palette) } }
             .navigationTitle("settings")
+            .confirmationDialog("reset-my-apps", isPresented: $confirmingTrackedReset, titleVisibility: .visible) {
+                Button("reset-my-apps", role: .destructive) {
+                    store.resetTrackedApps()
+                    revealedRemovalID = nil
+                }
+                Button("cancel-source", role: .cancel) {}
+            } message: {
+                Text("reset-my-apps-confirm")
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
