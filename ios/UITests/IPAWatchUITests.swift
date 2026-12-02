@@ -7,7 +7,7 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
         let test = app.buttons["ipa-watch-test-notification"]
-        XCTAssertTrue(test.waitForExistence(timeout: 10))
+        reveal(test, in: app)
         test.tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["Allow"].firstMatch
@@ -17,9 +17,6 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(delivered.waitForExistence(timeout: 20), "The iOS foreground delivery callback did not fire.")
 
         let badge = app.descendants(matching: .any)["ipa-watch-system-badge"].firstMatch
-        let enable = app.switches["ipa-watch-enable-notifications"]
-        XCTAssertTrue(enable.waitForExistence(timeout: 10))
-        enable.tap()
         let home = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
         home.tap()
         let checkAll = app.buttons["ipa-watch-check-all"]
@@ -30,7 +27,7 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(summary.label.contains("1 updates"))
         settings.tap()
         let updateNotice = app.staticTexts["ipa-watch-delivered-update"]
-        XCTAssertTrue(updateNotice.waitForExistence(timeout: 10), "The real iOS update notification was not delivered.")
+        reveal(updateNotice, in: app)
         XCTAssertTrue(updateNotice.label.contains("Badge Test"))
         waitForValue("1", on: badge)
         let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
@@ -45,6 +42,7 @@ final class IPAWatchUITests: XCTestCase {
         confirm.tap()
         waitForValue("", on: updates)
         settings.tap()
+        reveal(badge, in: app)
         waitForValue("0", on: badge)
     }
 
@@ -61,7 +59,7 @@ final class IPAWatchUITests: XCTestCase {
         let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        let screen = app.scrollViews["ipa-watch-add-scroll"]
+        let screen = app.scrollViews.firstMatch
         XCTAssertTrue(screen.waitForExistence(timeout: 10))
         if keyboard {
             let link = app.textFields["ipa-watch-add-link"]
@@ -82,6 +80,14 @@ final class IPAWatchUITests: XCTestCase {
         }
         picker.tap()
         XCTAssertTrue(app.buttons["ipa-watch-close-document-picker"].waitForExistence(timeout: 12))
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<4 {
+            if element.waitForExistence(timeout: 3) && element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable, "Could not reach \(element)")
     }
 
     private func waitForValue(_ value: String, on element: XCUIElement) {

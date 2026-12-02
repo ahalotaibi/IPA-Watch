@@ -87,7 +87,8 @@ struct SystemNotificationDelivery: NotificationDelivery {
         let icon = await attachment(for: update)
         if let icon { content.attachments = [icon.attachment] }
         defer { if let icon { try? FileManager.default.removeItem(at: icon.file) } }
-        try await center.add(UNNotificationRequest(identifier: "ipa-watch-update-" + digest, content: content, trigger: nil))
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        try await center.add(UNNotificationRequest(identifier: "ipa-watch-update-" + digest, content: content, trigger: trigger))
     }
 
     private func attachment(for update: UpdateNotice) async -> (attachment: UNNotificationAttachment, file: URL)? {

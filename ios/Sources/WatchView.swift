@@ -81,7 +81,6 @@ struct WatchView: View {
                 .background {
                     (aurora ? palette.bar : Color(uiColor: .systemBackground)).ignoresSafeArea(edges: .bottom)
                 }
-                .accessibilityIdentifier("ipa-watch-tab-bar")
             }
         }
         .tint(aurora ? palette.accent : .accentColor)
