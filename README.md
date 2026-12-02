@@ -167,3 +167,13 @@ IPA Watch leaves the source unset. You can check a manual URL in the same view.
 
 Public GitHub lookup results are cached locally. Only public metadata is
 requested for discovery; IPA files and GitHub tokens are not sent to search.
+
+### Rolling Nightly releases
+
+The Nightly channel verifies update order using published versions and builds,
+or GitHub commit ancestry when both commits are known. Edit Installed commit
+under App details, or import the installed IPA and confirm its version. Asset
+IDs, timestamps and digests identify when to re-read metadata. They do not
+establish update order on their own. IPA reads are bounded to ZIP metadata and
+Info.plist. For LiveContainer, IPA Watch also reads the publisher’s manifest or
+commit-pinned Info.plist. Divergent histories are shown as unverified.

@@ -216,6 +216,31 @@ final class WebsiteClient {
         return found
     }
 
+    func enrichNightly(_ initial: NightlyBuild) async -> NightlyBuild {
+        var result = initial
+        if let url = result.manifestURL,
+           let (data, _) = try? await response(url, limit: 256_000),
+           let content = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let apps = content["apps"] as? [[String: Any]],
+           let app = apps.first(where: { $0["bundleIdentifier"] as? String == "com.kdt.livecontainer" }),
+           let versions = app["versions"] as? [[String: Any]],
+           let version = versions.first(where: {
+               $0["downloadURL"] as? String == result.assetURL?.absoluteString &&
+                   (result.commit == nil || sameCommit(result.commit, $0["commit"] as? String))
+           }) {
+            result.version = result.version ?? declaredVersion(version["version"])
+            result.build = result.build ?? buildNumber(version["buildVersion"])
+            result.commit = result.commit ?? commitHash(version["commit"] as? String)
+        }
+        if let url = result.assetURL, result.version == nil || result.build == nil,
+           let info = try? await remotePlist(url) {
+            result.version = result.version ?? declaredVersion(info["CFBundleShortVersionString"])
+            result.build = result.build ?? buildNumber(info["CFBundleVersion"])
+            result.commit = result.commit ?? packageCommit(info)
+        }
+        return result
+    }
+
     // Rebuild just the Info.plist ZIP entry in memory, so a check never downloads the whole IPA.
     private func remotePlist(_ url: URL) async throws -> [String: Any] {
         let (_, headers) = try await response(url, method: "HEAD")

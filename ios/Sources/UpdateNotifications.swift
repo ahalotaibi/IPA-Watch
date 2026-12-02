@@ -126,7 +126,7 @@ struct SystemNotificationDelivery: NotificationDelivery {
 extension TrackedApp {
     var markableVersion: String? {
         if let downloadedVersion, !downloadedVersion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if downloadedTweak != nil || isRyukGramRepository { return downloadedVersion }
+            if downloadedRolling != nil || downloadedTweak != nil || isRyukGramRepository { return downloadedVersion }
             let target = VersionParts(downloadedVersion)
             let marketing = versionStatus(installed, downloadedBase ?? target?.version ?? downloadedVersion)
             let comparison = marketing == .current && (downloadedBuild ?? target?.build) != nil

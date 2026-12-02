@@ -199,3 +199,6 @@
 "use-discovery" = "استخدم هذا المصدر";
 "confirm-discovery" = "أكّد أن هذا المصدر ينشر تحديثات لنفس التطبيق.";
 "latest-version" = "أحدث إصدار";
+
+"nightlyUnverified" = "تعذّر التحقق من مقارنة Nightly";
+"installed-commit" = "رمز الكومِت المثبّت (اختياري)";

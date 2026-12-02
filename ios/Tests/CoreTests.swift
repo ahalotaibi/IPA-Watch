@@ -257,3 +257,27 @@ extension CoreTests {
         XCTAssertFalse(matchesDiscoveryIdentity(app, bundle: "com.other.vidgrab", name: "VidGrab"))
     }
 }
+
+extension CoreTests {
+    func testLiveContainerNightlyPrefersBuildCommitAndVerifiesOrdering() throws {
+        let url = try XCTUnwrap(URL(string: "https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer.ipa"))
+        let notes = "**Commit:** [f7965ef83fe281f008de180c2ac4a90f093451f9](https://github.com/LiveContainer/LiveContainer/commit/f7965ef83fe281f008de180c2ac4a90f093451f9)"
+        var nightly = NightlyBuild.release(repo: "livecontainer/livecontainer", id: 284, published: nil,
+            notes: notes, target: "fd2d2b92b15acc53ae92027ac778ceeab0aa2628",
+            assets: [Release.Asset(name: "LiveContainer.ipa", url: url, assetID: 799719807)], allAssets: [])
+        XCTAssertEqual(nightly.commit, "f7965ef83fe281f008de180c2ac4a90f093451f9")
+        XCTAssertEqual(packageCommit(["LCVersionInfo": "Release (main/f7965ef)"]), "f7965ef")
+        var app = TrackedApp(repo: "livecontainer/livecontainer", installed: "3.8.13-Release", latest: nil,
+                             installedCommit: "9d6ea09")
+        nightly.version = "3.8.14"
+        nightly.build = "3.8.14"
+        nightly.comparedFrom = "9d6ea09"
+        nightly.relation = "diverged"
+        XCTAssertEqual(app.comparison(with: Release(tag: "nightly", url: url, assets: [], channel: .nightly, rolling: nightly)), .nightlyUnverified)
+        XCTAssertEqual(app.comparison(with: Release(tag: "3.8.0", url: url, assets: [], channel: .stable)), .ahead)
+        nightly.relation = "ahead"
+        XCTAssertEqual(app.comparison(with: Release(tag: "nightly", url: url, assets: [], channel: .nightly, rolling: nightly)), .update)
+        app.installedCommit = "f7965ef"
+        XCTAssertEqual(app.comparison(with: Release(tag: "nightly", url: url, assets: [], channel: .nightly, rolling: nightly)), .current)
+    }
+}

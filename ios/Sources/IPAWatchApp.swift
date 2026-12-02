@@ -196,7 +196,11 @@ final class WatchStore: ObservableObject {
     func edit(_ id: String, installed: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
         if (VersionParts(apps[index].installed)?.version ?? apps[index].installed) !=
-            (VersionParts(installed)?.version ?? installed) { apps[index].installedBuild = nil }
+            (VersionParts(installed)?.version ?? installed) {
+            apps[index].installedBuild = nil
+            apps[index].installedCommit = nil
+            apps[index].installedRollingFingerprint = nil
+        }
         apps[index].installed = installed
         if let build = VersionParts(installed)?.build { apps[index].installedBuild = build }
         apps[index].normalizeInstalled()
@@ -269,6 +273,8 @@ final class WatchStore: ObservableObject {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].installed = version
         apps[index].installedBuild = app.importedBuild
+        apps[index].installedCommit = app.importedCommit
+        apps[index].installedRollingFingerprint = nil
         apps[index].normalizeInstalled()
         apps[index].installationConfirmed = true
         save()
@@ -277,10 +283,12 @@ final class WatchStore: ObservableObject {
     func recordVersionForInstallation(_ version: String?, for id: String) {
         guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].downloadedVersion = version
+        apps[index].downloadedRolling = nil
         if let release = apps[index].release, release.tag == version {
             let parts = apps[index].releaseVersions(release)
             apps[index].downloadedBase = parts.base?.version
-            apps[index].downloadedBuild = release.build ?? parts.base?.build
+            apps[index].downloadedBuild = release.rolling?.build ?? release.build ?? parts.base?.build
+            apps[index].downloadedRolling = release.rolling
             apps[index].downloadedTweak = parts.tweak?.version
             apps[index].downloadedTweakBuild = release.tweakBuild ?? parts.tweak?.build
         } else {
@@ -297,6 +305,7 @@ final class WatchStore: ObservableObject {
               apps[index].markableVersion == version else { return }
         let release = apps[index].release
         let pending = apps[index].downloadedVersion == version
+        let rolling = pending ? apps[index].downloadedRolling : release?.rolling
         let parts = release.flatMap { $0.tag == version && !pending ? apps[index].releaseVersions($0) : nil }
         let plain = VersionParts(version)
         let base = pending
@@ -307,13 +316,17 @@ final class WatchStore: ObservableObject {
             : parts?.tweak?.version
         if let base {
             apps[index].installed = base
-            apps[index].installedBuild = pending ? apps[index].downloadedBuild ?? plain?.build : release?.build ?? parts?.base?.build
+            apps[index].installedBuild = pending ? apps[index].downloadedBuild ?? plain?.build :
+                rolling?.build ?? release?.build ?? parts?.base?.build
         }
         if let tweak {
             apps[index].installedTweak = tweak
             apps[index].installedTweakBuild = pending ? apps[index].downloadedTweakBuild : release?.tweakBuild ?? parts?.tweak?.build
         }
+        apps[index].installedCommit = rolling?.commit
+        apps[index].installedRollingFingerprint = rolling?.fingerprint
         apps[index].installationConfirmed = true
+        apps[index].downloadedRolling = nil
         apps[index].downloadedBuild = nil
         apps[index].downloadedBase = nil
         apps[index].downloadedTweak = nil
@@ -439,6 +452,14 @@ final class WatchStore: ObservableObject {
         save()
         Task { await scheduleBackground() }
         return true
+    }
+
+    func editCommit(_ id: String, value: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].installedCommit = commitHash(value)
+        apps[index].installedRollingFingerprint = nil
+        save()
+        if apps[index].selectedChannel == .nightly { Task { await check(id) } }
     }
 
     func editBuild(_ id: String, build: String) {
@@ -593,6 +614,7 @@ final class WatchStore: ObservableObject {
             apps[index].inventoryOnly = nil
             apps[index].importedVersion = metadata.version
             apps[index].importedBuild = metadata.build
+            apps[index].importedCommit = metadata.commit
             apps[index].iconData = metadata.icon ?? apps[index].iconData
             apps[index].developerName = apps[index].developerName ?? metadata.developerName
             apps[index].developerURL = apps[index].developerURL ?? metadata.developerURL
@@ -602,7 +624,8 @@ final class WatchStore: ObservableObject {
         apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
                                key: id, provider: .ipa, name: metadata.name, bundleId: metadata.bundleId,
                                developerName: metadata.developerName, developerURL: metadata.developerURL,
-                               iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build))
+                               iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build,
+                               importedCommit: metadata.commit))
         return id
     }
 
@@ -673,7 +696,12 @@ final class WatchStore: ObservableObject {
                 else { result = ReleaseResult(warning: .missing) }
             } catch { result = ReleaseResult(warning: .failed) }
         } else {
-            result = await client.check(app.repo, cached: app.latest, feed: app.feed, channel: app.selectedChannel, refresh: refresh)
+            var checked = await client.check(app.repo, cached: app.latest, feed: app.feed,
+                                             channel: app.selectedChannel, refresh: refresh)
+            if let release = checked.release, release.rolling != nil {
+                checked.release = await client.verifyNightly(release, repo: app.repo, installed: app.installedCommit)
+            }
+            result = checked
         }
         guard !Task.isCancelled else { return }
         blockedUntil = client.blockedUntil
@@ -882,8 +910,14 @@ final class WatchStore: ObservableObject {
                 guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate, app.monitorsUpdates,
                       let release = app.release else { continue }
                 let parts = app.releaseVersions(release)
-                let version = [release.tag, release.build ?? parts.base?.build, release.tweakVersion,
-                               release.tweakBuild ?? parts.tweak?.build].compactMap { $0 }.joined(separator: "\n")
+                let pieces: [String?]
+                if let rolling = release.rolling {
+                    pieces = [release.tag, rolling.commit ?? rolling.fingerprint, rolling.version, rolling.build]
+                } else {
+                    pieces = [release.tag, release.build ?? parts.base?.build, release.tweakVersion,
+                              release.tweakBuild ?? parts.tweak?.build]
+                }
+                let version = pieces.compactMap { $0 }.joined(separator: "\n")
                 guard !app.wasNotified(about: version) else { continue }
                 do {
                     try await notificationDelivery.postUpdate(UpdateNotice(

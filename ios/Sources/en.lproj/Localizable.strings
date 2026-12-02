@@ -197,3 +197,6 @@
 "use-discovery" = "Use this source";
 "confirm-discovery" = "Confirm this source publishes updates for this exact app.";
 "latest-version" = "Latest version";
+
+"nightlyUnverified" = "Nightly comparison cannot be verified";
+"installed-commit" = "Installed commit (optional)";

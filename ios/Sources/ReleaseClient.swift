@@ -88,6 +88,10 @@ private struct GitHubRelease: Decodable {
     let tag: String
     let url: URL
     let name: String?
+    let id: Int64?
+    let body: String?
+    let target: String?
+    let published: String?
     let draft: Bool
     let prerelease: Bool
     let assets: [Release.Asset]
@@ -95,13 +99,17 @@ private struct GitHubRelease: Decodable {
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case name, draft, prerelease, assets
+        case name, draft, prerelease, assets, id, body
+        case target = "target_commitish"
+        case published = "published_at"
     }
 }
 
 @MainActor
 final class ReleaseClient {
     private var token: String?
+    private lazy var packages = WebsiteClient(session: session)
+    private var comparisons: [String: String] = [:]
     private let session: URLSession
     private let clock: () -> Date
     private var pending: [String: Task<ReleaseResult, Never>] = [:]
@@ -214,6 +222,35 @@ final class ReleaseClient {
         return Release(tag: tag, url: finalURL, assets: [], checked: clock(), channel: .stable, source: "redirect")
     }
 
+    func verifyNightly(_ release: Release, repo: String, installed: String?) async -> Release {
+        guard var rolling = release.rolling, let base = commitHash(installed), let head = commitHash(rolling.commit),
+              !sameCommit(base, head), repository(repo) == repo,
+              rolling.comparedFrom != base || rolling.relation == nil,
+              blockedUntil.map({ $0 <= clock() }) ?? true else { return release }
+        let key = repo + ":" + base + ":" + head
+        var relation = comparisons[key]
+        if relation == nil, let url = URL(string: "https://api.github.com/repos/\(repo)/compare/\(base)...\(head)?per_page=1") {
+            var request = URLRequest(url: url, timeoutInterval: 7)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+            if let (data, response) = try? await session.data(for: request, delegate: NoRedirects()),
+               let http = response as? HTTPURLResponse {
+                if let rate = RateLimit(response: http, message: "", now: clock()) { blockedUntil = rate.retryAt }
+                if http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let found = json["status"] as? String, ["ahead", "behind", "diverged", "identical"].contains(found) {
+                    comparisons[key] = found
+                    relation = found
+                }
+            }
+        }
+        guard let relation else { return release }
+        rolling.comparedFrom = base
+        rolling.relation = relation
+        var result = release
+        result.rolling = rolling
+        return result
+    }
+
     private func fetchRelease(_ repo: String, cached: Release?, channel: ReleaseChannel) async throws -> Release {
         let url = URL(string: "https://api.github.com/repos/\(repo)/releases?per_page=100")!
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
@@ -246,8 +283,23 @@ final class ReleaseClient {
         }) else { throw WatchError.missing }
         let assets = decoded.assets.filter { isAppIPA($0.name) && githubURL($0.url) }
         let baseVersion = repo == "faroukbmiled/ryukgram" ? ryukGramBase(decoded) : nil
+        var rolling: NightlyBuild?
+        if channel == .nightly {
+            let initial = NightlyBuild.release(repo: repo, id: decoded.id, published: decoded.published,
+                                               notes: decoded.body, target: decoded.target,
+                                               assets: assets, allAssets: decoded.assets)
+            if let previous = cached?.rolling, initial.fingerprint != nil, initial.fingerprint == previous.fingerprint,
+               (previous.version != nil && previous.build != nil) ||
+               (previous.metadataChecked.map { now.timeIntervalSince($0) < 1800 } ?? false) {
+                rolling = previous
+            } else {
+                var enriched = await packages.enrichNightly(initial)
+                enriched.metadataChecked = now
+                rolling = enriched
+            }
+        }
         return Release(tag: decoded.tag, url: decoded.url, assets: assets, checked: now,
-                       etag: http.value(forHTTPHeaderField: "ETag"), channel: channel, baseVersion: baseVersion)
+                       etag: http.value(forHTTPHeaderField: "ETag"), channel: channel, baseVersion: baseVersion, rolling: rolling)
     }
 
     private func ryukGramBase(_ release: GitHubRelease) -> String? {

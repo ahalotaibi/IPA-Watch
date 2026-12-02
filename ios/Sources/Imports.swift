@@ -108,6 +108,7 @@ struct IPAMetadata {
     let icon: Data?
     var developerName: String? = nil
     var developerURL: URL? = nil
+    var commit: String? = nil
 
     static func read(_ url: URL) throws -> IPAMetadata {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -157,7 +158,7 @@ struct IPAMetadata {
         let website = (plist["DeveloperWebsite"] as? String ?? plist["Homepage"] as? String)
             .flatMap { publicURL(String($0.prefix(500))) }
         return IPAMetadata(name: name, bundleId: bundle, version: version?.isEmpty == false ? version : nil,
-                           build: build, icon: icon, developerName: developer, developerURL: website)
+                           build: build, icon: icon, developerName: developer, developerURL: website, commit: packageCommit(plist))
     }
 
     private static func iconStem(_ name: String) -> String {

@@ -35,6 +35,7 @@ export class SourceDiscovery {
   #pending = new Map();
   #releaseCache = new Map();
   #nextSearch = 0;
+  #blockedUntil = 0;
 
   constructor({ catalogs, websites, releases, fetcher = globalThis.fetch.bind(globalThis), storage, clock = Date.now }) {
     Object.assign(this, { catalogs, websites, releases, fetcher, storage, clock });
@@ -45,10 +46,14 @@ export class SourceDiscovery {
     const entry = this.#cache.get(path);
     if (entry?.expires > this.clock()) return entry.value;
     if (this.#pending.has(path)) return this.#pending.get(path);
-    if (this.#nextSearch > this.clock()) return [];
-    this.#nextSearch = this.clock() + 2500;
+    if (this.#blockedUntil > this.clock()) return [];
+    const start = Math.max(this.#nextSearch, this.clock());
+    this.#nextSearch = start + 6200;
     const task = (async () => {
       try {
+        const delay = start - this.clock();
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        if (this.#blockedUntil > this.clock()) return [];
         const response = await this.fetcher('https://api.github.com/' + path, {
           headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit',
           redirect: 'error', signal: AbortSignal.timeout(6500)
@@ -56,7 +61,7 @@ export class SourceDiscovery {
         if (response.status === 429 || response.status === 403) {
           const reset = Number(response.headers.get('x-ratelimit-reset')) * 1000;
           const retry = Number(response.headers.get('retry-after')) * 1000;
-          this.#nextSearch = Math.max(this.clock() + (retry || 60_000), reset || 0);
+          this.#blockedUntil = Math.max(this.clock() + (retry || 60_000), reset || 0);
         }
         if (!response.ok) return [];
         const data = await response.json();

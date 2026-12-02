@@ -5,6 +5,7 @@ import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery } from './discovery.mjs';
+import { commitHash } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
 
 const words = {
@@ -14,6 +15,7 @@ const words = {
     invalid: 'Enter owner/repository or a GitHub repository URL.', duplicate: 'You already track this repository.',
     missing: 'No public release found for this channel.', limited: 'GitHub rate limit reached. Affected checks will retry after the reset.',
     failed: 'Could not reach GitHub. Try again.', storage: 'Local storage is unavailable. Changes may be lost.',
+    nightlyUnverified: 'Nightly comparison cannot be verified', installedCommit: 'Installed commit (optional)',
     buildUnverified: 'Version matches — build unverified', baseInstalled: 'Installed base app version',
     tweakInstalled: 'Installed tweak version', tweakBuild: 'Installed tweak build',
     latestBase: 'Latest base app', latestTweak: 'Latest tweak', versionUnknown: 'Unknown',
@@ -57,6 +59,7 @@ const words = {
     websiteUnknown: 'Latest version could not be verified from this source.',
     websiteNoDownload: 'No IPA download link was found.', websiteOpen: 'Open source' },
   ar: {
+    nightlyUnverified: 'تعذّر التحقق من مقارنة Nightly', installedCommit: 'رمز الكومِت المثبّت (اختياري)',
     buildUnverified: 'الإصدار مطابق — رقم البناء غير مؤكّد', baseInstalled: 'إصدار التطبيق الأساسي المثبّت',
     tweakInstalled: 'إصدار التعديل المثبّت', tweakBuild: 'رقم بناء التعديل المثبّت',
     latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', intro: 'تابع إصدارات GitHub المستقرة لتطبيقات الآيفون التي تثبّتها من خارج المتجر.', repo: 'مستودع GitHub',
@@ -160,6 +163,7 @@ const inventoryWords = {
     inventoryInvalid: 'Choose a JSON file with a valid installedApps list.', installedUnknown: 'Installed version unknown',
     build: 'Installed build number', confirmUnknown: 'Confirm installed (version unknown)' },
   ar: {
+    nightlyUnverified: 'تعذّر التحقق من مقارنة Nightly', installedCommit: 'رمز الكومِت المثبّت (اختياري)',
     buildUnverified: 'الإصدار مطابق — رقم البناء غير مؤكّد', baseInstalled: 'إصدار التطبيق الأساسي المثبّت',
     tweakInstalled: 'إصدار التعديل المثبّت', tweakBuild: 'رقم بناء التعديل المثبّت',
     latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', installedApps: 'التطبيقات المثبّتة', availableApps: 'التطبيقات المتاحة', inventoryFile: 'استيراد قائمة التطبيقات المثبّتة (JSON)',
@@ -171,6 +175,7 @@ const originLabels = {
     file: 'IPA file', link: 'Direct IPA link', website: 'Website', inventory: 'Installed inventory',
     empty: 'No apps from this source.' },
   ar: {
+    nightlyUnverified: 'تعذّر التحقق من مقارنة Nightly', installedCommit: 'رمز الكومِت المثبّت (اختياري)',
     buildUnverified: 'الإصدار مطابق — رقم البناء غير مؤكّد', baseInstalled: 'إصدار التطبيق الأساسي المثبّت',
     tweakInstalled: 'إصدار التعديل المثبّت', tweakBuild: 'رقم بناء التعديل المثبّت',
     latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', filter: 'المصدر', all: 'كل المصادر', github: 'مستودع GitHub', catalog: 'كتالوج التطبيقات',
@@ -505,7 +510,11 @@ function render() {
     updateStatus();
     version.oninput = () => {
       const parts = versionParts(version.value);
-      if ((versionParts(item.installed)?.version ?? item.installed) !== (parts?.version ?? version.value)) item.installedBuild = null;
+      if ((versionParts(item.installed)?.version ?? item.installed) !== (parts?.version ?? version.value)) {
+        item.installedBuild = null;
+        item.installedCommit = null;
+        item.installedRollingFingerprint = null;
+      }
       item.installed = version.value;
       if (parts?.build) item.installedBuild = parts.build;
       save();
@@ -572,6 +581,23 @@ function render() {
         render();
       }));
     }
+    if (item.provider === 'github') {
+      const commit = element('input');
+      commit.dir = 'ltr';
+      commit.maxLength = 40;
+      commit.value = item.installedCommit ?? '';
+      const access = element('label', t('installedCommit'));
+      access.append(commit);
+      edit.insertBefore(access, done);
+      commit.onchange = () => {
+        item.installedCommit = commitHash(commit.value);
+        item.installedRollingFingerprint = null;
+        save();
+        updateStatus();
+        syncUpdateBadges();
+        if (item.channel === 'nightly') void checkItem(item);
+      };
+    }
     details.append(edit);
     if (item.importedVersion) {
       const imported = element('div', t('importedVersion') + ' ' + item.importedVersion);
@@ -579,6 +605,8 @@ function render() {
       imported.append(button('useInstalled', () => {
         item.installed = item.importedVersion;
         item.installedBuild = item.importedBuild ?? null;
+        item.installedCommit = item.importedCommit ?? null;
+        item.installedRollingFingerprint = null;
         appList = 'installed';
         save();
         render();
@@ -596,7 +624,10 @@ function render() {
         return parts ? parts.version + (value ? ' (' + value + ')' : '') : t('versionUnknown');
       };
       const latest = element('p');
-      if (tracksTweak(item, release)) {
+      if (release.channel === 'nightly' && release.rolling) {
+        latest.append(t('latest') + ' ', element('bdi', versionLabel(versionParts(release.rolling.version), release.rolling.build)));
+        if (release.rolling.commit) latest.append(' · ', element('bdi', release.rolling.commit.slice(0, 9)));
+      } else if (tracksTweak(item, release)) {
         const { base, tweak } = releaseVersions(item, release);
         latest.append(t('latestBase') + ' ', element('bdi', versionLabel(base, release.build)),
           element('br'), t('latestTweak') + ' ', element('bdi', versionLabel(tweak, release.tweakBuild)));
@@ -613,7 +644,14 @@ function render() {
         const versions = releaseVersions(item, release);
         const next = [versions.base?.version, versions.tweak?.version].filter(Boolean).join(' / ');
         if (next) row.append(element('small', next));
-        if (url) row.append(link(t('noticeUpdate'), url));
+        if (url) {
+          const action = link(t('noticeUpdate'), url);
+          if (asset && release.rolling) action.addEventListener('click', () => {
+            item.pendingRolling = release;
+            save();
+          });
+          row.append(action);
+        }
       }
       details.append(latest);
       const checked = new Date(release.checked);
@@ -655,19 +693,24 @@ function render() {
       monitoring.prepend(toggle);
       actions.append(monitoring);
     }
-    if (hasUpdate(item)) row.append(button('markInstalled', async () => {
-      const release = visibleRelease(item);
+    if (hasUpdate(item) || item.pendingRolling) row.append(button('markInstalled', async () => {
+      const release = item.pendingRolling ?? visibleRelease(item);
       const { base, tweak } = releaseVersions(item, release);
       if (!window.confirm(t('confirmInstall'))) return;
       if (base) {
         item.installed = base.version;
-        item.installedBuild = release.build ?? base.build;
+        item.installedBuild = release.rolling?.build ?? release.build ?? base.build;
+      }
+      if (release.rolling) {
+        item.installedCommit = release.rolling.commit;
+        item.installedRollingFingerprint = release.rolling.fingerprint;
       }
       if (tweak) {
         item.installedTweak = tweak.version;
         item.installedTweakBuild = release.tweakBuild ?? tweak.build;
       }
       item.installationConfirmed = true;
+      delete item.pendingRolling;
       save();
       render();
       try {
@@ -731,6 +774,9 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       result = { release: imported.latest };
     } else {
       result = await client.check(item.repo, item.latest, item.feed, item.channel, refresh);
+      if (result.release?.rolling) {
+        result.release = await client.verifyRolling(item.repo, result.release, item.installedCommit);
+      }
     }
     if (items.includes(item)) {
       if (result.release) {
@@ -797,6 +843,8 @@ async function notifyUpdates(candidates = items) {
   const releaseKey = item => {
     const release = visibleRelease(item);
     const { base, tweak } = releaseVersions(item, release);
+    if (release.rolling) return [release.tag, release.rolling.commit ?? release.rolling.fingerprint,
+      release.rolling.version, release.rolling.build].filter(Boolean).join('\n');
     return [release.tag, release.build ?? base?.build, release.tweakVersion, release.tweakBuild ?? tweak?.build]
       .filter(Boolean).join('\n');
   };
@@ -1226,6 +1274,7 @@ byId('ipa-file').onchange = async () => {
         delete existing.inventoryOnly;
         existing.importedVersion = metadata.importedVersion;
         existing.importedBuild = metadata.importedBuild;
+        existing.importedCommit = metadata.importedCommit;
         existing.developerName ??= metadata.developerName;
         existing.developerURL ??= metadata.developerURL;
         if (metadata.icon) existing.icon = metadata.icon;

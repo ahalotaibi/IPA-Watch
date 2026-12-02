@@ -41,7 +41,7 @@ export function githubURL(url) {
 }
 
 export function versionParts(value) {
-  const text = typeof value === 'string' ? value.trim() : '';
+  const text = typeof value === 'string' ? value.trim().replace(/-release$/i, '') : '';
   if (/^(?:nightly|dev|canary|snapshot|experimental|preview|alpha|beta|rc|testflight)[-_.]/i.test(text)) return null;
   const buildTag = /^(?:[a-z][a-z0-9_.-]*-v?)(\d+(?:\.\d+)+)-(\d+(?:\.\d+)*)$/i.exec(text);
   if (buildTag) return { version: buildTag[1], build: buildTag[2] };

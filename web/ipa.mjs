@@ -174,6 +174,11 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
   const developerName = [data.CFBundleDeveloperName, data.DeveloperName].find(value => typeof value === 'string');
   const developerURL = [data.DeveloperWebsite, data.Homepage].find(value => typeof value === 'string' && /^https:\/\//i.test(value));
   const metadata = { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build };
+  const commit = [data.LCCommit, data.GitCommit, data.GIT_COMMIT, data.CommitHash, data.CFBundleVersion]
+    .find(value => typeof value === 'string' && /^[a-f0-9]{7,40}$/i.test(value) && /[a-f]/i.test(value));
+  const liveCommit = typeof data.LCVersionInfo === 'string' ?
+    /\/([a-f0-9]{7,40})\)/i.exec(data.LCVersionInfo)?.[1] : null;
+  if (liveCommit || commit) metadata.importedCommit = (liveCommit || commit).toLowerCase();
   if (developerName) metadata.developerName = developerName.slice(0, 170);
   if (developerURL) metadata.developerURL = developerURL.slice(0, 500);
   if (!includeIcon) return { ...metadata, icon: null };

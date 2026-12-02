@@ -1,5 +1,6 @@
 import { githubURL, repository, versionParts, isRyukGramRepository } from './core.mjs';
 import { isAppIPA } from './imports.mjs';
+import { commitHash, sameCommit, rollingRelease, enrichRolling } from './nightly.mjs';
 
 const apiTTL = 15 * 60_000;
 const feedTTL = 5 * 60_000;
@@ -84,6 +85,7 @@ export class ReleaseClient {
   #pending = new Map();
   #feedUnavailable = false;
   #redirectUnavailable = false;
+  #comparisons = new Map();
   blockedUntil = 0;
 
   constructor(fetcher = globalThis.fetch.bind(globalThis), clock = Date.now, parseAtom = atomRelease) {
@@ -172,6 +174,33 @@ export class ReleaseClient {
     throw warning;
   }
 
+  async verifyRolling(repo, release, value) {
+    const base = commitHash(value);
+    const head = commitHash(release?.rolling?.commit);
+    if (!base || !head || sameCommit(base, head) || !repository(repo)) return release;
+    const key = repo + ':' + base + ':' + head;
+    if (release.rolling.comparedFrom === base && release.rolling.relation) return release;
+    if (this.blockedUntil > this.clock()) return release;
+    let relation = this.#comparisons.get(key);
+    if (!relation) {
+      try {
+        const headers = { Accept: 'application/vnd.github+json' };
+        if (this.#token) headers.Authorization = 'Bearer ' + this.#token;
+        const response = await this.fetcher('https://api.github.com/repos/' + repo + '/compare/' + base + '...' + head + '?per_page=1',
+          { headers, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(6500) });
+        const rate = rateLimit(response.headers, response.status, '', this.clock());
+        if (rate) this.blockedUntil = rate.retryAt;
+        if (!response.ok) return release;
+        const data = await response.json();
+        if (['ahead', 'behind', 'diverged', 'identical'].includes(data.status)) {
+          relation = data.status;
+          this.#comparisons.set(key, relation);
+        }
+      } catch {}
+    }
+    return relation ? { ...release, rolling: { ...release.rolling, comparedFrom: base, relation } } : release;
+  }
+
   async #request(repo, cached, channel) {
     const headers = { Accept: 'application/vnd.github+json' };
     if (this.#token) headers.Authorization = `Bearer ${this.#token}`;
@@ -206,12 +235,26 @@ export class ReleaseClient {
         .map(match => match[2]));
       if (versions.size === 1) [baseVersion] = versions;
     }
+    const assets = (data.assets ?? []).filter(item => isAppIPA(item.name) && githubURL(item.browser_download_url))
+      .map(item => ({ name: item.name, url: item.browser_download_url,
+        ...(item.id ? { assetID: item.id } : {}), ...(item.digest ? { digest: item.digest } : {}),
+        ...(item.updated_at ? { updatedAt: item.updated_at } : {}) }));
+    let rolling;
+    if (channel === 'nightly') {
+      rolling = rollingRelease(data, repo, assets);
+      const previous = cached?.rolling;
+      if (rolling.fingerprint && previous?.fingerprint === rolling.fingerprint &&
+          ((previous.version && previous.build) || now - (previous.metadataChecked ?? 0) < 1_800_000)) {
+        rolling = previous;
+      } else {
+        rolling = await enrichRolling(rolling, this.fetcher);
+        rolling.metadataChecked = now;
+      }
+    }
     return {
-      ...(baseVersion ? { baseVersion } : {}),
+      ...(baseVersion ? { baseVersion } : {}), ...(rolling ? { rolling } : {}),
       tag: data.tag_name, url: data.html_url, checked: new Date(now).toISOString(),
-      etag: response.headers.get('etag'), channel,
-      assets: (data.assets ?? []).filter(item => isAppIPA(item.name) && githubURL(item.browser_download_url))
-        .map(item => ({ name: item.name, url: item.browser_download_url }))
+      etag: response.headers.get('etag'), channel, assets
     };
   }
 }

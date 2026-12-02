@@ -467,3 +467,56 @@ test('source discovery finds the VidGrab publisher, retains iSH, and rejects bun
   assert.equal(searches, 1);
   assert.deepEqual(await discovery.find(app, [], 'https://example.com/metadata.json'), []);
 });
+
+test('LiveContainer Nightly selects the artifact commit and rejects a divergent build', async () => {
+  const { installationStatus } = await import('../web/inventory.mjs');
+  let releases = 0, plists = 0, compares = 0;
+  const commit = 'f7965ef83fe281f008de180c2ac4a90f093451f9';
+  const url = 'https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer.ipa';
+  const client = new ReleaseClient(async address => {
+    if (address.includes('/compare/')) {
+      compares++;
+      assert.match(address, /9d6ea09\.\.\.f7965ef/);
+      return new Response(JSON.stringify({ status: 'diverged' }));
+    }
+    if (address.includes('raw.githubusercontent.com')) {
+      plists++;
+      assert.ok(address.includes(commit));
+      return new Response('<plist><dict><key>CFBundleShortVersionString</key><string>3.8.14</string><key>CFBundleVersion</key><string>3.8.14</string></dict></plist>');
+    }
+    if (address.endsWith('.json')) return new Response(null, { status: 403 });
+    if (address.endsWith('.ipa')) throw new Error('An IPA download should not be needed');
+    releases++;
+    return new Response(JSON.stringify([{ id: 284, tag_name: 'nightly', name: 'Nightly Release @ 20261127',
+      target_commitish: 'fd2d2b92b15acc53ae92027ac778ceeab0aa2628', body: '**Commit:** [' + commit + '](https://github.com/LiveContainer/LiveContainer/commit/' + commit + ')',
+      html_url: 'https://github.com/LiveContainer/LiveContainer/releases/tag/nightly',
+      assets: [{ id: 799719806, name: 'apps_nightly.json', browser_download_url: url.replace('LiveContainer.ipa', 'apps_nightly.json') },
+      { id: 799719807, name: 'LiveContainer.ipa', browser_download_url: url }] }]));
+  });
+  const app = { installed: '3.8.13-Release', installedCommit: '9d6ea09' };
+  const repo = 'livecontainer/livecontainer';
+  let result = await client.check(repo, null, null, 'nightly');
+  assert.equal(result.release.rolling.version, '3.8.14');
+  assert.equal(result.release.rolling.build, '3.8.14');
+  result.release = await client.verifyRolling(repo, result.release, app.installedCommit);
+  assert.equal(installationStatus(app, result.release), 'nightlyUnverified');
+  assert.equal(installationStatus(app, { tag: 'nightly', channel: 'nightly' }), 'nightlyUnverified');
+  assert.equal(installationStatus(app, { tag: '3.8.0', channel: 'stable' }), 'ahead');
+  assert.equal(installationStatus({ ...app, installedCommit: 'f7965ef' }, result.release), 'current');
+  await client.check(repo, result.release, null, 'nightly', true);
+  assert.deepEqual([releases, plists, compares], [2, 1, 1]);
+});
+
+test('a rolling tag and changing asset identity cannot replace build ordering', async () => {
+  const { installationStatus } = await import('../web/inventory.mjs');
+  const { rollingRelease } = await import('../web/nightly.mjs');
+  const release = { id: 2, tag_name: 'nightly', body: '**Version:** 1.2\n**Build:** 19' };
+  const asset = { name: 'Test.ipa', assetID: 102, url: 'https://github.com/example/app/releases/download/nightly/Test.ipa' };
+  const first = rollingRelease(release, 'example/app', [asset]);
+  const replacement = rollingRelease(release, 'example/app', [{ ...asset, assetID: 104 }]);
+  assert.notEqual(first.fingerprint, replacement.fingerprint);
+  const installed = { installed: '1.2-Release', installedBuild: '19', installedRollingFingerprint: first.fingerprint };
+  assert.equal(installationStatus(installed, { channel: 'nightly', rolling: replacement }), 'current');
+  assert.equal(installationStatus(installed, { channel: 'nightly', rolling: { ...replacement, version: null, build: null } }), 'nightlyUnverified');
+  assert.equal(installationStatus(installed, { channel: 'nightly', rolling: { ...replacement, build: '20' } }), 'update');
+});

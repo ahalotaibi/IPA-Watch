@@ -704,6 +704,7 @@ struct WatchView: View {
                 ))
             }
             if app.kind == .github {
+                InstalledCommitEditor(value: app.installedCommit ?? "") { store.editCommit(app.id, value: $0) }
                 Picker("channel", selection: Binding(
                     get: { store.apps.first { $0.id == app.id }?.selectedChannel ?? .stable },
                     set: { value in
@@ -809,7 +810,6 @@ struct WatchView: View {
         .padding(.vertical, 5)
     }
 
-    @ViewBuilder
     private func openDiscovery(_ id: String) {
         field = nil
         discoveryInput = ""
@@ -880,7 +880,12 @@ struct WatchView: View {
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
         Text(LocalizedStringKey(app.comparison(with: release).rawValue)).fontWeight(.semibold)
-        if app.tracksTweak {
+        if let rolling = release.rolling {
+            Text("Latest release: \(release.versionLabel)")
+            if let commit = rolling.commit {
+                Text(String(commit.prefix(9))).font(.caption).foregroundStyle(.secondary)
+            }
+        } else if app.tracksTweak {
             let parts = app.releaseVersions(release)
             let base = parts.base.map { versionLabel($0, build: release.build) }
             let tweak = parts.tweak.map { versionLabel($0, build: release.tweakBuild) }
@@ -1163,5 +1168,24 @@ private struct WatchBackup: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct InstalledCommitEditor: View {
+    let value: String
+    let save: (String) -> Void
+    @State private var input = ""
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        TextField("installed-commit", text: $input)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .focused($editing)
+            .onAppear { input = value }
+            .onChange(of: value) { if !editing { input = $0 } }
+            .onChange(of: editing) { if !$0, input != value { save(input) } }
+            .onSubmit { editing = false }
     }
 }

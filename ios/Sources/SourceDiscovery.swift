@@ -75,6 +75,7 @@ final class SourceDiscovery {
     private var pending: [String: Task<[Repository], Never>] = [:]
     private var releaseCache: [String: ReleaseResult] = [:]
     private var nextSearch = Date.distantPast
+    private var blockedUntil = Date.distantPast
 
     init(defaults: UserDefaults = .standard, session: URLSession = URLSession(configuration: .ephemeral)) {
         self.defaults = defaults
@@ -86,9 +87,15 @@ final class SourceDiscovery {
     private func github(_ path: String) async -> [Repository] {
         if let entry = stored[path], entry.expires > .now { return entry.values }
         if let work = pending[path] { return await work.value }
-        guard nextSearch <= .now, let url = URL(string: "https://api.github.com/" + path) else { return [] }
-        nextSearch = Date().addingTimeInterval(2.5)
+        guard blockedUntil <= .now, let url = URL(string: "https://api.github.com/" + path) else { return [] }
+        let start = max(nextSearch, .now)
+        nextSearch = start.addingTimeInterval(6.2)
         let work = Task { [self] () -> [Repository] in
+            if start > .now {
+                do { try await Task.sleep(for: .seconds(max(0, start.timeIntervalSinceNow))) }
+                catch { return [] }
+            }
+            guard blockedUntil <= .now else { return [] }
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             guard let (data, response) = try? await session.data(for: request),
@@ -97,7 +104,7 @@ final class SourceDiscovery {
                 let reset = http.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init)
                     .map { Date(timeIntervalSince1970: $0) } ?? .distantPast
                 let delay = http.value(forHTTPHeaderField: "retry-after").flatMap(Double.init) ?? 60
-                nextSearch = max(Date().addingTimeInterval(delay), reset)
+                blockedUntil = max(Date().addingTimeInterval(delay), reset)
             }
             guard http.statusCode == 200 else { return [] }
             let decoder = JSONDecoder()
@@ -128,11 +135,12 @@ final class SourceDiscovery {
               discoveryIdentity(candidate.name) == discoveryIdentity(app.name) else { return false }
         if let known { return repo == known.repo }
         guard candidate.fork != true else { return false }
+        guard let bundle = app.bundleId, !bundle.isEmpty else { return false }
         let owner = discoveryIdentity(candidate.owner?.login)
         let vendor = discoveryIdentity(app.bundleId?.split(separator: ".").dropLast().last.map(String.init))
         let description = (candidate.description ?? "").lowercased()
             .components(separatedBy: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789._-").inverted)
-        return description.contains(app.bundleId?.lowercased() ?? "") ||
+        return description.contains(bundle.lowercased()) ||
             !owner.isEmpty && (owner == discoveryIdentity(app.developerName) || vendor.count >= 4 && owner == vendor)
     }
 

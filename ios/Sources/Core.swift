@@ -22,6 +22,10 @@ struct TrackedApp: Identifiable, Codable {
     var lastNotified: String? = nil
     var notifiedReleases: [String]? = nil
     var installedBuild: String? = nil
+    var installedCommit: String? = nil
+    var installedRollingFingerprint: String? = nil
+    var importedCommit: String? = nil
+    var downloadedRolling: NightlyBuild? = nil
     var installedTweak: String? = nil
     var installedTweakBuild: String? = nil
     var versionLayout: String? = nil
@@ -80,6 +84,7 @@ struct TrackedApp: Identifiable, Codable {
     }
     var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || installedTweak?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     func comparison(with release: Release) -> VersionStatus {
+        if release.channel == .nightly { return rollingComparison(self, release.rolling) }
         let parts = releaseVersions(release)
         let legacyTweak = isRyukGramRepository && versionLayout == nil
         var results: [VersionStatus] = []
@@ -101,7 +106,7 @@ struct TrackedApp: Identifiable, Codable {
     }
 
     func releaseVersions(_ release: Release) -> (base: VersionParts?, tweak: VersionParts?) {
-        (VersionParts(release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
+        (VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
          VersionParts(release.tweakVersion ?? (isRyukGramRepository ? release.tag : "")))
     }
 
@@ -163,10 +168,16 @@ struct Release: Codable {
         var id: URL { url }
         let name: String
         let url: URL
+        var assetID: Int64? = nil
+        var digest: String? = nil
+        var updatedAt: String? = nil
 
         enum CodingKeys: String, CodingKey {
             case name
             case url = "browser_download_url"
+            case assetID = "id"
+            case digest
+            case updatedAt = "updated_at"
         }
     }
 
@@ -181,7 +192,12 @@ struct Release: Codable {
     var baseVersion: String? = nil
     var tweakVersion: String? = nil
     var tweakBuild: String? = nil
+    var rolling: NightlyBuild? = nil
     var versionLabel: String {
+        if let rolling {
+            let version = rolling.version ?? String(localized: "unknown-version")
+            return rolling.build.map { version + " (" + $0 + ")" } ?? version
+        }
         let parts = VersionParts(tag)
         let version = parts?.version ?? tag
         return (build ?? parts?.build).map { version + " (" + $0 + ")" } ?? version
@@ -190,7 +206,7 @@ struct Release: Codable {
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild
+        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild, rolling
     }
 }
 
@@ -216,7 +232,7 @@ func repository(_ input: String) -> String? {
 }
 
 enum VersionStatus: String {
-    case update, current, ahead, unknown, buildUnverified
+    case update, current, ahead, unknown, buildUnverified, nightlyUnverified
 }
 
 private struct Version {
@@ -280,6 +296,7 @@ struct VersionParts {
 
     init?(_ input: String) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"-release$"#, with: "", options: [.regularExpression, .caseInsensitive])
         guard text.range(of: #"^(?:nightly|dev|canary|snapshot|experimental|preview|alpha|beta|rc|testflight)[-_.]"#,
                          options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
         let formats = [

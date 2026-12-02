@@ -92,7 +92,7 @@ export function websitePage(html, url) {
   };
 }
 
-async function readBounded(response, limit) {
+export async function readBounded(response, limit) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('websiteUnavailable');
   const chunks = [];
@@ -109,7 +109,7 @@ async function readBounded(response, limit) {
   return await new Blob(chunks).arrayBuffer();
 }
 
-async function readRemoteIPA(url, request) {
+export async function remoteIPAMetadata(url, request) {
   const headers = await request(url, { method: 'HEAD' });
   const size = Number(headers.headers.get('content-length'));
   if (!headers.ok || !Number.isSafeInteger(size) || size < 22) throw new Error('websiteUnavailable');
@@ -217,7 +217,7 @@ export class WebsiteClient {
     details ??= {};
     if (!details.version && details.asset) {
       try {
-        const ipa = await readRemoteIPA(details.asset.url, (target, options) => this.#request(target, options));
+        const ipa = await remoteIPAMetadata(details.asset.url, (target, options) => this.#request(target, options));
         details = { ...details, name: details.name ?? ipa.name, bundleId: ipa.bundleId, version: version(ipa.importedVersion) };
       } catch {}
     }

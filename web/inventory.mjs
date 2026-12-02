@@ -1,4 +1,5 @@
 import { status, versionParts, isRyukGramRepository } from './core.mjs';
+import { commitHash, sameCommit, rollingVersion } from './nightly.mjs';
 
 export function buildNumber(value) {
   const text = typeof value === 'string' || Number.isSafeInteger(value) ? String(value).trim() : '';
@@ -76,12 +77,29 @@ export function tracksTweak(app, release = app.feed ?? app.latest) {
 
 export function releaseVersions(app, release) {
   return {
-    base: versionParts(release.baseVersion ?? (isRyukGramRepository(app.repo) ? null : release.tag)),
+    base: versionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository(app.repo) ? null : release.tag)),
     tweak: versionParts(release.tweakVersion ?? (isRyukGramRepository(app.repo) ? release.tag : null))
   };
 }
 
 export function installationStatus(app, release) {
+  if (release.channel === 'nightly') {
+    const rolling = release.rolling;
+    if (!rolling) return 'nightlyUnverified';
+    if (sameCommit(app.installedCommit, rolling.commit) ||
+        (app.installedRollingFingerprint && app.installedRollingFingerprint === rolling.fingerprint)) return 'current';
+    if (rolling.comparedFrom === commitHash(app.installedCommit) && rolling.relation) {
+      return { ahead: 'update', behind: 'ahead', identical: 'current', diverged: 'nightlyUnverified' }[rolling.relation];
+    }
+    if (commitHash(app.installedCommit) && commitHash(rolling.commit)) return 'nightlyUnverified';
+    const left = versionParts(rollingVersion(app.installed)), right = versionParts(rolling.version);
+    if (!left || !right) return 'nightlyUnverified';
+    const marketing = status(left.version, right.version);
+    if (marketing !== 'current') return marketing;
+    const installedBuild = buildNumber(app.installedBuild) ?? left.build;
+    const latestBuild = buildNumber(rolling.build) ?? right.build;
+    return installedBuild && latestBuild ? status(installedBuild, latestBuild) : 'nightlyUnverified';
+  }
   const { base, tweak } = releaseVersions(app, release);
   const repoTweak = isRyukGramRepository(app.repo);
   const legacyTweak = repoTweak && !app.versionLayout;
