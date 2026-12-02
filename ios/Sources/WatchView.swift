@@ -20,6 +20,7 @@ struct WatchView: View {
     @State private var source = ""
     @State private var website = ""
     @State private var directIPA = false
+    @State private var websiteMode = false
     @State private var updatesOnly = false
     @State private var filePicker = false
     @State private var pickingIPA = false
@@ -73,21 +74,42 @@ struct WatchView: View {
 
     private var addSection: some View {
         Section {
-            TextField("repo", text: $repo)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .focused($field, equals: .repository)
-                .submitLabel(.next)
-                .onSubmit { field = .version }
+            Picker("add-type", selection: $websiteMode) {
+                Text("github-type").tag(false)
+                Text("website-type").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: websiteMode) { _ in field = nil }
+            if websiteMode {
+                TextField("website", text: $website)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .focused($field, equals: .website)
+                    .submitLabel(.next)
+                    .onSubmit { field = .version }
+            } else {
+                TextField("repo", text: $repo)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .focused($field, equals: .repository)
+                    .submitLabel(.next)
+                    .onSubmit { field = .version }
+            }
             TextField("installed", text: $installed)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($field, equals: .version)
                 .submitLabel(.done)
-                .onSubmit(addApp)
-            Picker("channel", selection: $channel) { channelOptions }
-            Button("add", action: addApp)
+                .onSubmit { if websiteMode { addWebsite() } else { addApp() } }
+            if websiteMode {
+                Toggle("website-direct", isOn: $directIPA)
+                Button("website-add", action: addWebsite)
+            } else {
+                Picker("channel", selection: $channel) { channelOptions }
+                Button("add", action: addApp)
+            }
             if let notice = store.notice {
                 Text(LocalizedStringKey(notice)).foregroundStyle(.secondary)
             }
@@ -121,16 +143,6 @@ struct WatchView: View {
                     .submitLabel(.go)
                     .onSubmit(importURL)
                 Button("source-add", action: importURL)
-                Divider()
-                TextField("website", text: $website)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .focused($field, equals: .website)
-                    .submitLabel(.go)
-                    .onSubmit(addWebsite)
-                Toggle("website-direct", isOn: $directIPA)
-                Button("website-add", action: addWebsite)
                 Button("source-file") { selectFile(isIPA: false) }
                 Button("ipa-import") { selectFile(isIPA: true) }
             }
@@ -349,6 +361,13 @@ struct WatchView: View {
     }
 
     private func addApp() {
+        if let url = publicURL(repo.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let host = url.host?.lowercased(), !["github.com", "www.github.com"].contains(host) {
+            website = repo
+            websiteMode = true
+            addWebsite()
+            return
+        }
         guard let id = store.add(repo, installed: installed, channel: channel) else { return }
         field = nil
         repo = ""
@@ -371,9 +390,11 @@ struct WatchView: View {
     }
 
     private func addWebsite() {
-        guard let id = store.addWebsite(website, direct: directIPA) else { return }
+        guard let id = store.addWebsite(website, installed: installed, direct: directIPA) else { return }
         field = nil
+        repo = ""
         website = ""
+        installed = ""
         directIPA = false
         updatesOnly = false
         Task { await store.check(id) }

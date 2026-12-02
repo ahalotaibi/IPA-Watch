@@ -67,6 +67,9 @@
 "notifications" = "New update notifications";
 "notificationsDenied" = "Allow notifications for IPA Watch in Settings.";
 "website" = "Official website, update JSON, or IPA URL";
+"add-type" = "Source type";
+"github-type" = "GitHub";
+"website-type" = "Website or IPA";
 "website-direct" = "Treat as a direct IPA download";
 "website-add" = "Track website or IPA";
 "website-invalid" = "Enter a valid HTTPS website or IPA link.";

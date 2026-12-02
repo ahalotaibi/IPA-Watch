@@ -15,6 +15,10 @@
 <main>
 <header><h1>IPA Watch</h1><button id="language" type="button" lang="ar">العربية</button></header>
 <p id="intro"></p>
+<div class="actions" id="add-type">
+<button type="button" id="add-github" aria-pressed="true"></button>
+<button type="button" id="add-website" aria-pressed="false"></button>
+</div>
 <form id="add">
 <label><span id="repo-label"></span><input id="repo" dir="ltr" placeholder="owner/repository" required maxlength="220" autocapitalize="none" spellcheck="false"></label>
 <label><span id="version-label"></span><input id="version" dir="ltr" placeholder="1.2.0" maxlength="100" spellcheck="false" enterkeyhint="done"></label>
@@ -24,6 +28,12 @@
 <option value="nightly">Nightly</option>
 </select></label>
 <button id="add-label"></button>
+</form>
+<form id="website-form" hidden>
+<label><span id="website-label"></span><input id="website-url" type="url" placeholder="https://esignreborn.com/" dir="ltr" required enterkeyhint="next"></label>
+<label><span id="website-version-label"></span><input id="website-version" dir="ltr" placeholder="1.2.0" maxlength="100" spellcheck="false" enterkeyhint="done"></label>
+<label class="setting"><input type="checkbox" id="website-direct"><span id="website-direct-label"></span></label>
+<button id="website-add"></button>
 </form>
 <p id="notice" role="status"></p>
 <details>
@@ -35,11 +45,6 @@
 <form id="source-form">
 <label><span id="source-label"></span><input id="source-url" type="url" placeholder="https://" dir="ltr" required></label>
 <button id="source-add"></button>
-</form>
-<form id="website-form">
-<label><span id="website-label"></span><input id="website-url" type="url" placeholder="https://" dir="ltr" required></label>
-<label class="setting"><input type="checkbox" id="website-direct"><span id="website-direct-label"></span></label>
-<button id="website-add"></button>
 </form>
 <label><span id="json-label"></span><input id="source-file" type="file" accept=".json,application/json"></label>
 <label><span id="ipa-label"></span><input id="ipa-file" type="file" accept=".ipa" multiple></label>

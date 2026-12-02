@@ -162,7 +162,7 @@ final class WatchStore: ObservableObject {
         catch { notice = "source-unavailable" }
     }
 
-    func addWebsite(_ input: String, direct: Bool) -> String? {
+    func addWebsite(_ input: String, installed: String, direct: Bool) -> String? {
         guard let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             notice = "website-invalid"
@@ -172,7 +172,7 @@ final class WatchStore: ObservableObject {
         guard let canonical = components.url else { notice = "website-invalid"; return nil }
         let id = "website:" + canonical.absoluteString
         guard !apps.contains(where: { $0.id == id }) else { notice = "duplicate"; return nil }
-        apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable, key: id,
+        apps.append(TrackedApp(repo: "", installed: installed, latest: nil, channel: .stable, key: id,
                                provider: .website, name: canonical.host, sourceURL: canonical, websiteDirect: direct))
         notice = nil
         save()

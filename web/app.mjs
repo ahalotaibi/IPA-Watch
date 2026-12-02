@@ -36,7 +36,8 @@ const words = {
     shareUnavailable: 'File sharing is unavailable here. Use your device’s Files app.',
     automatic: 'Check periodically while the app is open', notifications: 'Enable notifications',
     notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.',
-    website: 'Official website, update JSON, or IPA URL', websiteDirect: 'Treat as a direct IPA download',
+    githubType: 'GitHub repository', websiteType: 'Official website or IPA',
+    website: 'Website, update JSON, or IPA URL', websiteDirect: 'Treat as a direct IPA download',
     websiteAdd: 'Track website or IPA', websiteInvalid: 'Enter a valid HTTPS website or IPA link.',
     websiteUnavailable: 'Could not read this website. Try its update JSON or IPA link. The browser may block access.',
     websiteUnknown: 'Latest version could not be verified from this source.',
@@ -72,7 +73,8 @@ const words = {
     shareUnavailable: 'مشاركة الملفات غير متاحة هنا. استخدم تطبيق الملفات على جهازك.',
     automatic: 'افحص دورياً أثناء فتح التطبيق', notifications: 'فعّل التنبيهات',
     notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.',
-    website: 'رابط الموقع الرسمي أو ملف التحديث JSON أو IPA', websiteDirect: 'تعامل معه كرابط تنزيل IPA مباشر',
+    githubType: 'مستودع GitHub', websiteType: 'موقع رسمي أو IPA',
+    website: 'رابط الموقع أو ملف التحديث JSON أو IPA', websiteDirect: 'تعامل معه كرابط تنزيل IPA مباشر',
     websiteAdd: 'تابع الموقع أو ملف IPA', websiteInvalid: 'أدخل رابط HTTPS صالحاً لموقع أو ملف IPA.',
     websiteUnavailable: 'تعذّرت قراءة الموقع. جرّب رابط ملف التحديث JSON أو IPA. قد يمنع المتصفح الوصول.',
     websiteUnknown: 'تعذّر التحقق من آخر إصدار من هذا المصدر.',
@@ -81,7 +83,7 @@ const words = {
 
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
-let importResult, importing = false, updatesOnly = false, automatic = true, lastAutomatic = 0;
+let importResult, importing = false, updatesOnly = false, automatic = true, lastAutomatic = 0, websiteMode = false;
 let shareFile;
 const pending = new Set(), errors = new Map();
 const client = new ReleaseClient();
@@ -205,10 +207,15 @@ function render() {
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
     'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'imports-label': 'imports',
     'bulk-label': 'bulk', 'bulk-add': 'bulkAdd', 'source-label': 'source', 'source-add': 'sourceAdd',
-    'website-label': 'website', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
+    'add-github': 'githubType', 'add-website': 'websiteType', 'website-label': 'website',
+    'website-version-label': 'installed', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
     'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
     'automatic-label': 'automatic', notifications: 'notifications', 'all-tab': 'all'
   })) byId(id).textContent = t(key);
+  byId('add').hidden = websiteMode;
+  byId('website-form').hidden = !websiteMode;
+  byId('add-github').setAttribute('aria-pressed', String(!websiteMode));
+  byId('add-website').setAttribute('aria-pressed', String(websiteMode));
   const updateCount = items.filter(hasUpdate).length;
   byId('updates-tab').textContent = t('updates') + ' (' + updateCount + ')';
   byId('all-tab').setAttribute('aria-pressed', String(!updatesOnly));
@@ -551,27 +558,34 @@ byId('source-form').onsubmit = event => {
   document.activeElement?.blur();
   void importSource(() => sourceClient.read(url));
 };
-byId('website-form').onsubmit = event => {
-  event.preventDefault();
+function addWebsite(input, installed, direct) {
   importResult = null;
-  const url = publicURL(byId('website-url').value.trim());
-  if (!url) { notice = 'websiteInvalid'; render(); return; }
+  const url = publicURL(input.trim());
+  if (!url) { notice = 'websiteInvalid'; render(); return false; }
   const canonical = new URL(url);
   canonical.hash = '';
   const key = 'website:' + canonical.href;
-  if (items.some(item => appKey(item) === key)) { notice = 'duplicate'; render(); return; }
+  if (items.some(item => appKey(item) === key)) { notice = 'duplicate'; render(); return false; }
   const item = {
     key, provider: 'website', name: canonical.hostname, sourceURL: canonical.href,
-    websiteDirect: byId('website-direct').checked, installed: '', channel: 'stable'
+    websiteDirect: direct, installed, channel: 'stable'
   };
   document.activeElement?.blur();
-  event.target.reset();
   items.push(item);
   updatesOnly = false;
   notice = '';
   save();
   void checkItem(item);
+  return true;
+}
+byId('website-form').onsubmit = event => {
+  event.preventDefault();
+  if (addWebsite(byId('website-url').value, byId('website-version').value.trim(), byId('website-direct').checked)) {
+    event.target.reset();
+  }
 };
+byId('add-github').onclick = () => { websiteMode = false; render(); };
+byId('add-website').onclick = () => { websiteMode = true; render(); };
 byId('source-file').onchange = () => {
   const file = byId('source-file').files[0];
   byId('source-file').value = '';
@@ -644,12 +658,18 @@ byId('add').onsubmit = event => {
   event.preventDefault();
   importResult = null;
   const repo = repository(byId('repo').value);
+  const installed = byId('version').value.trim();
+  const suppliedURL = publicURL(byId('repo').value.trim());
+  if (!repo && suppliedURL && !['github.com', 'www.github.com'].includes(new URL(suppliedURL).hostname)) {
+    if (addWebsite(suppliedURL, installed, false)) event.target.reset();
+    return;
+  }
   if (!repo || items.some(item => item.repo === repo)) {
     notice = repo ? 'duplicate' : 'invalid';
     render();
     return;
   }
-  const item = { repo, provider: 'github', installed: byId('version').value.trim(), channel: byId('channel').value, latest: null };
+  const item = { repo, provider: 'github', installed, channel: byId('channel').value, latest: null };
   items.push(item);
   notice = '';
   updatesOnly = false;
