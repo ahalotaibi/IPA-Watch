@@ -17,6 +17,9 @@ struct TrackedApp: Identifiable, Codable {
     var sourceURL: URL? = nil
     var importedVersion: String? = nil
     var lastNotified: String? = nil
+    var websiteDirect: Bool? = nil
+    var websiteAsset: Release.Asset? = nil
+    var websiteChecked: Date? = nil
 
     var selectedChannel: ReleaseChannel { channel ?? .stable }
     var kind: AppProvider { provider ?? .github }
@@ -31,7 +34,7 @@ struct TrackedApp: Identifiable, Codable {
     }
 }
 
-enum AppProvider: String, Codable { case github, source, ipa }
+enum AppProvider: String, Codable { case github, source, ipa, website }
 
 struct Release: Codable {
     struct Asset: Codable, Identifiable {

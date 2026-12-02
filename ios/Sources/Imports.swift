@@ -142,7 +142,7 @@ struct IPAMetadata {
             .replacingOccurrences(of: #"@[123]x(?:~(?:iphone|ipad))?$"#, with: "", options: .regularExpression)
     }
 
-    private static func extract(_ archive: Archive, _ entry: Entry, limit: Int) throws -> Data {
+    static func extract(_ archive: Archive, _ entry: Entry, limit: Int) throws -> Data {
         guard entry.uncompressedSize <= UInt64(limit) else { throw ImportError.invalidIPA }
         var data = Data()
         let crc = try archive.extract(entry) { chunk in

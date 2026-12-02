@@ -1,0 +1,91 @@
+import Foundation
+import XCTest
+@testable import IPAWatch
+
+final class WebsiteTests: XCTestCase {
+    @MainActor
+    func testESignOfficialSource() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "esign-website", withExtension: "json"))
+        let data = try Data(contentsOf: fixture)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [WebsiteFixtureProtocol.self]
+        WebsiteFixtureProtocol.handler = { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://esignreborn.com/source.json")
+            let headers = ["Content-Type": "application/json", "Content-Length": String(data.count)]
+            return (200, headers, data)
+        }
+        defer { WebsiteFixtureProtocol.handler = nil }
+        let client = WebsiteClient(session: URLSession(configuration: configuration))
+        let release = try await client.check(URL(string: "https://esignreborn.com/")!, direct: false)
+        XCTAssertEqual(release.name, "ESign Reborn")
+        XCTAssertEqual(release.version, "7.1.4")
+        XCTAssertEqual(release.bundleID, "dev.esignreborn.app")
+        XCTAssertEqual(release.asset?.url.absoluteString, "https://downloads.esignreborn.com/ESignReborn-7.1.4.ipa")
+    }
+
+    func testHTMLVersionAndAmbiguousDownload() {
+        let url = URL(string: "https://example.com/")!
+        let plain = websitePage("<title>App</title><a href='/App-99.9.ipa'>Download</a>", url: url)
+        XCTAssertNil(plain.version)
+        XCTAssertEqual(plain.asset?.url.absoluteString, "https://example.com/App-99.9.ipa")
+        let ambiguous = websitePage("<a href='/first.ipa'>A</a><a href='/second.ipa'>B</a>", url: url)
+        XCTAssertNil(ambiguous.asset)
+        let explicit = websitePage("""
+        <script type="application/ld+json">
+        {"@type":"SoftwareApplication","softwareVersion":"1.2.3","downloadUrl":"/download.ipa"}
+        </script>
+        """, url: url)
+        XCTAssertEqual(explicit.version, "1.2.3")
+        XCTAssertEqual(explicit.asset?.url.absoluteString, "https://example.com/download.ipa")
+    }
+
+    @MainActor
+    func testDirectIPAReadsOnlyRanges() async throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sample", withExtension: "ipa"))
+        let data = try Data(contentsOf: fixture)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [WebsiteFixtureProtocol.self]
+        WebsiteFixtureProtocol.handler = { request in
+            if request.httpMethod == "HEAD" { return (200, ["Content-Length": String(data.count)], Data()) }
+            guard let range = request.value(forHTTPHeaderField: "Range"), range.hasPrefix("bytes=") else {
+                XCTFail("The app should inspect only ZIP byte ranges.")
+                return (416, [:], Data())
+            }
+            let bounds = range.dropFirst(6).split(separator: "-").compactMap { Int($0) }
+            guard bounds.count == 2, bounds[0] >= 0, bounds[1] >= bounds[0], bounds[1] < data.count else {
+                return (416, [:], Data())
+            }
+            let part = data.subdata(in: bounds[0]..<(bounds[1] + 1))
+            return (206, ["Content-Length": String(part.count),
+                          "Content-Range": "bytes \(bounds[0])-\(bounds[1])/\(data.count)"], part)
+        }
+        defer { WebsiteFixtureProtocol.handler = nil }
+        let client = WebsiteClient(session: URLSession(configuration: configuration))
+        let release = try await client.check(URL(string: "https://example.com/extensionless")!, direct: true)
+        XCTAssertEqual(release.version, "2.3.4")
+        XCTAssertEqual(release.name, "Demo Watch")
+        XCTAssertEqual(release.asset?.url.absoluteString, "https://example.com/extensionless")
+    }
+}
+
+private final class WebsiteFixtureProtocol: URLProtocol {
+    static var handler: ((URLRequest) -> (Int, [String: String], Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { handler != nil }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let (status, headers, data) = Self.handler?(request),
+              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}

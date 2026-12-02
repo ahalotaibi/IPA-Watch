@@ -2,6 +2,7 @@ import { repository, status, githubURL } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { inspectIPA } from './ipa.mjs';
+import { WebsiteClient } from './website.mjs';
 
 const words = {
   en: { intro: 'Track stable GitHub releases for the iOS apps you sideload.', repo: 'GitHub repository',
@@ -34,7 +35,12 @@ const words = {
     useInstalled: 'Use as installed version', linkRepository: 'Link repository', download: 'Download',
     shareUnavailable: 'File sharing is unavailable here. Use your device’s Files app.',
     automatic: 'Check periodically while the app is open', notifications: 'Enable notifications',
-    notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.' },
+    notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.',
+    website: 'Official website, update JSON, or IPA URL', websiteDirect: 'Treat as a direct IPA download',
+    websiteAdd: 'Track website or IPA', websiteInvalid: 'Enter a valid HTTPS website or IPA link.',
+    websiteUnavailable: 'Could not read this website. Try its update JSON or IPA link. The browser may block access.',
+    websiteUnknown: 'Latest version could not be verified from this source.',
+    websiteNoDownload: 'No IPA download link was found.', websiteOpen: 'Open source' },
   ar: { intro: 'تابع إصدارات GitHub المستقرة لتطبيقات الآيفون التي تثبّتها من خارج المتجر.', repo: 'مستودع GitHub',
     installed: 'الإصدار المثبّت', add: 'تابع التطبيق', list: 'التطبيقات المتابَعة', refresh: 'افحص الكل',
     check: 'افحص', remove: 'إزالة', empty: 'أضف مستودع GitHub عاماً للبدء.',
@@ -65,7 +71,12 @@ const words = {
     useInstalled: 'استخدمه كإصدار مثبّت', linkRepository: 'اربط المستودع', download: 'تنزيل',
     shareUnavailable: 'مشاركة الملفات غير متاحة هنا. استخدم تطبيق الملفات على جهازك.',
     automatic: 'افحص دورياً أثناء فتح التطبيق', notifications: 'فعّل التنبيهات',
-    notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.' }
+    notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.',
+    website: 'رابط الموقع الرسمي أو ملف التحديث JSON أو IPA', websiteDirect: 'تعامل معه كرابط تنزيل IPA مباشر',
+    websiteAdd: 'تابع الموقع أو ملف IPA', websiteInvalid: 'أدخل رابط HTTPS صالحاً لموقع أو ملف IPA.',
+    websiteUnavailable: 'تعذّرت قراءة الموقع. جرّب رابط ملف التحديث JSON أو IPA. قد يمنع المتصفح الوصول.',
+    websiteUnknown: 'تعذّر التحقق من آخر إصدار من هذا المصدر.',
+    websiteNoDownload: 'لم يُعثر على رابط تنزيل IPA.', websiteOpen: 'افتح المصدر' }
 };
 
 const byId = id => document.getElementById(id);
@@ -75,6 +86,7 @@ let shareFile;
 const pending = new Set(), errors = new Map();
 const client = new ReleaseClient();
 const sourceClient = new SourceClient();
+const websiteClient = new WebsiteClient();
 const tokenAllowed = window.isSecureContext && window.location.protocol === 'https:';
 let anonymousReset = 0;
 let resetTimer;
@@ -86,9 +98,9 @@ try {
     if (!item.provider) item.provider = 'github';
     const legacy = !channels.includes(item.channel);
     if (legacy) item.channel = 'stable';
-    if (item.latest?.channel !== item.channel &&
+    if (item.provider === 'github' && item.latest?.channel !== item.channel &&
         !matchesChannel(item.latest?.tag, item.channel)) item.latest = null;
-    if (item.feed?.channel !== item.channel) item.feed = null;
+    if (item.provider === 'github' && item.feed?.channel !== item.channel) item.feed = null;
     if (legacy && !item.latest) item.retry = true;
   }
   const reset = Number(localStorage.getItem('ipa-watch-anonymous-reset'));
@@ -193,6 +205,7 @@ function render() {
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
     'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'imports-label': 'imports',
     'bulk-label': 'bulk', 'bulk-add': 'bulkAdd', 'source-label': 'source', 'source-add': 'sourceAdd',
+    'website-label': 'website', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
     'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
     'automatic-label': 'automatic', notifications: 'notifications', 'all-tab': 'all'
   })) byId(id).textContent = t(key);
@@ -329,12 +342,20 @@ function render() {
     if (release) {
       const releaseTag = element('bdi', release.tag);
       const latest = element('p', t('latest') + ' ');
-      latest.append(releaseTag, ' · ', link(t('open'), release.url));
+      latest.append(releaseTag, ' · ', link(t(item.provider === 'website' ? 'websiteOpen' : 'open'), release.url));
       row.append(latest, element('small', t('checked') + ' ' +
         new Date(release.checked).toLocaleString(language)));
       if (item.feed) row.append(element('p', t(item.feed.source === 'redirect' ? 'redirect' : 'feed')));
       const assetSource = item.feed?.tag === item.latest?.tag ? item.latest : release;
       row.append(assetLinks(assetSource?.assets ?? []));
+    }
+    if (item.provider === 'website') {
+      if (!release) row.append(link(t('websiteOpen'), item.sourceURL));
+      if (!release && item.websiteChecked) {
+        row.append(element('p', t('websiteUnknown')));
+        if (item.websiteAsset) row.append(assetLinks([item.websiteAsset]));
+      }
+      if (item.websiteChecked && !item.websiteAsset) row.append(element('small', t('websiteNoDownload')));
     }
     const alert = pending.has(item) ? 'checking' : errors.get(item);
     if (alert) {
@@ -370,7 +391,23 @@ async function checkItem(item) {
   render();
   try {
     let result;
-    if (item.provider === 'source') {
+    if (item.provider === 'website') {
+      let site;
+      try { site = await websiteClient.check(item.sourceURL, item.websiteDirect); }
+      catch { throw new Error('websiteUnavailable'); }
+      if (items.includes(item)) {
+        item.name = site.name ?? item.name;
+        item.iconURL = site.iconURL ?? item.iconURL;
+        item.bundleId = site.bundleId ?? item.bundleId;
+        item.websiteAsset = site.asset ?? null;
+        item.websiteChecked = site.checked;
+        item.latest = site.version ? {
+          tag: site.version, url: item.sourceURL, checked: site.checked,
+          assets: site.asset ? [site.asset] : []
+        } : null;
+      }
+      result = {};
+    } else if (item.provider === 'source') {
       const imported = (await sourceClient.read(item.sourceURL)).find(entry =>
         entry.bundleId.toLowerCase() === item.bundleId.toLowerCase());
       if (!imported?.latest) throw new Error('missing');
@@ -513,6 +550,27 @@ byId('source-form').onsubmit = event => {
   if (!url) { importResult = null; notice = 'sourceInvalid'; render(); return; }
   document.activeElement?.blur();
   void importSource(() => sourceClient.read(url));
+};
+byId('website-form').onsubmit = event => {
+  event.preventDefault();
+  importResult = null;
+  const url = publicURL(byId('website-url').value.trim());
+  if (!url) { notice = 'websiteInvalid'; render(); return; }
+  const canonical = new URL(url);
+  canonical.hash = '';
+  const key = 'website:' + canonical.href;
+  if (items.some(item => appKey(item) === key)) { notice = 'duplicate'; render(); return; }
+  const item = {
+    key, provider: 'website', name: canonical.hostname, sourceURL: canonical.href,
+    websiteDirect: byId('website-direct').checked, installed: '', channel: 'stable'
+  };
+  document.activeElement?.blur();
+  event.target.reset();
+  items.push(item);
+  updatesOnly = false;
+  notice = '';
+  save();
+  void checkItem(item);
 };
 byId('source-file').onchange = () => {
   const file = byId('source-file').files[0];

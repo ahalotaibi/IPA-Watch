@@ -6,6 +6,7 @@ import { repository, status } from '../web/core.mjs';
 import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
 import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
 import { inspectIPA } from '../web/ipa.mjs';
+import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -241,6 +242,57 @@ test('linking imported metadata preserves the existing tracked repository and in
   assert.equal(linkImportedRepository(tracked, imported, 'a/b'), existing);
   assert.deepEqual(tracked, [{ repo: 'a/b', installed: '1.5', channel: 'beta',
     latest: { tag: '2.0' }, bundleId: 'org.example', name: 'Example', icon: undefined, importedVersion: '1.6' }]);
+});
+
+test('tracks ESign Reborn through its published update JSON', async () => {
+  const data = JSON.parse(await readFile(new URL('./fixtures/esign-website.json', import.meta.url), 'utf8'));
+  const requested = [];
+  const client = new WebsiteClient(async url => {
+    requested.push(url);
+    return Response.json(data);
+  });
+  const release = await client.check('https://esignreborn.com/');
+  assert.deepEqual(requested, ['https://esignreborn.com/source.json']);
+  assert.equal(release.name, 'ESign Reborn');
+  assert.equal(release.version, '7.1.4');
+  assert.equal(release.bundleId, 'dev.esignreborn.app');
+  assert.equal(release.asset.url, 'https://downloads.esignreborn.com/ESignReborn-7.1.4.ipa');
+});
+
+test('uses explicit website metadata and refuses filename and ambiguous link guesses', async () => {
+  const page = websitePage('<title>My app</title><a href="/App-99.9.ipa">Download</a>', 'https://example.com/');
+  assert.equal(page.version, null);
+  assert.equal(page.asset.url, 'https://example.com/App-99.9.ipa');
+  const ambiguous = websitePage('<a href="/a.ipa">A</a><a href="/b.ipa">B</a>', 'https://example.com/');
+  assert.equal(ambiguous.asset, null);
+  const result = websitePage('<script type="application/ld+json">{"@type":"SoftwareApplication","softwareVersion":"2.4.1","downloadUrl":"/release.ipa"}</script>',
+    'https://example.com/');
+  assert.equal(result.version, '2.4.1');
+  assert.equal(result.asset.url, 'https://example.com/release.ipa');
+  assert.equal(publishedMetadata({ apps: [{ name: 'A' }, { name: 'B' }] }, 'https://example.com/source.json'), null);
+  const bad = new WebsiteClient(async () => { throw new TypeError('CORS'); });
+  const unknown = await bad.check('https://example.com/App-99.9.ipa');
+  assert.equal(unknown.version, undefined);
+  assert.equal(unknown.asset.url, 'https://example.com/App-99.9.ipa');
+});
+
+test('reads a direct IPA version through validated byte ranges', async () => {
+  const data = await readFile(new URL('./fixtures/sample.ipa', import.meta.url));
+  const calls = [];
+  const client = new WebsiteClient(async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'HEAD') return new Response(null, { headers: { 'Content-Length': String(data.length) } });
+    const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(options.headers.Range);
+    return new Response(data.subarray(Number(first), Number(last) + 1), {
+      status: 206, headers: { 'Content-Range': `bytes ${first}-${last}/${data.length}` }
+    });
+  });
+  const release = await client.check('https://example.com/extensionless', true);
+  assert.equal(release.name, 'Demo Watch');
+  assert.equal(release.version, '2.3.4');
+  assert.equal(release.asset.url, 'https://example.com/extensionless');
+  assert.ok(calls.slice(1).every(call => call.options.headers.Range));
+  assert.ok(calls.every(call => call.options.credentials === 'omit'));
 });
 
 test('PWA precaches its local files and uses relative manifest paths', async () => {

@@ -49,7 +49,7 @@ async function extract(file, entry, limit) {
     if (entry.size !== part.size) throw new Error('ipaInvalid');
     return new Uint8Array(await part.arrayBuffer());
   }
-  const reader = part.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const reader = new Blob([await part.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const data = new Uint8Array(entry.size);
   let cursor = 0;
   try {
@@ -159,16 +159,18 @@ async function thumbnail(data) {
   return 'data:image/png;base64,' + btoa(bytes);
 }
 
-export async function inspectIPA(file) {
+export async function inspectIPA(file, { includeIcon = true, requireMarketingVersion = false } = {}) {
   const entries = await zipEntries(file);
   const info = [...entries.keys()].find(name => /^Payload\/[^/]+\.app\/Info\.plist$/i.test(name));
   if (!info) throw new Error('ipaInvalid');
   const plist = await extract(file, entries.get(info), maxPlist);
   const data = text.decode(plist.subarray(0, 8)) === 'bplist00' ? binaryPlist(plist) : xmlPlist(plist);
   const bundleId = data?.CFBundleIdentifier;
-  const version = String(data?.CFBundleShortVersionString ?? data?.CFBundleVersion ?? '').trim();
+  const version = String(data?.CFBundleShortVersionString ??
+    (requireMarketingVersion ? '' : data?.CFBundleVersion ?? '')).trim();
   if (typeof bundleId !== 'string' || !bundleId.trim() || !version) throw new Error('ipaInvalid');
   const name = data.CFBundleDisplayName || data.CFBundleName || info.split('/')[1].slice(0, -4);
+  if (!includeIcon) return { bundleId: bundleId.trim(), name: String(name), importedVersion: version, icon: null };
   const primary = data.CFBundleIcons?.CFBundlePrimaryIcon;
   const tablet = data['CFBundleIcons~ipad']?.CFBundlePrimaryIcon;
   const iconNames = [primary?.CFBundleIconFiles, tablet?.CFBundleIconFiles, data.CFBundleIconFiles,

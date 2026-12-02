@@ -66,6 +66,14 @@
 "automatic" = "افحص التحديثات دورياً";
 "notifications" = "تنبيهات التحديثات الجديدة";
 "notificationsDenied" = "اسمح لـIPA Watch بإرسال التنبيهات من الإعدادات.";
+"website" = "رابط الموقع الرسمي أو ملف التحديث JSON أو IPA";
+"website-direct" = "تعامل معه كرابط تنزيل IPA مباشر";
+"website-add" = "تابع الموقع أو ملف IPA";
+"website-invalid" = "أدخل رابط HTTPS صالحاً لموقع أو ملف IPA.";
+"website-unavailable" = "تعذّرت قراءة الموقع. جرّب رابط ملف التحديث JSON أو IPA.";
+"website-unknown" = "تعذّر التحقق من آخر إصدار من هذا المصدر.";
+"website-no-download" = "لم يُعثر على رابط تنزيل IPA.";
+"website-open" = "افتح المصدر";
 "edit" = "عدّل الإصدار المثبّت";
 "Latest release: %@" = "آخر إصدار: %@";
 "Last successful check: %@" = "آخر فحص ناجح: %@";

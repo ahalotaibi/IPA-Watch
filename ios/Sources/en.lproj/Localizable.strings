@@ -66,4 +66,12 @@
 "automatic" = "Check for updates periodically";
 "notifications" = "New update notifications";
 "notificationsDenied" = "Allow notifications for IPA Watch in Settings.";
+"website" = "Official website, update JSON, or IPA URL";
+"website-direct" = "Treat as a direct IPA download";
+"website-add" = "Track website or IPA";
+"website-invalid" = "Enter a valid HTTPS website or IPA link.";
+"website-unavailable" = "Could not read this website. Try its update JSON or IPA link.";
+"website-unknown" = "Latest version could not be verified from this source.";
+"website-no-download" = "No IPA download link was found.";
+"website-open" = "Open source";
 "edit" = "Edit installed version";

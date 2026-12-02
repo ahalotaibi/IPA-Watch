@@ -3,7 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, installed(String), attach(String) }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), attach(String) }
     private struct SharedIPA: Identifiable {
         let url: URL
         var id: URL { url }
@@ -18,6 +18,8 @@ struct WatchView: View {
     @State private var tokenInput = ""
     @State private var bulk = ""
     @State private var source = ""
+    @State private var website = ""
+    @State private var directIPA = false
     @State private var updatesOnly = false
     @State private var filePicker = false
     @State private var pickingIPA = false
@@ -119,6 +121,16 @@ struct WatchView: View {
                     .submitLabel(.go)
                     .onSubmit(importURL)
                 Button("source-add", action: importURL)
+                Divider()
+                TextField("website", text: $website)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .focused($field, equals: .website)
+                    .submitLabel(.go)
+                    .onSubmit(addWebsite)
+                Toggle("website-direct", isOn: $directIPA)
+                Button("website-add", action: addWebsite)
                 Button("source-file") { selectFile(isIPA: false) }
                 Button("ipa-import") { selectFile(isIPA: true) }
             }
@@ -237,6 +249,17 @@ struct WatchView: View {
             }
             if let release = app.release {
                 releaseDetails(app, release)
+            } else if app.kind == .website, app.websiteChecked != nil {
+                Text("website-unknown").foregroundStyle(.secondary)
+                if let asset = app.websiteAsset {
+                    downloadButton(asset)
+                }
+            }
+            if app.kind == .website, let url = app.sourceURL {
+                if app.release == nil { Link("website-open", destination: url).buttonStyle(.borderless) }
+                if app.websiteChecked != nil, app.websiteAsset == nil {
+                    Text("website-no-download").font(.caption).foregroundStyle(.secondary)
+                }
             }
             if store.pending.contains(app.id) {
                 ProgressView("checking")
@@ -288,7 +311,8 @@ struct WatchView: View {
         Text(LocalizedStringKey(versionStatus(app.installed, release.tag).rawValue)).fontWeight(.semibold)
         Text("Latest release: \(release.tag)")
         if publicURL(release.url.absoluteString) != nil {
-            Link("open", destination: release.url).buttonStyle(.borderless)
+            Link(LocalizedStringKey(app.kind == .website ? "website-open" : "open"),
+                 destination: release.url).buttonStyle(.borderless)
         }
         if let checked = release.checked {
             Text(checked.formatted(date: .abbreviated, time: .shortened))
@@ -301,17 +325,21 @@ struct WatchView: View {
         }
         let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
         ForEach(assets.filter { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) { asset in
-            Button {
-                field = nil
-                Task { await download(asset) }
-            } label: {
-                if downloading.contains(asset.url) { ProgressView() }
-                else { Label(asset.name, systemImage: "square.and.arrow.down") }
-            }
-            .buttonStyle(.borderless)
-            .disabled(downloading.contains(asset.url))
-            .accessibilityHint(Text("download-share"))
+            downloadButton(asset)
         }
+    }
+
+    private func downloadButton(_ asset: Release.Asset) -> some View {
+        Button {
+            field = nil
+            Task { await download(asset) }
+        } label: {
+            if downloading.contains(asset.url) { ProgressView() }
+            else { Label(asset.name, systemImage: "square.and.arrow.down") }
+        }
+        .buttonStyle(.borderless)
+        .disabled(downloading.contains(asset.url))
+        .accessibilityHint(Text("download-share"))
     }
 
     private var channelOptions: some View {
@@ -340,6 +368,15 @@ struct WatchView: View {
         field = nil
         updatesOnly = false
         Task { await store.importSourceURL(source) }
+    }
+
+    private func addWebsite() {
+        guard let id = store.addWebsite(website, direct: directIPA) else { return }
+        field = nil
+        website = ""
+        directIPA = false
+        updatesOnly = false
+        Task { await store.check(id) }
     }
 
     private func attach(_ app: TrackedApp) {

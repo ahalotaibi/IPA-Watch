@@ -1,0 +1,27 @@
+{
+  "name": "ESign Reborn Official",
+  "apps": [
+    {
+      "name": "ESign Reborn",
+      "bundleIdentifier": "dev.esignreborn.app",
+      "iconURL": "https://esignreborn.com/assets/icon.png",
+      "versions": [
+        {
+          "version": "7.1.4",
+          "date": "2026-11-30",
+          "downloadURL": "https://downloads.esignreborn.com/ESignReborn-7.1.4.ipa"
+        },
+        {
+          "version": "7.1.0",
+          "date": "2026-11-21",
+          "downloadURL": "https://downloads.esignreborn.com/ESignReborn-7.1.0.ipa"
+        },
+        {
+          "version": "7.0.2",
+          "date": "2026-11-21",
+          "downloadURL": "https://downloads.esignreborn.com/ESignReborn-7.0.2.ipa"
+        }
+      ]
+    }
+  ]
+}

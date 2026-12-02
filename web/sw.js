@@ -1,6 +1,6 @@
-const cacheName = 'ipa-watch-shell-v7';
+const cacheName = 'ipa-watch-shell-v8';
 const files = ['./', './index.html', './style.css', './core.mjs', './app.mjs',
-  './releases.mjs', './imports.mjs', './ipa.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+  './releases.mjs', './imports.mjs', './ipa.mjs', './website.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
 });

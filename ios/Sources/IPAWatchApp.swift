@@ -49,6 +49,7 @@ final class WatchStore: ObservableObject {
     private let authenticatedResetKey = "ipa-watch-authenticated-reset"
     private let client = ReleaseClient()
     private let sources = SourceClient()
+    private let websites = WebsiteClient()
     private var anonymousReset: Date?
     private var retryTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
@@ -161,6 +162,23 @@ final class WatchStore: ObservableObject {
         catch { notice = "source-unavailable" }
     }
 
+    func addWebsite(_ input: String, direct: Bool) -> String? {
+        guard let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            notice = "website-invalid"
+            return nil
+        }
+        components.fragment = nil
+        guard let canonical = components.url else { notice = "website-invalid"; return nil }
+        let id = "website:" + canonical.absoluteString
+        guard !apps.contains(where: { $0.id == id }) else { notice = "duplicate"; return nil }
+        apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable, key: id,
+                               provider: .website, name: canonical.host, sourceURL: canonical, websiteDirect: direct))
+        notice = nil
+        save()
+        return id
+    }
+
     func importFiles(_ urls: [URL], isIPA: Bool) async {
         guard !importing, !urls.isEmpty else { return }
         importing = true
@@ -260,7 +278,13 @@ final class WatchStore: ObservableObject {
         }
         let result: ReleaseResult
         var sourceMetadata: TrackedApp?
-        if let url = app.sourceURL, app.kind == .source {
+        var websiteMetadata: WebsiteRelease?
+        var websiteUnavailable = false
+        if let url = app.sourceURL, app.kind == .website {
+            do { websiteMetadata = try await websites.check(url, direct: app.websiteDirect == true) }
+            catch { websiteUnavailable = true }
+            result = ReleaseResult()
+        } else if let url = app.sourceURL, app.kind == .source {
             do {
                 sourceMetadata = try await sources.read(url).first { $0.bundleId?.lowercased() == app.bundleId?.lowercased() }
                 if let entry = sourceMetadata, let release = entry.latest { result = ReleaseResult(release: release) }
@@ -281,6 +305,16 @@ final class WatchStore: ObservableObject {
             apps[index].name = sourceMetadata.name
             apps[index].iconURL = sourceMetadata.iconURL
         }
+        if let site = websiteMetadata, let sourceURL = app.sourceURL {
+            apps[index].name = site.name ?? apps[index].name
+            apps[index].iconURL = site.iconURL ?? apps[index].iconURL
+            apps[index].bundleId = site.bundleID ?? apps[index].bundleId
+            apps[index].websiteAsset = site.asset
+            apps[index].websiteChecked = site.checked
+            apps[index].latest = site.version.map {
+                Release(tag: $0, url: sourceURL, assets: site.asset.map { [$0] } ?? [], checked: site.checked)
+            }
+        }
         if let release = result.release {
             apps[index].latest = release
             apps[index].feed = nil
@@ -291,7 +325,7 @@ final class WatchStore: ObservableObject {
             apps[index].name = found.url.pathComponents[2]
                 .replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
         }
-        errors[id] = result.warning?.rawValue
+        errors[id] = websiteUnavailable ? "website-unavailable" : result.warning?.rawValue
         apps[index].retry = result.warning == .limited
         save()
     }
