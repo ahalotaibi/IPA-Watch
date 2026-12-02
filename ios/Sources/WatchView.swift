@@ -5,14 +5,20 @@ import UserNotifications
 
 struct WatchView: View {
     private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), attach(String) }
-    private enum Page: Hashable { case apps, settings }
+    private enum Page: Hashable { case add, apps, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source
         var id: Self { self }
     }
-    private struct SharedIPA: Identifiable {
-        let url: URL
-        var id: URL { url }
+    private enum Presentation: Identifiable {
+        case importFiles(ImportMode), shareIPA(URL)
+
+        var id: String {
+            switch self {
+            case .importFiles(let mode): return "import:" + mode.rawValue
+            case .shareIPA(let url): return url.absoluteString
+            }
+        }
     }
     private struct InstallConfirmation: Identifiable {
         let id: String
@@ -35,22 +41,34 @@ struct WatchView: View {
     @State private var directIPA = false
     @State private var websiteMode = false
     @State private var updatesOnly = false
-    @State private var importMode: ImportMode?
+    @State private var presentation: Presentation?
     @State private var attachID: String?
     @State private var attachedRepo = ""
     @State private var downloading = Set<URL>()
-    @State private var sharedIPA: SharedIPA?
     @State private var installConfirmation: InstallConfirmation?
 
     var body: some View {
-        TabView(selection: $page) {
-            appsPage
-                .tabItem { Label("all-apps", systemImage: "square.stack") }
-                .badge(store.updateCount)
-                .tag(Page.apps)
-            settingsPage
-                .tabItem { Label("settings", systemImage: "gearshape") }
-                .tag(Page.settings)
+        Group {
+            switch page {
+            case .add: addPage
+            case .apps: appsPage
+            case .settings: settingsPage
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if field == nil {
+                HStack(spacing: 12) {
+                    pageButton(.add, title: "add-tab", icon: "plus.circle",
+                               identifier: "ipa-watch-add-tab")
+                    pageButton(.apps, title: "all-apps", icon: "square.stack",
+                               identifier: "ipa-watch-apps-tab", count: store.updateCount)
+                    pageButton(.settings, title: "settings", icon: "gearshape",
+                               identifier: "ipa-watch-settings-tab")
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .background(aurora ? AuroraBackground.bar : Color(uiColor: .systemBackground))
+            }
         }
         .tint(aurora ? AuroraBackground.accent : .accentColor)
         .preferredColorScheme(aurora ? .dark : nil)
@@ -59,17 +77,29 @@ struct WatchView: View {
         .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.testDelivered)) { _ in
             store.confirmTestDelivery()
         }
-        .sheet(item: $importMode) { mode in
-            ImportDocumentPicker(ipa: mode == .ipa) { urls in
-                importMode = nil
-                guard let urls else { return }
-                updatesOnly = false
-                Task { await store.importFiles(urls, isIPA: mode == .ipa) }
+        .sheet(item: $presentation) { item in
+            switch item {
+            case .importFiles(let mode):
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : "source-file")).font(.headline)
+                        Spacer()
+                        Button("import-close") { presentation = nil }
+                            .accessibilityIdentifier("ipa-watch-close-document-picker")
+                    }
+                    .padding()
+                    Divider()
+                    ImportDocumentPicker(ipa: mode == .ipa) { urls in
+                        presentation = nil
+                        guard let urls else { return }
+                        updatesOnly = false
+                        Task { await store.importFiles(urls, isIPA: mode == .ipa) }
+                    }
+                }
+            case .shareIPA(let file):
+                ActivitySheet(file: file)
+                    .presentationDetents([.medium, .large])
             }
-        }
-        .sheet(item: $sharedIPA) { item in
-            ActivitySheet(file: item.url)
-                .presentationDetents([.medium, .large])
         }
         .alert(item: $installConfirmation) { item in
             Alert(title: Text("mark-installed"),
@@ -81,11 +111,46 @@ struct WatchView: View {
         }
     }
 
+    private func pageButton(_ target: Page, title: LocalizedStringKey, icon: String, identifier: String,
+                            count: Int = 0) -> some View {
+        Button {
+            page = target
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 {
+                            Text(count.formatted())
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 4)
+                                .foregroundStyle(.white)
+                                .background(.red, in: Capsule())
+                                .offset(x: 12, y: -5)
+                        }
+                    }
+                Text(title)
+                    .font(.caption.weight(page == target ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 42)
+            .contentShape(Rectangle())
+            .background(page == target ? Color.accentColor.opacity(0.14) : .clear,
+                        in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(page == target ? (aurora ? AuroraBackground.accent : Color.accentColor) : Color.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(count > 0 ? count.formatted() : ""))
+        .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(page == target ? [.isSelected] : [])
+    }
+
     private var appsPage: some View {
         NavigationStack {
             List {
-                addSection.listRowBackground(cardBackground)
-                importSection.listRowBackground(cardBackground)
                 trackedSection.listRowBackground(cardBackground)
             }
             .scrollContentBackground(aurora ? .hidden : .visible)
@@ -105,8 +170,25 @@ struct WatchView: View {
                     Button("done") { field = nil }
                 }
             }
-            .toolbarBackground(aurora ? AuroraBackground.bar : Color(uiColor: .systemBackground), for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
+        }
+    }
+
+    private var addPage: some View {
+        NavigationStack {
+            List {
+                addSection.listRowBackground(cardBackground)
+                importSection.listRowBackground(cardBackground)
+            }
+            .scrollContentBackground(aurora ? .hidden : .visible)
+            .background { if aurora { AuroraBackground() } }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("add-tab")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("done") { field = nil }
+                }
+            }
         }
     }
 
@@ -128,8 +210,6 @@ struct WatchView: View {
                     Button("done") { field = nil }
                 }
             }
-            .toolbarBackground(aurora ? AuroraBackground.bar : Color(uiColor: .systemBackground), for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
         }
     }
 
@@ -440,16 +520,19 @@ struct WatchView: View {
     }
 
     private func downloadButton(_ asset: Release.Asset, appID: String, version: String?) -> some View {
-        Button {
-            field = nil
-            Task { await download(asset, appID: appID, version: version) }
+        Menu {
+            ForEach(SigningInstaller.allCases, id: \.self) { installer in
+                Button(LocalizedStringKey(installer.titleKey)) {
+                    field = nil
+                    Task { await install(asset, appID: appID, version: version, using: installer) }
+                }
+            }
         } label: {
             if downloading.contains(asset.url) { ProgressView() }
-            else { Label(asset.name, systemImage: "square.and.arrow.down") }
+            else { Label("Install \(asset.name)", systemImage: "square.and.arrow.down") }
         }
-        .buttonStyle(.borderless)
         .disabled(downloading.contains(asset.url))
-        .accessibilityHint(Text("download-share"))
+        .accessibilityHint(Text("choose-installer"))
     }
 
     private var channelOptions: some View {
@@ -472,12 +555,13 @@ struct WatchView: View {
         installed = ""
         channel = .stable
         updatesOnly = false
+        page = .apps
         Task { await store.check(id) }
     }
 
     private func selectFile(isIPA: Bool) {
         field = nil
-        importMode = isIPA ? .ipa : .source
+        presentation = .importFiles(isIPA ? .ipa : .source)
     }
 
     private func importURL() {
@@ -494,6 +578,7 @@ struct WatchView: View {
         installed = ""
         directIPA = false
         updatesOnly = false
+        page = .apps
         Task { await store.check(id) }
     }
 
@@ -505,13 +590,17 @@ struct WatchView: View {
         }
     }
 
-    private func download(_ asset: Release.Asset, appID: String, version: String?) async {
+    private func install(_ asset: Release.Asset, appID: String, version: String?, using installer: SigningInstaller) async {
         guard downloading.insert(asset.url).inserted else { return }
         defer { downloading.remove(asset.url) }
+        if let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
+            store.recordVersionForInstallation(version, for: appID)
+            return
+        }
         do {
             let file = try await downloadIPA(asset)
-            store.recordDownload(for: appID, version: version)
-            sharedIPA = SharedIPA(url: file)
+            store.recordVersionForInstallation(version, for: appID)
+            presentation = .shareIPA(file)
         }
         catch { store.notice = "download-failed" }
     }

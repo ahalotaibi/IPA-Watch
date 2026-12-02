@@ -2,6 +2,17 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testSigningDestinationsPreserveTheExactIPAURL() throws {
+        let ipa = try XCTUnwrap(URL(string: "https://example.com/My+App.ipa?token=a%2Bb&data=1"))
+        let sideStore = try XCTUnwrap(SigningInstaller.sideStore.link(for: ipa))
+        XCTAssertEqual(sideStore.scheme, "sidestore")
+        XCTAssertEqual(sideStore.host, "install")
+        XCTAssertEqual(URLComponents(url: sideStore, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
+                       ipa.absoluteString)
+        XCTAssertEqual(SigningInstaller.feather.link(for: ipa)?.absoluteString, "feather://install/" + ipa.absoluteString)
+        XCTAssertNil(SigningInstaller.lcSign.link(for: ipa))
+        XCTAssertNil(SigningInstaller.sideStore.link(for: URL(fileURLWithPath: "/tmp/a.ipa")))
+    }
     func testRepository() {
         XCTAssertEqual(repository(" https://github.com/SideStore/SideStore.git/ "), "sidestore/sidestore")
         for invalid in ["a/..", "a/.git", "a/b/releases", "https://elsewhere.example/a/b"] {

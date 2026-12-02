@@ -169,7 +169,7 @@ final class WatchStore: ObservableObject {
         edit(id, installed: version)
     }
 
-    func recordDownload(for id: String, version: String?) {
+    func recordVersionForInstallation(_ version: String?, for id: String) {
         guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].downloadedVersion = version
         save()

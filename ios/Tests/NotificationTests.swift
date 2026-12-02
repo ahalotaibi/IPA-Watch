@@ -35,7 +35,7 @@ final class NotificationTests: XCTestCase {
         await store.syncNotifications(alerting: [app.id]).value
         XCTAssertEqual(delivery.submittedVersions, ["v2.0"])
         XCTAssertEqual(delivery.badges, [1])
-        store.recordDownload(for: app.id, version: "v2.0")
+        store.recordVersionForInstallation("v2.0", for: app.id)
         XCTAssertEqual(store.apps.first?.markableVersion, "v2.0")
         XCTAssertEqual(store.updateCount, 1)
         store.markInstalled(app.id, version: "v2.0")
@@ -56,7 +56,7 @@ final class NotificationTests: XCTestCase {
         app.recordNotification(for: "3.0")
         defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
         let store = WatchStore(defaults: defaults, notificationDelivery: FakeNotifications())
-        store.recordDownload(for: app.id, version: "2.0")
+        store.recordVersionForInstallation("2.0", for: app.id)
         store.markInstalled(app.id, version: "3.0")
         XCTAssertEqual(store.apps.first?.installed, "1.0")
         store.markInstalled(app.id, version: "2.0")

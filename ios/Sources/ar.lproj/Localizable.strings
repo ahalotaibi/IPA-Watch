@@ -52,6 +52,7 @@
 "source-unavailable" = "تعذّرت قراءة الرابط. تحقّق منه أو استورد ملف JSON للمصدر.";
 "ipa-invalid" = "تعذّرت قراءة معلومات ملف IPA.";
 "all-apps" = "كل التطبيقات";
+"add-tab" = "إضافة";
 "app-list" = "التطبيقات";
 "updates" = "التحديثات";
 "Updates (%lld)" = "التحديثات (%lld)";
@@ -100,6 +101,14 @@
 "background-check-help" = "يحدد iOS متى يمكن الفحص في الخلفية.";
 "mark-installed" = "تم التثبيت";
 "confirm-installed %@" = "أكّد أن الإصدار %@ مثبّت على هذا الجهاز.";
+"choose-ipa-file" = "اختر ملفات IPA";
+"import-close" = "إغلاق";
+"Install %@" = "ثبّت %@";
+"choose-installer" = "اختر تطبيق التوقيع أو شارك ملف IPA.";
+"installer-sidestore" = "افتح في SideStore";
+"installer-feather" = "افتح في Feather";
+"installer-lcsign" = "شارك ملف IPA مع LCSign";
+"installer-share" = "شارك أو احفظ ملف IPA";
 "edit" = "عدّل الإصدار المثبّت";
 "Latest release: %@" = "آخر إصدار: %@";
 "Last successful check: %@" = "آخر فحص ناجح: %@";

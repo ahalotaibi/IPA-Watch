@@ -24,9 +24,11 @@ Both apps attempt the public GitHub Releases Atom feed during rate limits or con
 
 Under **GitHub settings**, you can use an optional fine-grained personal access token with read access to the release repositories. iOS stores it in the device’s Keychain. The web app keeps it in page memory over HTTPS and clears it on reload or close. Both apps send it only to GitHub’s REST API. Public checks work without a token.
 
-On iOS, the **Apps** tab holds tracked apps, updates, and imports. The **Settings** tab holds the Aurora theme, GitHub options, periodic checks, and notification controls. Enable update notifications and use **Test Notification** to verify delivery. The app shows the permissions iOS reports for alerts and Home Screen badges. Successful release checks notify once per app version, including while IPA Watch is open. The badge shows the number of apps with an available update.
+On iOS, the **Add** tab holds URL tracking and imports, and **Apps** holds your tracked apps and updates. **Settings** holds Aurora, GitHub options, periodic checks, and notification controls. Enable update notifications and use **Test Notification** to verify delivery. The app shows the permissions iOS reports for alerts and Home Screen badges. Successful release checks notify once per app version, including while IPA Watch is open. The badge shows the number of apps with an available update.
 
-Use **Mark as Installed** on an app’s card after signing and installing its update. If you downloaded an IPA in IPA Watch, it offers that downloaded version. If you installed an update elsewhere, it offers the latest verified version for you to confirm. The badge and Updates list reflect the installed version you confirm, so an even newer release stays on the list.
+On iOS, tap **Install** next to an IPA to choose SideStore, Feather, LCSign, or Share or Save. SideStore and Feather accept the verified HTTPS download URL. LCSign uses the iOS share sheet with the downloaded IPA. If a direct handoff cannot open the signing app, IPA Watch downloads the file and offers sharing instead.
+
+Use **Mark as Installed** on an app’s card after signing and installing its update. If you handed off an IPA from IPA Watch, it offers that version. If you installed an update elsewhere, it offers the latest verified version for you to confirm. The badge and Updates list reflect the installed version you confirm, so an even newer release stays on the list.
 
 Periodic checks run about every 30 minutes while the apps are open. iOS decides when a background refresh can run. The PWA checks while open or when it returns to the foreground and uses browser notifications where permission and service workers are supported. It has no push server.
 

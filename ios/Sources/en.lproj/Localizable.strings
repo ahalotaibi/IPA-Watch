@@ -52,6 +52,7 @@
 "source-unavailable" = "Could not read the source URL. Check the URL or try its JSON file.";
 "ipa-invalid" = "Could not read the IPA metadata.";
 "all-apps" = "All apps";
+"add-tab" = "Add";
 "app-list" = "Apps";
 "updates" = "Updates";
 "Updates (%lld)" = "Updates (%lld)";
@@ -100,4 +101,12 @@
 "background-check-help" = "iOS decides when background checks can run.";
 "mark-installed" = "Mark as Installed";
 "confirm-installed %@" = "Confirm that version %@ is installed on this device.";
+"choose-ipa-file" = "Choose IPA files";
+"import-close" = "Close";
+"Install %@" = "Install %@";
+"choose-installer" = "Choose a signing app or share the IPA.";
+"installer-sidestore" = "Open in SideStore";
+"installer-feather" = "Open in Feather";
+"installer-lcsign" = "Share IPA to LCSign";
+"installer-share" = "Share or save IPA";
 "edit" = "Edit installed version";
