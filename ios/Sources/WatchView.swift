@@ -200,6 +200,7 @@ struct WatchView: View {
                 }.listRowBackground(cardBackground)
                 notificationSection.listRowBackground(cardBackground)
                 settingsSection.listRowBackground(cardBackground)
+                aboutSection.listRowBackground(cardBackground)
             }
             .scrollContentBackground(aurora ? .hidden : .visible)
             .background { if aurora { AuroraBackground() } }
@@ -214,6 +215,18 @@ struct WatchView: View {
     }
 
     private var cardBackground: Color? { aurora ? AuroraBackground.card : nil }
+
+    private var aboutSection: some View {
+        Section("about-settings") {
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                LabeledContent("app-version") { Text(verbatim: version) }
+                    .accessibilityIdentifier("ipa-watch-app-version")
+            }
+            Text(verbatim: "created by 3amer al3otaibi")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
 
     private var addSection: some View {
         Section {

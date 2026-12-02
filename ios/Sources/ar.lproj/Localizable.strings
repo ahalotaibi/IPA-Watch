@@ -79,6 +79,8 @@
 "website-no-download" = "لم يُعثر على رابط تنزيل IPA.";
 "website-open" = "افتح المصدر";
 "appearance-settings" = "المظهر";
+"about-settings" = "حول التطبيق";
+"app-version" = "إصدار التطبيق";
 "aurora-theme" = "ثيم أورورا";
 "github-settings" = "GitHub";
 "notification-settings" = "التنبيهات والتحديثات";

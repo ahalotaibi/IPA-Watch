@@ -79,6 +79,8 @@
 "website-no-download" = "No IPA download link was found.";
 "website-open" = "Open source";
 "appearance-settings" = "Appearance";
+"about-settings" = "About";
+"app-version" = "App version";
 "aurora-theme" = "Aurora theme";
 "github-settings" = "GitHub";
 "notification-settings" = "Notifications and updates";
