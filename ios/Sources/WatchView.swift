@@ -904,15 +904,21 @@ struct WatchView: View {
                     Button {
                         if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
                     } label: {
-                        VStack(alignment: .leading) {
-                            Label(entry.name ?? entry.bundleId, systemImage: selectedInventoryApps.contains(entry.bundleId)
-                                  ? "checkmark.circle.fill" : "circle")
-                            Text(entry.bundleId).font(.caption)
-                            if let version = entry.installedVersion {
-                                Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version).font(.caption)
-                            } else { Text("installed-unknown").font(.caption) }
+                        HStack(spacing: 12) {
+                            AppIcon(app: inventoryIconApp(for: entry)).accessibilityHidden(true)
+                            VStack(alignment: .leading) {
+                                Text(entry.name ?? entry.bundleId)
+                                Text(entry.bundleId).font(.caption)
+                                if let version = entry.installedVersion {
+                                    Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version).font(.caption)
+                                } else { Text("installed-unknown").font(.caption) }
+                            }
+                            Spacer()
+                            Image(systemName: selectedInventoryApps.contains(entry.bundleId) ? "checkmark.circle.fill" : "circle")
+                                .accessibilityHidden(true)
                         }
                     }.buttonStyle(.borderless)
+                        .accessibilityAddTraits(selectedInventoryApps.contains(entry.bundleId) ? .isSelected : [])
                 }
             }
             .navigationTitle("scan-installed")
@@ -930,6 +936,15 @@ struct WatchView: View {
                 .background(.regularMaterial)
             }
         }
+    }
+
+    private func inventoryIconApp(for entry: InstalledAppRecord) -> TrackedApp {
+        let name = discoveryIdentity(entry.name)
+        return store.apps.first {
+            $0.bundleId?.lowercased() == entry.bundleId.lowercased() &&
+                (name.isEmpty || discoveryIdentity($0.displayName) == name) &&
+                ($0.iconData != nil || $0.iconURL != nil)
+        } ?? TrackedApp(repo: "", installed: "", latest: nil, provider: .ipa, name: entry.name ?? entry.bundleId)
     }
 
     private func openDiscovery(_ id: String) {

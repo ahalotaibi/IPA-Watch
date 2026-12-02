@@ -121,3 +121,7 @@ main { margin-bottom: 0; padding-bottom: calc(var(--bottom-nav-space) + 1rem); }
 #manual-source-results { overflow-wrap: anywhere; }
 
 #inventory-results { padding-inline-start: 0; }
+
+#inventory-results .inventory-app-row { display: flex; align-items: center; gap: .65rem; }
+#inventory-results .inventory-app-row > input { margin-inline-start: auto; }
+#inventory-results .inventory-app-row small { display: block; }

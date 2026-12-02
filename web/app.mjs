@@ -1460,7 +1460,12 @@ function openInventoryPreview() {
     };
     const version = entry.installedVersion ? entry.installedVersion + (entry.installedBuildVersion ? ' (' + entry.installedBuildVersion + ')' : '') :
       t('installedUnknown');
-    label.append(select, element('strong', entry.name || entry.bundleId), element('small', entry.bundleId + ' · ' + version));
+    const known = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null);
+    const icon = appHeader(known ?? { name: entry.name || entry.bundleId }).firstElementChild;
+    const details = element('span');
+    details.append(element('strong', entry.name || entry.bundleId), element('small', entry.bundleId + ' · ' + version));
+    label.className = 'inventory-app-row';
+    label.append(icon, details, select);
     row.append(label);
     return row;
   }));

@@ -871,7 +871,7 @@ final class WatchStore: ObservableObject {
               apps[index].sourceURL == app.sourceURL, apps[index].repo == app.repo else { return }
         if let sourceMetadata {
             apps[index].name = sourceMetadata.name
-            apps[index].iconURL = sourceMetadata.iconURL
+            apps[index].iconURL = sourceMetadata.iconURL ?? apps[index].iconURL
         }
         if let site = websiteMetadata, let sourceURL = app.sourceURL {
             if let known = apps[index].bundleId, let incoming = site.bundleID, known.lowercased() != incoming.lowercased() {
