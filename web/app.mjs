@@ -209,6 +209,7 @@ const libraryWords = {
     missingSource: 'Update source is no longer available.', alreadyTracked: 'This app is already tracked.',
     noSources: 'No sources or imported files here.', addCatalog: 'Add entire catalog', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
     ask: 'Ask each time', palette: 'Theme color', aurora: 'Aurora', orange: 'Orange', cyan: 'Cyan', black: 'Black',
+    resetMyApps: 'Clear My Apps', resetMyAppsConfirm: 'Remove every app from My Apps? Your installed apps and imported catalogs will stay.',
     export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
     selected: 'Import selected', cancel: 'Cancel', smart: 'GitHub, source, website or IPA link' },
@@ -225,6 +226,7 @@ const libraryWords = {
     missingSource: 'مصدر التحديث غير متاح.', alreadyTracked: 'هذا التطبيق متابَع بالفعل.',
     noSources: 'ما فيه مصادر أو ملفات مستوردة هنا.', addCatalog: 'إضافة الكتالوج بالكامل', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
     ask: 'اسألني كل مرة', palette: 'لون الثيم', aurora: 'أورورا', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
+    resetMyApps: 'امسح قائمة تطبيقاتي', resetMyAppsConfirm: 'تشيل كل التطبيقات من «تطبيقاتي»؟ تطبيقات الآيفون والكتالوجات اللي استوردتها راح تبقى.',
     export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
     invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
     selected: 'استيراد المحدّد', cancel: 'إلغاء', smart: 'رابط GitHub أو مصدر أو موقع أو ملف IPA' }
@@ -429,7 +431,7 @@ function render() {
   byId('updates-tab').hidden = page !== 'updates';
   for (const [id, key] of Object.entries({
      'bottom-apps': 'home', 'all-tab': 'tracked', 'available-tab': 'sources', 'search-label': 'search', 'signer-label': 'sign',
-    'palette-label': 'palette', 'backup-export': 'export', 'backup-label': 'restore', 'advanced-label': 'advanced',
+    'reset-my-apps': 'resetMyApps', 'palette-label': 'palette', 'backup-export': 'export', 'backup-label': 'restore', 'advanced-label': 'advanced',
      'preview-title': 'select', 'preview-import': 'selected', 'preview-cancel': 'cancel', 'preview-all': 'addCatalog', 'repo-label': 'smart'
   })) byId(id).textContent = w(key);
   byId('bottom-updates').textContent = t('updates');
@@ -441,6 +443,7 @@ function render() {
   byId('signer').value = installer;
   for (const option of byId('palette').options) option.textContent = w(option.value);
   byId('palette').value = theme;
+  byId('reset-my-apps').disabled = checkingAll || pending.size > 0 || importing || !items.some(inMyApps);
   byId('backup-status').textContent = backupStatus ? w(backupStatus) : '';
   byId('source-preview').hidden = !preview;
   syncUpdateBadges();
@@ -1067,6 +1070,23 @@ byId('preview-all').onclick = () => {
 byId('preview-import').onclick = () => {
   const selected = [...byId('preview-apps').querySelectorAll('input:checked')].map(input => preview[Number(input.value)]);
   if (selected.length) { preview = null; finishImport(mergeSource(selected)); }
+};
+byId('reset-my-apps').onclick = () => {
+  if (checkingAll || pending.size || importing || !items.some(inMyApps) || !window.confirm(w('resetMyAppsConfirm'))) return;
+  items = items.flatMap(item => {
+    if (!inMyApps(item)) return [item];
+    errors.delete(item);
+    discoveryState.delete(appKey(item));
+    if (!catalogGroup(item)) return [];
+    const { key, name, bundleId, developerName, developerURL, icon, iconURL, sourceURL, catalogID, catalogLabel,
+      sourceEntryName, latest, versionLayout } = item;
+    return [{ key, name, bundleId, developerName, developerURL, icon, iconURL, sourceURL, catalogID, catalogLabel,
+      sourceEntryName, latest, versionLayout, provider: 'source', repo: '', installed: '', channel: 'stable' }];
+  });
+  batchStatus = null;
+  appList = 'installed';
+  save();
+  render();
 };
 byId('backup-export').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(items)], { type: 'application/json' }));

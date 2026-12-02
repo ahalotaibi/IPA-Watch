@@ -235,3 +235,6 @@
 "scan-installed" = "Scan Installed Apps";
 "scan-installed-help" = "Choose an installed-app list from a trusted USB scan. iOS does not give IPA Watch direct access to the phone’s app list.";
 "track-selected-inventory" = "Track Selected Apps";
+
+"reset-my-apps" = "Clear My Apps";
+"reset-my-apps-confirm" = "Remove every app from My Apps? Your installed apps and imported catalogs will stay.";

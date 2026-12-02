@@ -230,6 +230,29 @@ final class WatchStore: ObservableObject {
         scheduleRetry()
     }
 
+    func resetTrackedApps() {
+        guard pending.isEmpty, !checkingAll, !importing else { return }
+        let removed = Set(apps.filter(\.inMyApps).map(\.id))
+        apps = apps.compactMap { app in
+            guard removed.contains(app.id) else { return app }
+            guard app.catalogGroup != nil else { return nil }
+            return TrackedApp(repo: "", installed: "", latest: app.latest, key: app.id,
+                              provider: .source, name: app.name, bundleId: app.bundleId,
+                              developerName: app.developerName, developerURL: app.developerURL,
+                              iconURL: app.iconURL, iconData: app.iconData, sourceURL: app.sourceURL,
+                              versionLayout: app.versionLayout, catalogID: app.catalogID,
+                              catalogLabel: app.catalogLabel, sourceEntryName: app.sourceEntryName)
+        }
+        for id in removed {
+            errors[id] = nil
+            sourceSuggestions[id] = nil
+        }
+        checkProgress = nil
+        save()
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
+        scheduleRetry()
+    }
+
     func attachRepository(_ input: String, to id: String) -> String? {
         guard let repo = repository(input), let index = apps.firstIndex(where: { $0.id == id }) else {
             notice = "invalid"
