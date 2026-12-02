@@ -57,7 +57,7 @@ private func metadataFor(_ item: [String: Any], at url: URL, name fallbackName: 
         version: declaredVersion(latest["softwareVersion"] ?? latest["version"] ?? latest["latestVersion"]),
         asset: websiteAsset(download, base: url, label: name),
         iconURL: icon.flatMap { publicURL($0, base: url) },
-        bundleID: websiteText(item["bundleIdentifier"])
+        bundleID: websiteText(item["bundleIdentifier"] ?? item["bundleId"])
     )
 }
 
@@ -112,8 +112,16 @@ private func htmlAttributes(_ input: String) -> [String: String] {
 
 func websitePage(_ html: String, url: URL) -> WebsiteRelease {
     let structured = captures(#"<script\b([^>]*)>([\s\S]*?)</script\s*>"#, in: html).compactMap { match -> WebsiteRelease? in
-        guard htmlAttributes(match[0])["type"]?.lowercased() == "application/ld+json",
-              let value = try? JSONSerialization.jsonObject(with: Data(match[1].utf8)) else { return nil }
+        let attrs = htmlAttributes(match[0])
+        guard let value = try? JSONSerialization.jsonObject(with: Data(match[1].utf8)) else { return nil }
+        if attrs["type"]?.lowercased() == "application/json", attrs["id"] == "__NEXT_DATA__",
+           let root = value as? [String: Any], let props = root["props"] as? [String: Any],
+           let page = props["pageProps"] as? [String: Any],
+           let app = (page["app"] ?? page["application"]) as? [String: Any] {
+            let metadata = metadataFor(app, at: url)
+            return metadata.bundleID != nil && metadata.version != nil ? metadata : nil
+        }
+        guard attrs["type"]?.lowercased() == "application/ld+json" else { return nil }
         if let object = value as? [String: Any], let graph = object["@graph"] as? [Any] { return schemaApps(graph, url: url) }
         return schemaApps(value as? [Any] ?? [value], url: url)
     }
@@ -126,11 +134,15 @@ func websitePage(_ html: String, url: URL) -> WebsiteRelease {
     }
     let metadata = (metadataLink?["href"]).flatMap { publicURL($0, base: url) }
     let ipas = Set(links.compactMap { item in item["href"].flatMap { publicURL($0, base: url) } }.filter(isIPAURL))
-    let title = captures(#"<title\b[^>]*>([^<]*)</title\s*>"#, in: html).first.map { decodeHTMLEntities($0[0]) }
     var result = structured.count == 1 ? structured[0] : WebsiteRelease()
-    result.name = result.name ?? websiteText(title)
+    if structured.isEmpty, url.host?.lowercased() == "ipa.ameer.app", url.port == nil,
+       url.path.range(of: #"^/app/\d+/?$"#, options: .regularExpression) != nil,
+       let app = captures(#"<h5\b[^>]*>\s*([^<]+?)\s*</h5>(?:(?!<h5\b)[\s\S])*?<p\b[^>]*>\s*(?:الإصدار|version)\s*:\s*([^<]+)</p>\s*<p\b[^>]*>\s*(?:البندل|bundle)\s*:\s*([\w.-]+)\s*</p>"#, in: html).first,
+       let version = declaredVersion(app[1]) {
+        result = WebsiteRelease(name: websiteText(decodeHTMLEntities(app[0])), version: version, bundleID: app[2])
+    }
     result.manifest = metadata
-    if result.asset == nil, structured.count < 2, ipas.count == 1, let url = ipas.first {
+    if result.asset == nil, structured.count < 2, result.bundleID == nil || url.host != "ipa.ameer.app", ipas.count == 1, let url = ipas.first {
         result.asset = websiteAsset(url.absoluteString, base: url, label: result.name)
     }
     return result
@@ -158,6 +170,24 @@ final class WebsiteClient {
         let result = try await request.value
         cached[url] = (Date().addingTimeInterval(result.version != nil ? 900 : 300), result)
         return result
+    }
+
+    func findAppStorePage(bundleID: String) async throws -> (URL, WebsiteRelease)? {
+        guard bundleID.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil,
+              var lookup = URLComponents(string: "https://itunes.apple.com/lookup") else { return nil }
+        lookup.queryItems = [.init(name: "bundleId", value: bundleID), .init(name: "country", value: "us"),
+                             .init(name: "entity", value: "software")]
+        guard let endpoint = lookup.url else { return nil }
+        let (data, _) = try await response(endpoint)
+        guard let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let listings = payload["results"] as? [[String: Any]],
+              let listing = listings.first(where: {
+                  $0["kind"] as? String == "software" &&
+                      ($0["bundleId"] as? String)?.lowercased() == bundleID.lowercased()
+              }),
+              let address = listing["trackViewUrl"] as? String, let page = publicURL(address),
+              isAppStoreURL(page), let version = declaredVersion(listing["version"]) else { return nil }
+        return (page, WebsiteRelease(name: websiteText(listing["trackName"]), version: version, bundleID: bundleID))
     }
 
     private func response(_ url: URL, method: String = "GET", range: String? = nil,
@@ -225,10 +255,11 @@ final class WebsiteClient {
                     let page = websitePage(raw, url: base)
                     result = page
                     if let manifest = page.manifest, let (data, http) = try? await response(manifest),
-                       let declared = try? publishedWebsiteMetadata(data, url: http.url ?? manifest) {
+                       let declared = try? publishedWebsiteMetadata(data, url: http.url ?? manifest),
+                       page.bundleID == nil || declared.bundleID == nil || page.bundleID?.lowercased() == declared.bundleID?.lowercased() {
                         result = WebsiteRelease(name: declared.name ?? page.name, version: declared.version ?? page.version,
                                                 asset: declared.asset ?? page.asset, iconURL: declared.iconURL ?? page.iconURL,
-                                                bundleID: declared.bundleID)
+                                                bundleID: declared.bundleID ?? page.bundleID)
                     }
                 }
             }
@@ -238,7 +269,7 @@ final class WebsiteClient {
             let packageVersion = declaredVersion(info["CFBundleShortVersionString"])
             found.version = found.version ?? packageVersion
             if found.version == packageVersion { found.build = websiteText(info["CFBundleVersion"]) }
-            found.name = found.name ?? websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"])
+            found.name = websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"]) ?? found.name
             found.bundleID = websiteText(info["CFBundleIdentifier"])
         }
         found.checked = .now

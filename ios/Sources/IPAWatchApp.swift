@@ -95,6 +95,7 @@ final class WatchStore: ObservableObject {
         let total: Int
         var completed = 0
         var checkedIDs: [String] = []
+        var skippedIDs: [String] = []
         var active = true
     }
 
@@ -109,6 +110,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
     @Published private(set) var notificationActionInProgress = false
     @Published private(set) var testNotificationStatus: String?
+    @Published private(set) var automaticallyLinkedImportedAppID: String?
     @Published private(set) var inventoryPreview: [InstalledAppRecord]?
     @Published private(set) var sourcePreview: [TrackedApp]?
     @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
@@ -484,7 +486,7 @@ final class WatchStore: ObservableObject {
         }
         finishImport(count, failures: failures)
         Task {
-            for id in imported.sorted() { await findUpdateSource(id) }
+            for id in imported.sorted() { await findUpdateSource(id, autoLink: true) }
         }
     }
 
@@ -497,8 +499,10 @@ final class WatchStore: ObservableObject {
         if autoLink, let current = apps.first(where: { $0.id == id }),
            !current.canCheck, current.sourceMissing != true, current.monitorUpdates != false,
            let candidate = verifiedAutomaticSource(current, candidates: results),
-           replaceUpdateSource(candidate, for: id) {
-            syncNotifications(alerting: [id])
+           candidate.release != nil {
+            if replaceUpdateSource(candidate, for: id), current.importedVersion != nil, !current.isInstalled {
+                automaticallyLinkedImportedAppID = id
+            }
         }
     }
 
@@ -508,6 +512,15 @@ final class WatchStore: ObservableObject {
         app.channel = channel
         return await discovery.find(app, items: apps, input: input, catalogs: sources,
                                     websites: websites, releases: client)
+    }
+
+    func manualWebsiteIdentityMismatch(_ id: String, input: String) async -> Bool {
+        guard let app = apps.first(where: { $0.id == id }), let bundleID = app.bundleId,
+              let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.host != "github.com",
+              let site = try? await websites.check(url, direct: url.pathExtension.lowercased() == "ipa"),
+              let incoming = site.bundleID else { return false }
+        return bundleID.lowercased() != incoming.lowercased()
     }
 
     func useUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
@@ -521,7 +534,7 @@ final class WatchStore: ObservableObject {
         var app = apps[index]
         if let original = app.bundleId, let incoming = candidate.bundleID,
            original.lowercased() != incoming.lowercased() { return false }
-        app.bundleId = app.bundleId ?? candidate.bundleID
+        if app.bundleId == nil, let bundle = candidate.bundleID { app.bundleId = bundle; app.sourceAddedBundleID = true }
         let identity = app.bundleId.map { sourceVariant($0, app.name ?? candidate.name) }
         let duplicate = apps.firstIndex { other in
             guard other.id != id else { return false }
@@ -535,16 +548,6 @@ final class WatchStore: ObservableObject {
         if let duplicate {
             let prior = apps[duplicate]
             if let variant = prior.catalogVariant, let identity, variant != identity { return false }
-            if app.installed.isEmpty && !prior.installed.isEmpty {
-                app.installed = prior.installed
-                app.installedBuild = prior.installedBuild
-                app.installedCommit = prior.installedCommit
-                app.installedRollingFingerprint = prior.installedRollingFingerprint
-            }
-            app.installedTweak = app.installedTweak ?? prior.installedTweak
-            app.installedTweakBuild = app.installedTweakBuild ?? prior.installedTweakBuild
-            app.installationConfirmed = app.installationConfirmed ?? prior.installationConfirmed
-            app.iconData = app.iconData ?? prior.iconData
             let history = (app.notifiedReleases ?? []) + (prior.notifiedReleases ?? []) +
                 [app.lastNotified, prior.lastNotified].compactMap { $0 }
             app.notifiedReleases = Array(Set(history)).sorted()
@@ -554,7 +557,7 @@ final class WatchStore: ObservableObject {
         if candidate.kind == .github, let channel { app.channel = channel }
         app.repo = candidate.repo ?? ""
         if app.isRyukGramRepository { app.versionLayout = "split" }
-        app.name = app.name ?? candidate.name
+        app.sourceDisplayName = candidate.name
         app.sourceURL = candidate.kind == .github ? nil : candidate.url
         app.websiteDirect = candidate.direct
         app.catalogID = candidate.entry?.catalogID
@@ -564,7 +567,7 @@ final class WatchStore: ObservableObject {
         app.latest = candidate.release
         app.feed = nil
         app.retry = false
-        app.iconURL = app.iconURL ?? candidate.iconURL
+        app.sourceIconURL = candidate.iconURL
         app.developerName = app.developerName ?? candidate.developer
         app.trackedExplicit = true
         app.downloadedVersion = nil
@@ -575,7 +578,12 @@ final class WatchStore: ObservableObject {
         if let duplicate { apps.remove(at: duplicate) }
         errors[id] = nil
         save()
-        Task { await scheduleBackground() }
+        Task {
+            if self.apps.first(where: { $0.id == id })?.monitorsUpdates == true {
+                await self.check(id, refresh: true)
+            }
+            await self.scheduleBackground()
+        }
         return true
     }
 
@@ -586,6 +594,10 @@ final class WatchStore: ObservableObject {
         apps[index].provider = .ipa
         apps[index].trackedExplicit = true
         apps[index].sourceMissing = true
+        if apps[index].sourceAddedBundleID == true { apps[index].bundleId = nil }
+        apps[index].sourceAddedBundleID = nil
+        apps[index].sourceDisplayName = nil
+        apps[index].sourceIconURL = nil
         apps[index].sourceURL = nil
         apps[index].sourceEntryName = nil
         apps[index].catalogID = nil
@@ -624,7 +636,7 @@ final class WatchStore: ObservableObject {
     }
 
     func mergeInventory(_ entries: [InstalledAppRecord], discoverSources: Bool = false) -> Int {
-        var needsSource: [String] = []
+        var selectedIDs: [String] = []
         for entry in entries {
             let id = entry.bundleId
             let key = "ipa:" + id.lowercased()
@@ -648,12 +660,16 @@ final class WatchStore: ObservableObject {
                 apps[index].installedTweakBuild = buildNumber(entry.installedTweakBuildVersion)
             }
             apps[index].normalizeInstalled()
-            if discoverSources && !apps[index].canCheck { needsSource.append(apps[index].id) }
+            if discoverSources && apps[index].monitorUpdates != false { selectedIDs.append(apps[index].id) }
         }
         save()
-        if !needsSource.isEmpty {
+        if !selectedIDs.isEmpty {
             Task {
-                for id in needsSource { await findUpdateSource(id, autoLink: true) }
+                for id in selectedIDs {
+                    guard let app = apps.first(where: { $0.id == id }), app.monitorUpdates != false else { continue }
+                    if app.monitorsUpdates { await check(id, refresh: true) }
+                    else if app.sourceMissing != true { await findUpdateSource(id, autoLink: true) }
+                }
             }
         }
         return entries.count
@@ -893,17 +909,21 @@ final class WatchStore: ObservableObject {
         guard let index = apps.firstIndex(where: { $0.id == id }), apps[index].kind == app.kind,
               apps[index].sourceURL == app.sourceURL, apps[index].repo == app.repo else { return }
         if let sourceMetadata {
-            apps[index].name = sourceMetadata.name
-            apps[index].iconURL = sourceMetadata.iconURL ?? apps[index].iconURL
+            apps[index].sourceDisplayName = sourceMetadata.name
+            apps[index].sourceIconURL = sourceMetadata.iconURL ?? apps[index].sourceIconURL
         }
         if let site = websiteMetadata, let sourceURL = app.sourceURL {
-            if let known = apps[index].bundleId, let incoming = site.bundleID, known.lowercased() != incoming.lowercased() {
+            if let known = apps[index].bundleId, site.version != nil,
+               known.lowercased() != site.bundleID?.lowercased() {
                 errors[id] = "website-identity-changed"
                 return
             }
-            apps[index].name = site.name ?? apps[index].name
-            apps[index].iconURL = site.iconURL ?? apps[index].iconURL
-            apps[index].bundleId = site.bundleID ?? apps[index].bundleId
+            apps[index].sourceDisplayName = site.name ?? apps[index].sourceDisplayName
+            apps[index].sourceIconURL = site.iconURL ?? apps[index].sourceIconURL
+            if apps[index].bundleId == nil, let bundleID = site.bundleID {
+                apps[index].bundleId = bundleID
+                apps[index].sourceAddedBundleID = true
+            }
             apps[index].websiteAsset = site.asset
             apps[index].websiteChecked = site.checked
             if let version = site.version {
@@ -936,13 +956,24 @@ final class WatchStore: ObservableObject {
         }
     }
 
+    func retryReportedCheck(_ id: String) async {
+        await check(id, refresh: true)
+        guard let app = apps.first(where: { $0.id == id }), app.canCheck,
+              var progress = checkProgress, !progress.active,
+              progress.skippedIDs.contains(id) else { return }
+        progress.skippedIDs.removeAll { $0 == id }
+        if !progress.checkedIDs.contains(id) { progress.checkedIDs.append(id) }
+        checkProgress = progress
+    }
+
     func checkAll() async {
         let unlinked = apps.filter { $0.inventoryOnly == true && !$0.canCheck &&
             $0.sourceMissing != true && $0.monitorUpdates != false }.map(\.id)
         Task {
             for id in unlinked { await findUpdateSource(id, autoLink: true) }
         }
-        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true)
+        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
+                         skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id))
     }
 
     func setMonitoring(_ id: String, enabled: Bool) {
@@ -977,15 +1008,15 @@ final class WatchStore: ObservableObject {
 
     private var checkedSourceURLs = Set<URL>()
 
-    private func checkBatch(_ ids: [String], refresh: Bool = false) async {
+    private func checkBatch(_ ids: [String], refresh: Bool = false, skipped: [String] = []) async {
         guard !checkingAll else { return }
         if ids.isEmpty {
-            if refresh { checkProgress = CheckProgress(total: 0, active: false) }
+            if refresh { checkProgress = CheckProgress(total: 0, skippedIDs: skipped, active: false) }
             return
         }
         checkingAll = true
         checkedSourceURLs.removeAll()
-        var progress = CheckProgress(total: ids.count)
+        var progress = CheckProgress(total: ids.count, skippedIDs: skipped)
         checkProgress = progress
         defer {
             progress.active = false
@@ -1093,7 +1124,7 @@ final class WatchStore: ObservableObject {
             }
             guard notifications, access.canDeliver else { continue }
             for id in ids {
-                guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate, app.monitorsUpdates,
+                guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate, app.monitorsUpdates, errors[id] == nil,
                       let release = app.release else { continue }
                 let parts = app.releaseVersions(release)
                 let pieces: [String?]

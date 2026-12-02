@@ -226,7 +226,7 @@
 "enter-source-manually" = "Enter Source Manually";
 "validate-source" = "Validate Source";
 "validating-source" = "Validating source…";
-"manual-source-failed" = "The link did not return a matching release. Check the URL and app variant.";
+"manual-source-failed" = "This source did not provide a version and matching app identity. Check the bundle ID and app variant.";
 "save-source" = "Save";
 "cancel-source" = "Cancel";
 
@@ -238,3 +238,19 @@
 
 "reset-my-apps" = "Clear My Apps";
 "reset-my-apps-confirm" = "Remove every app from My Apps? Your installed apps and imported catalogs will stay.";
+
+"manual-source-mismatch" = "This source identifies a different app. Your current source was kept.";
+
+"%lld checks skipped" = "%lld checks skipped";
+"Up to date: %lld" = "Up to date: %lld";
+"monitor-paused" = "Monitoring is turned off.";
+"no-check-source" = "No update source.";
+"comparison-unavailable" = "Version comparison unavailable. Check the installed version and release metadata.";
+
+"source-ready-to-check" = "A source is available. Retry to check it.";
+
+"ai-source-label" = "AI source suggestions";
+"ai-endpoint-label" = "AI discovery endpoint (HTTPS)";
+"ai-source-help" = "Optional. Sends the app name, bundle ID and developer to your endpoint when regular discovery cannot verify a source.";
+
+"review-update-sources" = "Review update sources";

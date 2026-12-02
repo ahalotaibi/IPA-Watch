@@ -45,6 +45,9 @@ struct TrackedApp: Identifiable, Codable {
     var catalogLabel: String? = nil
     var sourceEntryName: String? = nil
     var sourceMissing: Bool? = nil
+    var sourceDisplayName: String? = nil
+    var sourceIconURL: URL? = nil
+    var sourceAddedBundleID: Bool? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
     var websiteChecked: Date? = nil
@@ -94,7 +97,9 @@ struct TrackedApp: Identifiable, Codable {
         return labels.isEmpty ? release.versionLabel : labels.joined(separator: " / ")
     }
     var displayName: String {
-        name ?? repo.split(separator: "/").last?.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression) ?? bundleId ?? ""
+        if let sourceDisplayName, name == nil || name == sourceURL?.host ||
+            (sourceURL?.host == "ipa.ameer.app" && name == "IPA_Ameer") { return sourceDisplayName }
+        return name ?? repo.split(separator: "/").last?.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression) ?? bundleId ?? ""
     }
     var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || installedTweak?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     func comparison(with release: Release) -> VersionStatus {

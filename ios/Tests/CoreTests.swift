@@ -2,6 +2,26 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testDLiPAFileVersionRequiresInstallationEvidence() throws {
+        let url = try XCTUnwrap(URL(string: "https://dlipa.example/source.json"))
+        let release = Release(tag: "1.4", url: url, assets: [], build: "14")
+        var app = TrackedApp(repo: "", installed: "", latest: release, provider: .source,
+                             name: "DLiPA", bundleId: "com.example.dlipa", sourceURL: url,
+                             importedVersion: "1.2", importedBuild: "12")
+        let source = DiscoveryCandidate(kind: .source, url: url, name: "DLiPA",
+            developer: "DLiPA Labs", iconURL: nil, release: release,
+            reliable: true, bundleID: "com.example.dlipa")
+        XCTAssertEqual(verifiedAutomaticSource(app, candidates: [source])?.url, url)
+        XCTAssertFalse(app.isInstalled)
+        XCTAssertFalse(app.hasUpdate)
+        app.installed = "1.2"
+        app.installedBuild = "12"
+        XCTAssertTrue(app.hasUpdate)
+        app.name = "DLiPA Plus"
+        app.bundleId = "com.example.dlipa.plus"
+        XCTAssertNil(verifiedAutomaticSource(app, candidates: [source]))
+    }
+
     func testSigningDestinationsPreserveTheExactIPAURL() throws {
         let ipa = try XCTUnwrap(URL(string: "https://example.com/My+App.ipa?token=a%2Bb&data=1"))
         let sideStore = try XCTUnwrap(SigningInstaller.sideStore.link(for: ipa))
