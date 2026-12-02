@@ -51,6 +51,7 @@ struct WatchView: View {
     @State private var appList: AppList = .installed
     @State private var originFilter: AppOrigin?
     @State private var focusedUpdate: String?
+    @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
     @State private var attachID: String?
     @State private var attachedRepo = ""
@@ -91,7 +92,7 @@ struct WatchView: View {
             guard let id, let app = store.apps.first(where: { $0.id == id }) else { return }
             focusedUpdate = id
             originFilter = nil
-            appList = app.hasUpdate ? .updates : app.isInstalled ? .installed : .available
+            appList = app.hasUpdate ? .updates : app.inMyApps ? .installed : .available
             search = ""
             page = app.hasUpdate ? .updates : .apps
             store.clearUpdateDestination()
@@ -161,6 +162,14 @@ struct WatchView: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("done") { presentation = nil; store.dismissSourcePreview() }
                         }
+                        ToolbarItem(placement: .bottomBar) {
+                            Button("add-all-catalog") {
+                                store.importSelectedSource(Set((store.sourcePreview ?? []).map(\.id)))
+                                presentation = nil
+                                appList = .available
+                                page = .apps
+                            }
+                        }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("import-selected") {
                                 store.importSelectedSource(selectedSourceApps)
@@ -175,6 +184,14 @@ struct WatchView: View {
                 ActivitySheet(file: file)
                     .presentationDetents([.medium, .large])
             }
+        }
+        .confirmationDialog("remove-catalog", isPresented: Binding(
+            get: { pendingCatalogRemoval != nil },
+            set: { if !$0 { pendingCatalogRemoval = nil } }
+        ), titleVisibility: .visible, presenting: pendingCatalogRemoval) { key in
+            Button("remove-catalog", role: .destructive) { store.removeCatalog(key) }
+        } message: { _ in
+            Text("keep-tracked-apps")
         }
         .alert(item: $installConfirmation) { item in
             Alert(title: Text("mark-installed"),
@@ -567,36 +584,30 @@ struct WatchView: View {
     }
 
     private var trackedSection: some View {
-        let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
         let count = store.updateCount
-        let apps = store.apps.filter { app in
-            if !search.isEmpty && !app.displayName.localizedCaseInsensitiveContains(search) { return false }
-            switch list {
-            case .installed: return app.isInstalled || app.monitorsUpdates
-            case .available: return !app.isInstalled && !app.monitorsUpdates
-            case .updates: return app.hasUpdate
-            }
-        }
-        let ordered = apps.filter { $0.id == focusedUpdate } +
-            apps.filter { $0.id != focusedUpdate && $0.hasUpdate } +
-            apps.filter { $0.id != focusedUpdate && !$0.hasUpdate }
+        let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
+        let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
+        let cards = matching.filter { list == .updates ? $0.hasUpdate : $0.inMyApps }
+        let ordered = cards.filter { $0.id == focusedUpdate } +
+            cards.filter { $0.id != focusedUpdate && $0.hasUpdate } +
+            cards.filter { $0.id != focusedUpdate && !$0.hasUpdate }
         return Section {
             if page == .apps {
                 Picker("app-list", selection: $appList) {
-                    Text("home-tracked").tag(AppList.installed)
-                    Text("available-apps").tag(AppList.available)
+                    Text("my-apps").tag(AppList.installed)
+                    Text("sources-tab").tag(AppList.available)
                 }.pickerStyle(.segmented)
             }
-            if apps.isEmpty {
-                Text(LocalizedStringKey(originFilter != nil ? "origin-empty" : list == .updates ? "no-updates" : "empty"))
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(ordered) { app in
-                appRow(app)
+            if list == .available {
+                catalogFolders(matching)
+            } else if ordered.isEmpty {
+                Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
+            } else {
+                ForEach(ordered) { app in appRow(app) }
             }
         } header: {
             HStack {
-                Text(LocalizedStringKey(list == .updates ? "updates" : list == .installed ? "home-tracked" : "available-apps"))
+                Text(LocalizedStringKey(list == .updates ? "updates" : list == .installed ? "my-apps" : "sources-tab"))
                 if list == .updates, count > 0 {
                     Text(count.formatted()).font(.caption.bold()).padding(.horizontal, 6)
                         .foregroundStyle(.white).background(.red, in: Capsule())
@@ -604,6 +615,46 @@ struct WatchView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func catalogFolders(_ matching: [TrackedApp]) -> some View {
+        let entries = matching.filter { $0.catalogGroup != nil }
+        let groups = Dictionary(grouping: entries, by: { $0.catalogGroup ?? "" })
+        let local = matching.filter { $0.kind == .ipa && !$0.inMyApps }
+        ForEach(groups.keys.sorted(), id: \.self) { key in
+            let apps = groups[key] ?? []
+            DisclosureGroup {
+                ForEach(apps) { app in catalogRow(app) }
+                Button("remove-catalog", role: .destructive) { pendingCatalogRemoval = key }
+                    .buttonStyle(.borderless)
+            } label: {
+                Label(apps.first?.catalogTitle ?? "", systemImage: "folder")
+            }
+        }
+        if !local.isEmpty {
+            DisclosureGroup("local-catalog") { ForEach(local) { app in catalogRow(app) } }
+        }
+        if groups.isEmpty && local.isEmpty {
+            Text("empty-sources").foregroundStyle(.secondary)
+        }
+        if store.notice == "already-tracked" { Text("already-tracked").foregroundStyle(.secondary) }
+    }
+
+    private func catalogRow(_ app: TrackedApp) -> some View {
+        HStack {
+            AppIcon(app: app)
+            VStack(alignment: .leading) {
+                Text(app.displayName)
+                if let release = app.release { Text(release.versionLabel).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            if app.inMyApps {
+                Text("tracked-app").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Button("track-app") { store.trackApp(app.id) }.buttonStyle(.borderless)
+            }
+        }.padding(.vertical, 6)
     }
 
     private func appRow(_ app: TrackedApp) -> some View {
@@ -620,6 +671,7 @@ struct WatchView: View {
                     }
                 }
             }
+            if app.sourceMissing == true { Text("update-source-missing").font(.caption).foregroundStyle(.secondary) }
             if let release = app.release, app.hasUpdate {
                 let versions = app.releaseVersions(release)
                 let label = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
@@ -935,6 +987,12 @@ private enum AuroraPalette: String, CaseIterable {
         }
     }
 
+    var topGlow: Color {
+        self == .aurora ? Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65) : accent.opacity(0.23)
+    }
+    var bottomGlow: Color {
+        self == .aurora ? Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48) : secondary.opacity(0.32)
+    }
     var highlight: Color { self == .aurora ? Color(red: 0.24, green: 0.90, blue: 0.55) : accent }
     var base: Color { self == .black ? Color(white: 0.025) : Color(red: 0.025, green: 0.042, blue: 0.09) }
     var card: Color { self == .black ? Color(white: 0.11) : Color(red: 0.09, green: 0.12, blue: 0.21) }
@@ -953,10 +1011,10 @@ private struct AuroraBackground: View {
                 .truncatingRemainder(dividingBy: 24) * 2 * Double.pi / 24
             ZStack {
                 palette.base
-                RadialGradient(colors: [palette.accent.opacity(0.23), .clear],
+                RadialGradient(colors: [palette.topGlow, .clear],
                                center: UnitPoint(x: 0.86 + 0.12 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
                                startRadius: 15, endRadius: 420)
-                RadialGradient(colors: [palette.secondary.opacity(0.32), .clear],
+                RadialGradient(colors: [palette.bottomGlow, .clear],
                                center: UnitPoint(x: 0.14 - 0.10 * sin(phase), y: 0.84 - 0.10 * cos(phase)),
                                startRadius: 12, endRadius: 360)
                 RadialGradient(colors: [palette.highlight.opacity(0.20 + 0.14 * sin(phase)), .clear],

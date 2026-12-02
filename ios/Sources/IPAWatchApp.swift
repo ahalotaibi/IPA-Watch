@@ -376,7 +376,7 @@ final class WatchStore: ObservableObject {
                 if isInventory {
                     finishImport(mergeInventory(try InstalledAppRecord.read(data)), alerting: true)
                 } else {
-                    sourcePreview = try sourceApps(data)
+                    sourcePreview = try sourceApps(data, filename: url.lastPathComponent)
                 }
             } catch {
                 importCount = nil
@@ -412,11 +412,15 @@ final class WatchStore: ObservableObject {
     func mergeInventory(_ entries: [InstalledAppRecord]) -> Int {
         for entry in entries {
             let id = entry.bundleId
-            if !apps.contains(where: { $0.bundleId?.lowercased() == id.lowercased() }) {
-                apps.append(TrackedApp(repo: "", installed: "", latest: nil, key: "ipa:" + id.lowercased(),
+            let key = "ipa:" + id.lowercased()
+            let index: Int
+            if let match = installationMatch(bundleID: id, name: entry.name) ?? apps.firstIndex(where: { $0.id == key }) {
+                index = match
+            } else {
+                index = apps.count
+                apps.append(TrackedApp(repo: "", installed: "", latest: nil, key: key,
                                        provider: .ipa, name: entry.name, bundleId: id, inventoryOnly: true))
             }
-            guard let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == id.lowercased() }) else { continue }
             apps[index].installationConfirmed = true
             let version = entry.installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !version.isEmpty {
@@ -485,23 +489,62 @@ final class WatchStore: ObservableObject {
 
     private func mergeSource(_ entries: [TrackedApp]) -> Int {
         for entry in entries {
-            guard let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == entry.bundleId?.lowercased() }) else {
+            let sameVariant = apps.firstIndex {
+                $0.kind == .source && $0.catalogVariant == entry.catalogVariant &&
+                    ($0.catalogGroup == entry.catalogGroup || $0.sourceMissing == true && $0.inMyApps)
+            }
+            let knownOffline = apps.firstIndex { $0.kind == .ipa && $0.catalogVariant == entry.catalogVariant }
+            guard let index = sameVariant ?? knownOffline else {
                 apps.append(entry)
                 continue
             }
             apps[index].name = entry.name
             apps[index].iconURL = entry.iconURL ?? apps[index].iconURL
-            if apps[index].kind != .github {
-                apps[index].provider = .source
-                apps[index].sourceURL = entry.sourceURL ?? apps[index].sourceURL
-                apps[index].latest = entry.latest ?? apps[index].latest
-            }
+            apps[index].provider = .source
+            apps[index].sourceURL = entry.sourceURL
+            apps[index].catalogID = entry.catalogID
+            apps[index].catalogLabel = entry.catalogLabel
+            apps[index].sourceMissing = nil
+            apps[index].latest = entry.latest ?? apps[index].latest
         }
         return entries.count
     }
 
+    private func installationMatch(bundleID: String, name: String?) -> Int? {
+        let candidates = apps.indices.filter { apps[$0].bundleId?.lowercased() == bundleID.lowercased() }
+        let named = name.map { label in candidates.filter { apps[$0].catalogVariant == sourceVariant(bundleID, label) } } ?? []
+        if let tracked = named.first(where: { apps[$0].inMyApps }) { return tracked }
+        if named.count == 1 { return named.first }
+        if candidates.count == 1, name == nil || apps[candidates[0]].kind != .source { return candidates.first }
+        return nil
+    }
+
+    func trackApp(_ id: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if let identity = apps[index].catalogVariant,
+           apps.contains(where: { $0.id != id && $0.inMyApps && $0.catalogVariant == identity }) {
+            notice = "already-tracked"
+            return
+        }
+        notice = nil
+        apps[index].trackedExplicit = true
+        setMonitoring(id, enabled: true)
+    }
+
+    func removeCatalog(_ key: String) {
+        apps.removeAll { $0.catalogGroup == key && !$0.inMyApps }
+        for index in apps.indices where apps[index].catalogGroup == key {
+            if apps[index].monitorUpdates == true { apps[index].trackedExplicit = true }
+            apps[index].catalogID = nil
+            apps[index].sourceURL = nil
+            apps[index].sourceMissing = true
+        }
+        save()
+        Task { await scheduleBackground() }
+    }
+
     private func mergeIPA(_ metadata: IPAMetadata) {
-        if let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == metadata.bundleId.lowercased() }) {
+        if let index = installationMatch(bundleID: metadata.bundleId, name: metadata.name) {
             apps[index].name = metadata.name
             apps[index].inventoryOnly = nil
             apps[index].importedVersion = metadata.version
@@ -509,7 +552,7 @@ final class WatchStore: ObservableObject {
             apps[index].iconData = metadata.icon ?? apps[index].iconData
         } else {
             apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
-                                   key: "ipa:" + metadata.bundleId.lowercased(), provider: .ipa,
+                                   key: "ipa:" + sourceVariant(metadata.bundleId, metadata.name), provider: .ipa,
                                    name: metadata.name, bundleId: metadata.bundleId,
                                    iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build))
         }
@@ -576,7 +619,7 @@ final class WatchStore: ObservableObject {
             result = ReleaseResult()
         } else if let url = app.sourceURL, app.kind == .source {
             do {
-                sourceMetadata = try await sources.read(url, refresh: refresh && !checkedSourceURLs.contains(url)).first { $0.bundleId?.lowercased() == app.bundleId?.lowercased() }
+                sourceMetadata = try await sources.read(url, refresh: refresh && !checkedSourceURLs.contains(url)).first { $0.catalogVariant == app.catalogVariant }
                 if checkingAll { checkedSourceURLs.insert(url) }
                 if let entry = sourceMetadata, let release = entry.latest { result = ReleaseResult(release: release) }
                 else { result = ReleaseResult(warning: .missing) }
@@ -639,6 +682,7 @@ final class WatchStore: ObservableObject {
 
     func setMonitoring(_ id: String, enabled: Bool) {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if enabled || apps[index].monitorUpdates == true { apps[index].trackedExplicit = true }
         apps[index].monitorUpdates = enabled
         save()
         Task {

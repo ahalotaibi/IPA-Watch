@@ -1,5 +1,5 @@
 import { ryukGramTweak, isRyukGramRepository } from './core.mjs';
-import { buildNumber } from './inventory.mjs';
+import { buildNumber, sourceVariant } from './inventory.mjs';
 import { repository } from './core.mjs';
 
 export function publicURL(value, base) {
@@ -56,14 +56,17 @@ export function linkImportedRepository(apps, imported, repo) {
   return existing;
 }
 
-export function normalizeSource(source, sourceURL) {
+export function normalizeSource(source, sourceURL, filename) {
   if (!Array.isArray(source?.apps) || source.apps.length > 500) throw new Error('sourceInvalid');
   const items = new Map();
+  const catalogID = sourceURL ?? (filename ? 'file:' + filename.toLowerCase() : 'legacy-local-catalog');
+  const catalogLabel = typeof source.name === 'string' && source.name.trim() ? source.name.trim() :
+    sourceURL ? new URL(sourceURL).host : filename;
   for (const app of source.apps) {
     if (typeof app?.bundleIdentifier !== 'string' || typeof app.name !== 'string' ||
         !app.bundleIdentifier.trim() || !app.name.trim()) continue;
     const bundleId = app.bundleIdentifier.trim();
-    const identity = bundleId.toLowerCase();
+    const identity = sourceVariant(bundleId, app.name);
     if (items.has(identity)) continue;
     const versions = Array.isArray(app.versions) ? [...app.versions, app] : [app];
     let release = null;
@@ -90,7 +93,8 @@ export function normalizeSource(source, sourceURL) {
       break;
     }
     items.set(identity, {
-      key: 'source:' + identity, provider: 'source', bundleId, name: app.name.trim(),
+      key: 'source:' + catalogID + '|' + identity, provider: 'source', bundleId, name: app.name.trim(),
+      catalogID, catalogLabel,
       iconURL: publicURL(app.iconURL, sourceURL), sourceURL, installed: '', latest: release, channel: 'stable'
     });
   }

@@ -174,3 +174,16 @@
 "GitHub authenticated · %lld of %lld requests remaining" = "GitHub authenticated · %lld of %lld requests remaining";
 
 "Update alert sent for %@" = "Update alert sent for %@";
+
+"my-apps" = "My Apps";
+"sources-tab" = "Sources";
+"local-catalog" = "Local imports";
+"empty-sources" = "No sources or imported files here.";
+"track-app" = "Track App";
+"tracked-app" = "Tracked";
+"remove-catalog" = "Remove source";
+"keep-tracked-apps" = "Apps in My Apps will be kept.";
+"update-source-missing" = "Update source is no longer available.";
+"already-tracked" = "This app is already tracked.";
+
+"add-all-catalog" = "Add entire catalog";

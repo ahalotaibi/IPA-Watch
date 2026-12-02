@@ -131,7 +131,7 @@ final class CoreTests: XCTestCase {
         {"apps":[{"name":"Sample","bundleIdentifier":"org.sample","iconURL":"/icon.png",
         "versions":[{"version":"3","downloadURL":"/UITests-Runner.ipa"},{"version":"2","downloadURL":"/Sample.ipa"}]},
         {"name":"Legacy","bundleIdentifier":"org.legacy","version":"1.2","downloadURL":"https://alt.example/App.ipa"},
-        {"name":"Duplicate","bundleIdentifier":"org.sample"}]}
+        {"name":"Sample","bundleIdentifier":"org.sample"}]}
         """.utf8)
         let imported = try sourceApps(data, url: URL(string: "https://alt.example/catalog.json"))
         XCTAssertEqual(imported.count, 2)
@@ -223,5 +223,26 @@ extension CoreTests {
         XCTAssertEqual(github.installedTweak, "1.5.0")
         let githubRelease = Release(tag: "v1.6.0", url: url, assets: [], baseVersion: "456.0.0")
         XCTAssertEqual(github.comparison(with: githubRelease), .update)
+    }
+}
+
+extension CoreTests {
+    @MainActor
+    func testCatalogVariantsAndRemovalKeepTrackedApps() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/catalog.json"))
+        let data = Data(#"{"name":"Publisher","apps":[{"name":"Instagram","bundleIdentifier":"com.burbn.instagram"},{"name":"RyukGram","bundleIdentifier":"com.burbn.instagram"}]}"#.utf8)
+        var entries = try sourceApps(data, url: url)
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertNotEqual(entries[0].id, entries[1].id)
+        XCTAssertFalse(entries.contains(where: \.inMyApps))
+        entries[1].trackedExplicit = true
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ipawatch.catalog." + UUID().uuidString))
+        defaults.set(try JSONEncoder().encode(entries), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults)
+        store.removeCatalog(try XCTUnwrap(entries.first?.catalogGroup))
+        XCTAssertEqual(store.apps.map(\.displayName), ["RyukGram"])
+        XCTAssertTrue(store.apps[0].inMyApps)
+        XCTAssertFalse(store.apps[0].monitorsUpdates)
+        XCTAssertEqual(store.apps[0].sourceMissing, true)
     }
 }

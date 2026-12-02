@@ -176,3 +176,16 @@
 "GitHub authenticated · %lld of %lld requests remaining" = "تم التحقق من GitHub · %lld من %lld طلب متبقي";
 
 "Update alert sent for %@" = "تم إرسال تنبيه التحديث لتطبيق %@";
+
+"my-apps" = "تطبيقاتي";
+"sources-tab" = "المصادر";
+"local-catalog" = "الملفات المستوردة";
+"empty-sources" = "ما فيه مصادر أو ملفات مستوردة هنا.";
+"track-app" = "تابع التطبيق";
+"tracked-app" = "متابَع";
+"remove-catalog" = "إزالة المصدر";
+"keep-tracked-apps" = "التطبيقات في «تطبيقاتي» راح تبقى.";
+"update-source-missing" = "مصدر التحديث غير متاح.";
+"already-tracked" = "هذا التطبيق متابَع بالفعل.";
+
+"add-all-catalog" = "إضافة الكتالوج بالكامل";

@@ -142,3 +142,15 @@ precedence over the palette animation.
 Backups include the current platform's app records, source URLs and cached
 metadata. Restore adds missing entries and keeps records already on the device.
 Backups do not include GitHub credentials or notification permissions.
+
+Home has separate My Apps and Sources views. A source is a folder you can
+browse without tracking its apps. Adding an entire catalog or importing the
+selected entries only changes Sources. Explicitly track an individual entry
+to put it in My Apps. IPA Watch uses the bundle identifier together with the
+app name to distinguish variants such as Instagram and RyukGram. Removing a
+source preserves tracked and installed records and marks their source as
+unavailable. Check all only checks monitored entries. It shows progress,
+warnings, the known update count, and the most recent successful check.
+
+Test Token sends the saved token only to GitHub's rate-limit endpoint and
+displays its core quota and reset time. It does not display the token.

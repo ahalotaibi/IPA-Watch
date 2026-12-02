@@ -30,16 +30,22 @@ func bulkRepositories(_ input: String) -> [String] {
         .filter { seen.insert($0).inserted }
 }
 
-func sourceApps(_ data: Data, url: URL? = nil) throws -> [TrackedApp] {
+func sourceVariant(_ bundleID: String, _ label: String) -> String {
+    bundleID.lowercased() + "|" + label.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+}
+
+func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -> [TrackedApp] {
     guard data.count <= 8 * 1024 * 1024,
           let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let apps = json["apps"] as? [Any], apps.count <= 500 else { throw ImportError.invalidSource }
     var seen: Set<String> = []
+    let catalogID = url?.absoluteString ?? filename.map { "file:" + $0.lowercased() } ?? "legacy-local-catalog"
+    let catalogName = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url?.host ?? filename
     return apps.compactMap { value in
         guard let app = value as? [String: Any],
               let bundleId = app["bundleIdentifier"] as? String, !bundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let name = app["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              seen.insert(bundleId.lowercased()).inserted else { return nil }
+              seen.insert(sourceVariant(bundleId, name)).inserted else { return nil }
         let versions = (app["versions"] as? [[String: Any]] ?? []) + [app]
         let releases: [Release] = versions.prefix(500).compactMap { version in
             guard let tag = version["version"] as? String, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -61,8 +67,9 @@ func sourceApps(_ data: Data, url: URL? = nil) throws -> [TrackedApp] {
         }
         let iconURL = (app["iconURL"] as? String).flatMap { publicURL($0, base: url) }
         return TrackedApp(repo: "", installed: "", latest: releases.first, channel: .stable,
-                          key: "source:" + bundleId.lowercased(), provider: .source,
-                          name: name, bundleId: bundleId, iconURL: iconURL, sourceURL: url)
+                          key: "source:" + catalogID + "|" + sourceVariant(bundleId, name), provider: .source,
+                          name: name, bundleId: bundleId, iconURL: iconURL, sourceURL: url,
+                          catalogID: catalogID, catalogLabel: catalogName)
     }
 }
 

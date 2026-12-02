@@ -213,7 +213,7 @@ test('imports modern and legacy AltStore source apps without unsafe assets', () 
     { name: 'Sample', bundleIdentifier: 'org.example.Modern', iconURL: '/icon.png',
       versions: [{ version: '3', downloadURL: '/UITests-Runner.ipa' }, { version: '2', downloadURL: '/Sample.ipa' }] },
     { name: 'Legacy', bundleIdentifier: 'org.example.legacy', version: '1.2', downloadURL: 'https://alt.example/app.ipa' },
-    { name: 'Duplicate', bundleIdentifier: 'org.example.modern' },
+    { name: 'Sample', bundleIdentifier: 'org.example.modern' },
     { name: 'Unsafe', bundleIdentifier: 'org.example.unsafe', version: '9', downloadURL: 'javascript:alert(1)' }
   ] }, 'https://alt.example/catalog.json');
   assert.equal(apps.length, 3);
@@ -408,4 +408,27 @@ test('manual refresh revalidates a fresh release and the token test only returns
   const rejected = new ReleaseClient(async () => new Response(null, { status: 401 }));
   rejected.setToken('fixture-rejected');
   await assert.rejects(() => rejected.testToken(), /unauthorized/);
+});
+
+test('catalogs distinguish variants and keep tracked entries when removed', async () => {
+  const { inMyApps, canTrack, catalogGroup, removeCatalog, installationMatch } = await import('../web/inventory.mjs');
+  const catalog = { name: 'Publisher catalog', apps: [
+    { name: 'Instagram', bundleIdentifier: 'com.burbn.instagram' },
+    { name: 'RyukGram', bundleIdentifier: 'com.burbn.instagram' }
+  ] };
+  const items = normalizeSource(catalog, 'https://one.example/apps.json');
+  const another = normalizeSource(catalog, 'https://two.example/apps.json');
+  assert.equal(items.length, 2);
+  assert.notEqual(catalogGroup(items[0]), catalogGroup(another[0]));
+  assert.equal(items.some(inMyApps), false);
+  assert.equal(installationMatch(items, 'com.burbn.instagram'), null);
+  assert.equal(installationMatch(items, 'com.burbn.instagram', 'RyukGram'), items[1]);
+  items[1].trackedExplicit = items[1].monitorUpdates = true;
+  assert.equal(canTrack(another[1], items), false);
+  assert.equal(canTrack(items[0], items), true);
+  const kept = removeCatalog(items, catalogGroup(items[0]));
+  assert.deepEqual(kept.map(item => item.name), ['RyukGram']);
+  assert.equal(kept[0].sourceMissing, true);
+  assert.equal(kept[0].sourceURL, undefined);
+  assert.equal(inMyApps(kept[0]), true);
 });

@@ -1,4 +1,5 @@
-import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak } from './inventory.mjs';
+import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
+  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource, publicURL, SourceClient } from './imports.mjs';
@@ -109,6 +110,8 @@ let language = 'en', items = [], notice = '', checkingAll = false;
 let batchStatus, lastSuccess = 0, tokenQuota, tokenError, testingToken = false;
 let originFilter = 'all';
 let page = 'home', searchName = '', installer = '', theme = 'aurora', preview = null, backupStatus = '';
+const openCatalogs = new Set();
+let catalogNotice = '';
 let importResult, importing = false, appList = 'installed', automatic = true, lastAutomatic = 0, websiteMode = false;
 let shareFile;
 const pending = new Set(), errors = new Map();
@@ -170,12 +173,18 @@ const originLabels = {
     empty: 'ما فيه تطبيقات من هذا المصدر.' }
 };
 const libraryWords = {
-  en: { home: 'Home', tracked: 'Installed & tracked', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
+  en: { home: 'Home', tracked: 'My Apps', sources: 'Sources', local: 'Local imports', trackApp: 'Track App',
+    trackedApp: 'Tracked', removeCatalog: 'Remove source', keepTracked: 'Apps in My Apps will be kept.',
+    missingSource: 'Update source is no longer available.', alreadyTracked: 'This app is already tracked.',
+    noSources: 'No sources or imported files here.', addCatalog: 'Add entire catalog', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
     ask: 'Ask each time', palette: 'Theme color', aurora: 'Aurora', orange: 'Orange', cyan: 'Cyan', black: 'Black',
     export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
     selected: 'Import selected', cancel: 'Cancel', smart: 'GitHub, source, website or IPA link' },
-  ar: { home: 'الرئيسية', tracked: 'المثبّتة والمتابَعة', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
+  ar: { home: 'الرئيسية', tracked: 'تطبيقاتي', sources: 'المصادر', local: 'الملفات المستوردة', trackApp: 'تابع التطبيق',
+    trackedApp: 'متابَع', removeCatalog: 'إزالة المصدر', keepTracked: 'التطبيقات في «تطبيقاتي» راح تبقى.',
+    missingSource: 'مصدر التحديث غير متاح.', alreadyTracked: 'هذا التطبيق متابَع بالفعل.',
+    noSources: 'ما فيه مصادر أو ملفات مستوردة هنا.', addCatalog: 'إضافة الكتالوج بالكامل', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
     ask: 'اسألني كل مرة', palette: 'لون الثيم', aurora: 'أورورا', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
     export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
     invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
@@ -226,8 +235,7 @@ const hasUpdate = item => {
   return release && isInstalled(item) && installationStatus(item, release) === 'update';
 };
 const canCheck = item => item.provider === 'github' || Boolean(item.sourceURL);
-const monitors = item => canCheck(item) &&
-  (item.monitorUpdates ?? (isInstalled(item) || item.provider === 'github' || item.provider === 'website'));
+const monitors = item => canCheck(item) && inMyApps(item) && item.monitorUpdates !== false;
 const sendingNotifications = new Set();
 let focusedUpdate;
 let lastBadge;
@@ -258,7 +266,7 @@ function openUpdate(key) {
   searchName = '';
   page = hasUpdate(item) ? 'updates' : 'home';
   originFilter = 'all';
-  appList = hasUpdate(item) ? 'updates' : isInstalled(item) || monitors(item) ? 'installed' : 'available';
+  appList = hasUpdate(item) ? 'updates' : inMyApps(item) ? 'installed' : 'available';
   render();
   const row = [...byId('list').children].find(node => node.dataset.appKey === key);
   row?.scrollIntoView({ block: 'start' });
@@ -345,9 +353,9 @@ function render() {
   byId('all-tab').hidden = byId('available-tab').hidden = page !== 'home';
   byId('updates-tab').hidden = page !== 'updates';
   for (const [id, key] of Object.entries({
-    'bottom-apps': 'home', 'all-tab': 'tracked', 'search-label': 'search', 'signer-label': 'sign',
+     'bottom-apps': 'home', 'all-tab': 'tracked', 'available-tab': 'sources', 'search-label': 'search', 'signer-label': 'sign',
     'palette-label': 'palette', 'backup-export': 'export', 'backup-label': 'restore', 'advanced-label': 'advanced',
-    'preview-title': 'select', 'preview-import': 'selected', 'preview-cancel': 'cancel', 'repo-label': 'smart'
+     'preview-title': 'select', 'preview-import': 'selected', 'preview-cancel': 'cancel', 'preview-all': 'addCatalog', 'repo-label': 'smart'
   })) byId(id).textContent = w(key);
   byId('bottom-updates').textContent = t('updates');
   byId('installed-title').textContent = t('installedApps');
@@ -364,7 +372,7 @@ function render() {
   byId('all-tab').setAttribute('aria-pressed', String(appList === 'installed'));
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
   byId('updates-tab').setAttribute('aria-pressed', String(appList === 'updates'));
-  byId('tracked').textContent = t(appList === 'updates' ? 'updates' : appList + 'Apps');
+  byId('tracked').textContent = appList === 'updates' ? t('updates') : w(appList === 'installed' ? 'tracked' : 'sources');
   byId('source-filter-label').textContent = originLabels[language].filter;
   for (const option of byId('source-filter').options) option.textContent = originLabels[language][option.value];
   byId('source-filter').value = originFilter;
@@ -400,11 +408,11 @@ function render() {
   }
   byId('notice').textContent = importResult ? t('imported') + ' (' + importResult.total + ')' +
     (importResult.failed ? ' · ' + t('importFailed') + ' (' + importResult.failed + ')' : '') : notice ? t(notice) : '';
-  const shown = items.filter(item =>
-    (appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language))) &&
-    (appList === 'updates' ? hasUpdate(item) : (isInstalled(item) || monitors(item)) === (appList === 'installed')))
-    .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
-  byId('empty').textContent = shown.length ? '' : originFilter !== 'all' ? originLabels[language].empty :
+  const matching = items.filter(item => appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language)));
+  renderCatalogs(matching);
+  const shown = (appList === 'available' ? [] : matching.filter(item =>
+    appList === 'updates' ? hasUpdate(item) : inMyApps(item))).sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
+  byId('empty').textContent = shown.length || appList === 'available' ? '' : originFilter !== 'all' ? originLabels[language].empty :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll;
   const progress = byId('check-progress');
@@ -493,6 +501,7 @@ function render() {
       byId('notice').textContent = notice ? t(notice) : '';
     };
     row.append(title, result);
+    if (item.sourceMissing) row.append(element('p', w('missingSource')));
     if (item.provider === 'github') details.append(channelLabel);
     if (tracksTweak(item)) {
       const tweak = element('input');
@@ -649,6 +658,7 @@ function render() {
       toggle.type = 'checkbox';
       toggle.checked = monitors(item);
       toggle.onchange = () => {
+        if (toggle.checked || item.monitorUpdates === true) item.trackedExplicit = true;
         item.monitorUpdates = toggle.checked;
         save();
         if (toggle.checked) void checkItem(item); else render();
@@ -725,7 +735,7 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     } else if (item.provider === 'source') {
       if (!catalogRequests.has(item.sourceURL)) catalogRequests.set(item.sourceURL, sourceClient.read(item.sourceURL, refresh));
       const imported = (await catalogRequests.get(item.sourceURL)).find(entry =>
-        entry.bundleId.toLowerCase() === item.bundleId.toLowerCase());
+        sourceVariant(entry.bundleId, entry.name) === sourceVariant(item.bundleId, item.name));
       if (!imported?.latest) throw new Error('missing');
       item.name = imported.name;
       item.iconURL = imported.iconURL;
@@ -884,6 +894,11 @@ byId('app-search').oninput = event => { searchName = event.target.value; render(
 byId('signer').onchange = event => { installer = event.target.value; localStorage.setItem('ipa-watch-signer', installer); };
 byId('palette').onchange = event => { theme = event.target.value; localStorage.setItem('ipa-watch-palette', theme); render(); };
 byId('preview-cancel').onclick = () => { preview = null; render(); };
+byId('preview-all').onclick = () => {
+  const entries = preview ?? [];
+  preview = null;
+  finishImport(mergeSource(entries));
+};
 byId('preview-import').onclick = () => {
   const selected = [...byId('preview-apps').querySelectorAll('input:checked')].map(input => preview[Number(input.value)]);
   if (selected.length) { preview = null; finishImport(mergeSource(selected)); }
@@ -928,22 +943,83 @@ byId('share-file-action').onclick = async () => {
   catch (error) { if (error.name !== 'AbortError') { notice = 'shareUnavailable'; importResult = null; render(); } }
 };
 
-function mergeSource(entries) {
-  let total = 0;
-  for (const incoming of entries) {
-    const existing = items.find(item => item.bundleId?.toLowerCase() === incoming.bundleId.toLowerCase());
-    if (existing) {
-      existing.name = incoming.name;
-      existing.iconURL = incoming.iconURL ?? existing.iconURL;
-      if (existing.provider !== 'github') {
-        existing.provider = 'source';
-        if (incoming.sourceURL) existing.sourceURL = incoming.sourceURL;
-        if (incoming.latest) existing.latest = incoming.latest;
-      }
-    } else items.push(incoming);
-    total++;
+function renderCatalogs(matching) {
+  const container = byId('catalogs');
+  container.hidden = appList !== 'available';
+  if (container.hidden) return;
+  const groups = new Map();
+  for (const item of matching) {
+    const key = catalogGroup(item) ?? (item.provider === 'ipa' && !inMyApps(item) ? 'local-ipa' : null);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
   }
-  return total;
+  container.replaceChildren();
+  if (!groups.size) container.append(element('p', w('noSources')));
+  if (catalogNotice) container.append(element('p', w(catalogNotice)));
+  for (const [key, group] of groups) {
+    const section = element('details');
+    section.open = openCatalogs.has(key) || !!searchName;
+    section.ontoggle = () => {
+      if (section.open) openCatalogs.add(key); else openCatalogs.delete(key);
+    };
+    const title = group[0].catalogLabel ?? (group[0].sourceURL ? new URL(group[0].sourceURL).host : w('local'));
+    section.append(element('summary', title + ' (' + group.length + ')'));
+    const cards = element('ul');
+    for (const app of group) {
+      const entry = element('li');
+      entry.append(appHeader(app));
+      if (app.latest?.tag) entry.append(element('small', app.latest.tag));
+      const control = element('button', w(inMyApps(app) ? 'trackedApp' : 'trackApp'));
+      control.disabled = inMyApps(app);
+      control.onclick = () => {
+        if (!canTrack(app, items)) {
+          catalogNotice = 'alreadyTracked';
+          render();
+          return;
+        }
+        catalogNotice = '';
+        app.trackedExplicit = app.monitorUpdates = true;
+        save();
+        render();
+        if (canCheck(app)) void checkItem(app);
+      };
+      entry.append(control);
+      cards.append(entry);
+    }
+    section.append(cards);
+    if (key !== 'local-ipa') {
+      const remove = element('button', w('removeCatalog'));
+      remove.onclick = () => {
+        if (!window.confirm(w('keepTracked'))) return;
+        items = removeCatalog(items, key);
+        openCatalogs.delete(key);
+        save();
+        render();
+      };
+      section.append(remove);
+    }
+    container.append(section);
+  }
+}
+
+function mergeSource(entries) {
+  for (const incoming of entries) {
+    const identity = sourceVariant(incoming.bundleId, incoming.name);
+    const existing = items.find(item => sourceVariant(item.bundleId, item.name) === identity &&
+      (item.provider === 'ipa' || item.provider === 'source' &&
+        (catalogGroup(item) === catalogGroup(incoming) || item.sourceMissing && inMyApps(item))));
+    if (!existing) { items.push(incoming); continue; }
+    existing.name = incoming.name;
+    existing.iconURL = incoming.iconURL ?? existing.iconURL;
+    existing.provider = 'source';
+    existing.sourceURL = incoming.sourceURL;
+    existing.catalogID = incoming.catalogID;
+    existing.catalogLabel = incoming.catalogLabel;
+    delete existing.sourceMissing;
+    if (incoming.latest) existing.latest = incoming.latest;
+  }
+  return entries.length;
 }
 
 function finishImport(total, failed = 0, list = 'available') {
@@ -1060,7 +1136,7 @@ byId('source-file').onchange = () => {
   if (!file) return;
   void importSource(async () => {
     if (file.size > 8 * 1024 * 1024) throw new Error('sourceInvalid');
-    try { return normalizeSource(JSON.parse(await file.text())); }
+    try { return normalizeSource(JSON.parse(await file.text()), undefined, file.name); }
     catch { throw new Error('sourceInvalid'); }
   });
 };
@@ -1074,8 +1150,7 @@ byId('ipa-file').onchange = async () => {
   for (const file of files) {
     try {
       const metadata = await inspectIPA(file);
-      const identity = metadata.bundleId.toLowerCase();
-      const existing = items.find(item => item.bundleId?.toLowerCase() === identity);
+      const existing = installationMatch(items, metadata.bundleId, metadata.name);
       if (existing) {
         existing.name = metadata.name;
         delete existing.inventoryOnly;
@@ -1083,7 +1158,7 @@ byId('ipa-file').onchange = async () => {
         existing.importedBuild = metadata.importedBuild;
         if (metadata.icon) existing.icon = metadata.icon;
       } else {
-        items.push({ ...metadata, provider: 'ipa', key: 'ipa:' + identity, installed: '', channel: 'stable' });
+        items.push({ ...metadata, provider: 'ipa', key: 'ipa:' + sourceVariant(metadata.bundleId, metadata.name), installed: '', channel: 'stable' });
       }
       added++;
     } catch { failed++; }

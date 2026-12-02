@@ -31,6 +31,10 @@ struct TrackedApp: Identifiable, Codable {
     var downloadedVersion: String? = nil
     var inventoryOnly: Bool? = nil
     var monitorUpdates: Bool? = nil
+    var trackedExplicit: Bool? = nil
+    var catalogID: String? = nil
+    var catalogLabel: String? = nil
+    var sourceMissing: Bool? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
     var websiteChecked: Date? = nil
@@ -39,9 +43,18 @@ struct TrackedApp: Identifiable, Codable {
     var kind: AppProvider { provider ?? .github }
     var release: Release? { feed ?? latest }
     var canCheck: Bool { kind == .github || sourceURL != nil }
-    var monitorsUpdates: Bool {
-        canCheck && (monitorUpdates ?? (isInstalled || kind == .github || kind == .website))
+    var inMyApps: Bool {
+        isInstalled || trackedExplicit == true || monitorUpdates == true || kind == .github || kind == .website
     }
+    var monitorsUpdates: Bool { canCheck && inMyApps && monitorUpdates != false }
+    var catalogGroup: String? {
+        guard kind == .source, sourceMissing != true else { return nil }
+        return catalogID ?? sourceURL?.absoluteString ?? "legacy-local-catalog"
+    }
+    var catalogTitle: String {
+        catalogLabel ?? sourceURL?.host ?? String(localized: "local-catalog")
+    }
+    var catalogVariant: String? { bundleId.map { sourceVariant($0, name ?? "") } }
 
     var installedVersionLabel: String {
         let base = VersionParts(installed)?.version

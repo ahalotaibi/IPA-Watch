@@ -5,8 +5,47 @@ export function buildNumber(value) {
   return text.length <= 64 && /^[0-9]+(?:\.[0-9]+)*$/.test(text) ? text : null;
 }
 
+export function sourceVariant(bundleId, name = '') {
+  return bundleId ? bundleId.toLowerCase() + '|' + name.trim().replace(/\s+/g, ' ').toLowerCase() : null;
+}
+
 export function isInstalled(app) {
   return app.installationConfirmed === true || !!app.installed?.trim() || !!app.installedTweak?.trim();
+}
+
+export function inMyApps(app) {
+  return isInstalled(app) || app.trackedExplicit === true || app.monitorUpdates === true ||
+    app.provider === 'github' || app.provider === 'website';
+}
+
+export function catalogGroup(app) {
+  return app.provider === 'source' && !app.sourceMissing ?
+    app.catalogID ?? app.sourceURL ?? 'legacy-local-catalog' : null;
+}
+
+export function canTrack(app, apps) {
+  const identity = sourceVariant(app.bundleId, app.name);
+  return !identity || !apps.some(other => other !== app && inMyApps(other) &&
+    sourceVariant(other.bundleId, other.name) === identity);
+}
+
+export function installationMatch(items, bundleId, name) {
+  const candidates = items.filter(item => item.bundleId?.toLowerCase() === bundleId.toLowerCase());
+  const named = name ? candidates.filter(item => sourceVariant(item.bundleId, item.name) === sourceVariant(bundleId, name)) : [];
+  return named.find(inMyApps) ?? (named.length === 1 ? named[0] :
+    candidates.length === 1 && (!name || candidates[0].provider !== 'source') ? candidates[0] : null);
+}
+
+export function removeCatalog(items, key) {
+  return items.filter(item => {
+    if (catalogGroup(item) !== key) return true;
+    if (!inMyApps(item)) return false;
+    if (item.monitorUpdates === true) item.trackedExplicit = true;
+    delete item.catalogID;
+    delete item.sourceURL;
+    item.sourceMissing = true;
+    return true;
+  });
 }
 
 export function normalizeInstalled(app) {
@@ -74,7 +113,8 @@ export function mergeInventory(items, document) {
     records.set(bundleId.toLowerCase(), { ...entry, bundleId });
   }
   for (const [identity, entry] of records) {
-    let app = items.find(item => item.bundleId?.toLowerCase() === identity);
+    let app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null) ??
+      items.find(item => item.key === 'ipa:' + identity);
     if (!app) {
       app = { key: 'ipa:' + identity, provider: 'ipa', inventoryOnly: true, bundleId: entry.bundleId, installed: '', channel: 'stable' };
       if (typeof entry.name === 'string') app.name = entry.name;
