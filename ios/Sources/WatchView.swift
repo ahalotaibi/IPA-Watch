@@ -281,7 +281,6 @@ struct WatchView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
-            .accessibilityIdentifier("ipa-watch-add-scroll")
             .background { if aurora { AuroraBackground(palette: palette) } }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
