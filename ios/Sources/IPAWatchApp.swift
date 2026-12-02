@@ -286,7 +286,7 @@ final class WatchStore: ObservableObject {
             let id = entry.bundleId
             if !apps.contains(where: { $0.bundleId?.lowercased() == id.lowercased() }) {
                 apps.append(TrackedApp(repo: "", installed: "", latest: nil, key: "ipa:" + id.lowercased(),
-                                       provider: .ipa, name: entry.name, bundleId: id))
+                                       provider: .ipa, name: entry.name, bundleId: id, inventoryOnly: true))
             }
             guard let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == id.lowercased() }) else { continue }
             apps[index].installationConfirmed = true
@@ -320,6 +320,7 @@ final class WatchStore: ObservableObject {
     private func mergeIPA(_ metadata: IPAMetadata) {
         if let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == metadata.bundleId.lowercased() }) {
             apps[index].name = metadata.name
+            apps[index].inventoryOnly = nil
             apps[index].importedVersion = metadata.version
             apps[index].importedBuild = metadata.build
             apps[index].iconData = metadata.icon ?? apps[index].iconData

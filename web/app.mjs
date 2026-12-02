@@ -84,6 +84,7 @@ const words = {
 
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
+let originFilter = 'all';
 let importResult, importing = false, appList = 'installed', automatic = true, lastAutomatic = 0, websiteMode = false;
 let shareFile;
 const pending = new Set(), errors = new Map();
@@ -121,7 +122,24 @@ const inventoryWords = {
     inventoryInvalid: 'اختر ملف JSON يحتوي على قائمة installedApps صالحة.', installedUnknown: 'الإصدار المثبّت غير معروف',
     build: 'رقم البناء المثبّت', confirmUnknown: 'تأكيد التثبيت (الإصدار غير معروف)' }
 };
+const originLabels = {
+  en: { filter: 'Source', all: 'All sources', github: 'GitHub repository', catalog: 'Source catalog',
+    file: 'IPA file', link: 'Direct IPA link', website: 'Website', inventory: 'Installed inventory',
+    empty: 'No apps from this source.' },
+  ar: { filter: 'المصدر', all: 'كل المصادر', github: 'مستودع GitHub', catalog: 'كتالوج التطبيقات',
+    file: 'ملف IPA', link: 'رابط IPA مباشر', website: 'موقع ويب', inventory: 'قائمة التطبيقات المثبّتة',
+    empty: 'ما فيه تطبيقات من هذا المصدر.' }
+};
 const t = key => inventoryWords[language][key] ?? words[language][key];
+
+function appOrigin(item) {
+  switch (item.provider) {
+    case 'ipa': return item.inventoryOnly ? 'inventory' : 'file';
+    case 'website': return item.websiteDirect ? 'link' : 'website';
+    case 'source': return 'catalog';
+    default: return 'github';
+  }
+}
 function save() {
   try {
     localStorage.setItem('ipa-watch-v1', JSON.stringify(items));
@@ -178,7 +196,12 @@ function appHeader(item) {
   const title = element('h3', name);
   title.dir = 'auto';
   text.append(title);
-  const identity = item.bundleId || item.repo;
+  const origin = appOrigin(item);
+  const type = element('span', originLabels[language][origin]);
+  type.className = 'app-source';
+  type.dataset.source = origin;
+  text.append(type);
+  const identity = origin === 'github' ? item.repo : item.bundleId;
   if (identity && identity !== name) text.append(element('small', identity));
   header.append(image, text);
   return header;
@@ -231,6 +254,9 @@ function render() {
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
   byId('updates-tab').setAttribute('aria-pressed', String(appList === 'updates'));
   byId('tracked').textContent = t(appList === 'updates' ? 'updates' : appList + 'Apps');
+  byId('source-filter-label').textContent = originLabels[language].filter;
+  for (const option of byId('source-filter').options) option.textContent = originLabels[language][option.value];
+  byId('source-filter').value = originFilter;
   byId('automatic').checked = automatic;
   byId('notifications').hidden = !supportsNotifications();
   if (supportsNotifications()) {
@@ -256,8 +282,11 @@ function render() {
   }
   byId('notice').textContent = importResult ? t('imported') + ' (' + importResult.total + ')' +
     (importResult.failed ? ' · ' + t('importFailed') + ' (' + importResult.failed + ')' : '') : notice ? t(notice) : '';
-  const shown = items.filter(item => appList === 'updates' ? hasUpdate(item) : isInstalled(item) === (appList === 'installed'));
-  byId('empty').textContent = shown.length ? '' : t(appList === 'updates' ? 'noUpdates' : 'empty');
+  const shown = items.filter(item =>
+    (originFilter === 'all' || appOrigin(item) === originFilter) &&
+    (appList === 'updates' ? hasUpdate(item) : isInstalled(item) === (appList === 'installed')));
+  byId('empty').textContent = shown.length ? '' : originFilter !== 'all' ? originLabels[language].empty :
+    t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll || !items.some(item => canCheck(item) && !pending.has(item));
   byId('list').replaceChildren(...shown.map(item => {
     const row = element('li');
@@ -528,6 +557,7 @@ async function periodicCheck() {
   await notifyUpdates();
 }
 
+byId('source-filter').onchange = event => { originFilter = event.target.value; render(); };
 byId('all-tab').onclick = () => { appList = 'installed'; render(); };
 byId('available-tab').onclick = () => { appList = 'available'; render(); };
 byId('updates-tab').onclick = () => { appList = 'updates'; render(); };
@@ -562,6 +592,7 @@ function mergeSource(entries) {
 function finishImport(total, failed = 0, list = 'available') {
   importResult = { total, failed };
   notice = '';
+  originFilter = 'all';
   appList = list;
   importing = false;
   save();
@@ -613,6 +644,7 @@ function addWebsite(input, installed, direct) {
   };
   document.activeElement?.blur();
   items.push(item);
+  originFilter = 'all';
   appList = installed.trim() ? 'installed' : 'available';
   notice = '';
   save();
@@ -668,6 +700,7 @@ byId('ipa-file').onchange = async () => {
       const existing = items.find(item => item.bundleId?.toLowerCase() === identity);
       if (existing) {
         existing.name = metadata.name;
+        delete existing.inventoryOnly;
         existing.importedVersion = metadata.importedVersion;
         existing.importedBuild = metadata.importedBuild;
         if (metadata.icon) existing.icon = metadata.icon;
@@ -731,6 +764,7 @@ byId('add').onsubmit = event => {
   const item = { repo, provider: 'github', installed, channel: byId('channel').value, latest: null };
   items.push(item);
   notice = '';
+  originFilter = 'all';
   appList = installed.trim() ? 'installed' : 'available';
   document.activeElement?.blur();
   event.target.reset();

@@ -23,6 +23,7 @@ struct TrackedApp: Identifiable, Codable {
     var installationConfirmed: Bool? = nil
     var downloadedBuild: String? = nil
     var downloadedVersion: String? = nil
+    var inventoryOnly: Bool? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
     var websiteChecked: Date? = nil
@@ -40,9 +41,32 @@ struct TrackedApp: Identifiable, Codable {
         guard result == .current, let build = release.build else { return result }
         return versionStatus(installedBuild ?? "", build)
     }
+    var origin: AppOrigin {
+        switch kind {
+        case .github: return .github
+        case .source: return .catalog
+        case .ipa: return inventoryOnly == true ? .inventory : .file
+        case .website: return websiteDirect == true ? .link : .website
+        }
+    }
     var hasUpdate: Bool {
         guard let release else { return false }
         return isInstalled && comparison(with: release) == .update
+    }
+}
+
+enum AppOrigin: String, CaseIterable {
+    case github, catalog, file, link, website, inventory
+
+    var icon: String {
+        switch self {
+        case .github: return "chevron.left.forwardslash.chevron.right"
+        case .catalog: return "square.grid.2x2"
+        case .file: return "doc.zipper"
+        case .link: return "link"
+        case .website: return "globe"
+        case .inventory: return "checklist"
+        }
     }
 }
 

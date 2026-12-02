@@ -122,3 +122,13 @@
 "installed-unknown" = "الإصدار المثبّت غير معروف";
 "installed-build" = "رقم البناء المثبّت";
 "confirm-unknown" = "تأكيد التثبيت (الإصدار غير معروف)";
+
+"origin-filter" = "المصدر";
+"origin-all" = "كل المصادر";
+"origin-github" = "مستودع GitHub";
+"origin-catalog" = "كتالوج التطبيقات";
+"origin-file" = "ملف IPA";
+"origin-link" = "رابط IPA مباشر";
+"origin-website" = "موقع ويب";
+"origin-inventory" = "قائمة التطبيقات المثبّتة";
+"origin-empty" = "ما فيه تطبيقات من هذا المصدر.";

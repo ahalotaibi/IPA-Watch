@@ -59,3 +59,7 @@ li p { margin: .65rem 0; }
   from { transform: translate(-5%, 2%) rotate(-5deg); }
   to { transform: translate(5%, -4%) rotate(5deg); }
 }
+
+.source-filter { display: flex; align-items: baseline; gap: .75rem; margin-top: .75rem; }
+.source-filter select { width: auto; max-width: 100%; }
+.app-source { display: block; width: fit-content; margin-block: .2rem; font-size: .8rem; color: var(--link); }

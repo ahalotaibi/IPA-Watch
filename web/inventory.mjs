@@ -27,7 +27,7 @@ export function mergeInventory(items, document) {
   for (const [identity, entry] of records) {
     let app = items.find(item => item.bundleId?.toLowerCase() === identity);
     if (!app) {
-      app = { key: 'ipa:' + identity, provider: 'ipa', bundleId: entry.bundleId, installed: '', channel: 'stable' };
+      app = { key: 'ipa:' + identity, provider: 'ipa', inventoryOnly: true, bundleId: entry.bundleId, installed: '', channel: 'stable' };
       if (typeof entry.name === 'string') app.name = entry.name;
       items.push(app);
     }

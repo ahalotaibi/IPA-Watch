@@ -42,6 +42,7 @@ struct WatchView: View {
     @State private var websiteMode = false
     private enum AppList: Hashable { case installed, available, updates }
     @State private var appList: AppList = .installed
+    @State private var originFilter: AppOrigin?
     @State private var presentation: Presentation?
     @State private var attachID: String?
     @State private var attachedRepo = ""
@@ -93,9 +94,14 @@ struct WatchView: View {
                     ImportDocumentPicker(ipa: mode == .ipa) { urls in
                         presentation = nil
                         guard let urls else { return }
-                        appList = mode == .inventory ? .installed : .available
-                        page = .apps
-                        Task { await store.importFiles(urls, isIPA: mode == .ipa, isInventory: mode == .inventory) }
+                        Task {
+                            await store.importFiles(urls, isIPA: mode == .ipa, isInventory: mode == .inventory)
+                            if (store.importCount ?? 0) > 0 {
+                                originFilter = nil
+                                appList = mode == .inventory ? .installed : .available
+                                page = .apps
+                            }
+                        }
                     }
                 }
             case .shareIPA(let file):
@@ -387,6 +393,7 @@ struct WatchView: View {
     private var trackedSection: some View {
         let count = store.updateCount
         let apps = store.apps.filter { app in
+            if let originFilter, app.origin != originFilter { return false }
             switch appList {
             case .installed: return app.isInstalled
             case .available: return !app.isInstalled
@@ -400,8 +407,16 @@ struct WatchView: View {
                 Text("Updates (\(count))").tag(AppList.updates)
             }
             .pickerStyle(.segmented)
+            Picker("origin-filter", selection: $originFilter) {
+                Text("origin-all").tag(AppOrigin?.none)
+                ForEach(AppOrigin.allCases, id: \.self) { origin in
+                    Label(LocalizedStringKey("origin-" + origin.rawValue), systemImage: origin.icon)
+                        .tag(Optional(origin))
+                }
+            }
+            .pickerStyle(.menu)
             if apps.isEmpty {
-                Text(LocalizedStringKey(appList == .updates ? "no-updates" : "empty"))
+                Text(LocalizedStringKey(originFilter != nil ? "origin-empty" : appList == .updates ? "no-updates" : "empty"))
                     .foregroundStyle(.secondary)
             }
             ForEach(apps) { app in
@@ -418,7 +433,10 @@ struct WatchView: View {
                 AppIcon(app: app)
                 VStack(alignment: .leading) {
                     Text(app.displayName).font(.headline)
-                    if let identity = app.bundleId ?? (app.repo.isEmpty ? nil : app.repo), identity != app.displayName {
+                    Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.tint)
+                    if let identity = app.kind == .github ? app.repo : app.bundleId, identity != app.displayName {
                         Text(identity).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -601,6 +619,7 @@ struct WatchView: View {
         appList = installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .available : .installed
         installed = ""
         channel = .stable
+        originFilter = nil
         page = .apps
         Task { await store.check(id) }
     }
@@ -624,6 +643,7 @@ struct WatchView: View {
         appList = installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .available : .installed
         installed = ""
         directIPA = false
+        originFilter = nil
         page = .apps
         Task { await store.check(id) }
     }
