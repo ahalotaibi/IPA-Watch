@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
@@ -45,3 +45,4 @@ jobs:
           simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in sorted(devices.items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+
