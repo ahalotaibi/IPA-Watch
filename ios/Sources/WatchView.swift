@@ -1010,23 +1010,25 @@ struct WatchView: View {
                         }.buttonStyle(.borderless)
                     }
                 }
+                Section {
+                    HStack {
+                        Button("cancel-source") {
+                            resetManualValidation()
+                            presentation = nil
+                        }
+                        Spacer()
+                        Button("save-source") {
+                            guard let candidate = manualResults?.first(where: { $0.url == selectedManualSource }) else { return }
+                            if store.replaceUpdateSource(candidate, for: id, channel: manualChannel) {
+                                appList = .installed
+                                page = .apps
+                                presentation = nil
+                            } else { sourceConflict = true }
+                        }.disabled(selectedManualSource == nil || validatingManualSource)
+                    }.buttonStyle(.borderless)
+                }
             }
             .navigationTitle("enter-source-manually")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("cancel-source") { resetManualValidation(); presentation = nil }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("save-source") {
-                        guard let candidate = manualResults?.first(where: { $0.url == selectedManualSource }) else { return }
-                        if store.replaceUpdateSource(candidate, for: id, channel: manualChannel) {
-                            appList = .installed
-                            page = .apps
-                            presentation = nil
-                        } else { sourceConflict = true }
-                    }.disabled(selectedManualSource == nil || validatingManualSource)
-                }
-            }
         }
     }
 

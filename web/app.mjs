@@ -1250,8 +1250,13 @@ byId('manual-source-save').onclick = () => {
   save();
   render();
 };
-byId('manual-source-cancel').onclick = () => byId('manual-source-dialog').close();
-byId('manual-source-dialog').onclose = () => { manualSourceDraft = null; };
+byId('manual-source-cancel').onclick = () => {
+  manualSourceDraft = null;
+  byId('manual-source-dialog').close();
+};
+byId('manual-source-dialog').onclose = event => {
+  if (!event.currentTarget.open) manualSourceDraft = null;
+};
 
 function renderCatalogs(matching) {
   const container = byId('catalogs');
