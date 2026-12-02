@@ -11,13 +11,14 @@ struct WatchView: View {
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
-        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
+        case importFiles(ImportMode), shareIPA(URL), sourcePreview, inventoryPreview, discovery(String), manualSource(String)
 
         var id: String {
             switch self {
             case .importFiles(let mode): return "import:" + mode.rawValue
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
+            case .inventoryPreview: return "inventory-preview"
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
             }
@@ -36,6 +37,7 @@ struct WatchView: View {
     @AppStorage("ipa-watch-aurora") private var aurora = true
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
+    @State private var selectedInventoryApps = Set<String>()
     @State private var selectedSourceApps = Set<String>()
     @State private var backupDocument: WatchBackup?
     @State private var exportingBackup = false
@@ -125,7 +127,10 @@ struct WatchView: View {
             if case .failure = result { store.notice = "backup-invalid" }
         }
         .sheet(item: $presentation, onDismiss: {
-            if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
+            if store.inventoryPreview != nil, presentation == nil {
+                selectedInventoryApps.removeAll()
+                presentation = .inventoryPreview
+            } else if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
             else if scenePhase == .active { presentPendingInstallIfPossible() }
         }) { item in
             switch item {
@@ -193,6 +198,8 @@ struct WatchView: View {
                         }
                     }
                 }
+            case .inventoryPreview:
+                installedAppsPreview
             case .discovery(let id):
                 discoverySheet(id)
             case .manualSource(let id):
@@ -455,10 +462,11 @@ struct WatchView: View {
             }
             .disabled(store.importing)
             importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
-            importButton("inventory-import", icon: "checklist", id: "ipa-watch-import-inventory") {
+            importButton("scan-installed", icon: "checklist", id: "ipa-watch-import-inventory") {
                 field = nil
                 presentation = .importFiles(.inventory)
             }
+            Text("scan-installed-help").font(.caption).foregroundStyle(.secondary)
             importButton("ipa-import", icon: "doc.zipper", id: "ipa-watch-import-ipa") { selectFile(isIPA: true) }
             if store.importing {
                 ProgressView("importing")
@@ -888,6 +896,41 @@ struct WatchView: View {
         .padding(.vertical, 5)
     }
 
+    private var installedAppsPreview: some View {
+        NavigationStack {
+            List {
+                ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
+                    Button {
+                        if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Label(entry.name ?? entry.bundleId, systemImage: selectedInventoryApps.contains(entry.bundleId)
+                                  ? "checkmark.circle.fill" : "circle")
+                            Text(entry.bundleId).font(.caption)
+                            if let version = entry.installedVersion {
+                                Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version).font(.caption)
+                            } else { Text("installed-unknown").font(.caption) }
+                        }
+                    }.buttonStyle(.borderless)
+                }
+                Section {
+                    Button("track-selected-inventory") {
+                        store.importSelectedInventory(selectedInventoryApps)
+                        presentation = nil
+                        appList = .installed
+                        page = .apps
+                    }.disabled(selectedInventoryApps.isEmpty)
+                    Button("cancel-source") {
+                        store.dismissInventoryPreview()
+                        presentation = nil
+                    }
+                }
+            }
+            .navigationTitle("scan-installed")
+        }
+        .onDisappear { store.dismissInventoryPreview() }
+    }
+
     private func openDiscovery(_ id: String) {
         field = nil
         discoveryInput = ""
@@ -990,9 +1033,9 @@ struct WatchView: View {
             Form {
                 TextField("manual-source-url", text: $discoveryInput)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    .onChange(of: discoveryInput) { _, _ in resetManualValidation() }
+                    .onChange(of: discoveryInput) { _ in resetManualValidation() }
                 Picker("github-release-channel", selection: $manualChannel) { channelOptions }
-                    .onChange(of: manualChannel) { _, _ in resetManualValidation() }
+                    .onChange(of: manualChannel) { _ in resetManualValidation() }
                 Button("validate-source") { validateManualSource(id) }
                     .disabled(validatingManualSource || discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if validatingManualSource { ProgressView("validating-source") }

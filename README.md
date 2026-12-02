@@ -192,3 +192,18 @@ succeeds. The app uses the offered version and available build metadata, even
 if the upstream Nightly changed while the installer was open. Downloading an
 IPA alone does not change the installed record. Release tags with lettered
 revisions, such as VidGrab 1.3.6c, are compared in release order.
+
+## Installed app inventory
+
+IPA Watch cannot enumerate installed apps from the iOS sandbox or from a web app. Apple’s public URL query checks a declared URL scheme, which supplies neither the list of apps nor their versions. LaunchServices’ private workspace interfaces have no public entitlement for this use. Apple’s separate Installed Application List command requires an authorized device-management enrollment. IPA Watch does not use private LaunchServices APIs or read pairing files.
+
+SideStore uses a device pairing and LocalDevVPN for its own workflows. IPA Watch has no supported external API for reading SideStore’s My Apps list. Guests stored in LiveContainer are not system-installed apps, so a USB app scan will show the host without claiming that it scanned its guests. The imported inventory format can carry a list explicitly exported by another trusted tool. A package or catalog alone provides no evidence of an installation.
+
+### Optional Windows USB scan
+
+1. Install Python 3 and libimobiledevice’s [ideviceinstaller 1.2 or later](https://github.com/libimobiledevice/ideviceinstaller/releases). Make sure Windows recognizes the iPhone and that ideviceinstaller is on your PATH.
+2. Connect and unlock your own iPhone and approve **Trust** on the phone when prompted.
+3. From the project directory, run `py tools/scan_installed.py`. Use `--tool` to pass the full path to ideviceinstaller if needed. Use `--output` to choose a fresh filename for a later scan.
+4. Transfer the JSON to your device if needed. In IPA Watch choose **Add → Scan Installed Apps**, open the JSON, then select which entries to track. The inventory and selection stay local. Update-source searches run for selected apps that lack an update source.
+
+The USB helper queries app names, bundle identifiers, marketing versions, and builds exposed by the system. Missing metadata stays unknown. The helper does not export pairing records, app data, or icons. Existing tracked icons and remote update sources are preserved.

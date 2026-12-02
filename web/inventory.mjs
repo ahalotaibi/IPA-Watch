@@ -213,7 +213,7 @@ export function installationStatus(app, release) {
   return ['update', 'unknown', 'ahead', 'buildUnverified', 'current'].find(value => comparisons.includes(value)) ?? 'unknown';
 }
 
-export function mergeInventory(items, document) {
+export function readInventory(document) {
   const entries = document?.installedApps;
   if (!Array.isArray(entries) || !entries.length || entries.length > 500) throw new Error('inventoryInvalid');
   const records = new Map();
@@ -223,7 +223,13 @@ export function mergeInventory(items, document) {
         typeof entry.bundleIdentifier !== 'string' || records.has(bundleId.toLowerCase())) throw new Error('inventoryInvalid');
     records.set(bundleId.toLowerCase(), { ...entry, bundleId });
   }
-  for (const [identity, entry] of records) {
+  return [...records.values()];
+}
+
+export function mergeInventory(items, document) {
+  const entries = readInventory(document);
+  for (const entry of entries) {
+    const identity = entry.bundleId.toLowerCase();
     let app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null) ??
       items.find(item => item.key === 'ipa:' + identity);
     if (!app) {
@@ -233,8 +239,10 @@ export function mergeInventory(items, document) {
     }
     app.installationConfirmed = true;
     if (typeof entry.installedVersion === 'string' && entry.installedVersion.trim()) {
-      app.installed = entry.installedVersion.trim();
-      app.installedBuild = buildNumber(entry.installedBuildVersion);
+      const version = entry.installedVersion.trim();
+      const previousBuild = app.installed === version ? app.installedBuild : null;
+      app.installed = version;
+      app.installedBuild = buildNumber(entry.installedBuildVersion) ?? previousBuild;
     }
     if (typeof entry.installedTweakVersion === 'string' && entry.installedTweakVersion.trim()) {
       app.installedTweak = entry.installedTweakVersion.trim();
@@ -242,5 +250,5 @@ export function mergeInventory(items, document) {
     }
     normalizeInstalled(app);
   }
-  return records.size;
+  return entries.length;
 }

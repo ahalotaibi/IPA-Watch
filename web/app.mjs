@@ -1,6 +1,6 @@
 import { isAppStoreURL } from './website.mjs';
 import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
-  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
+  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, readInventory, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
@@ -133,7 +133,7 @@ const sourceClient = new SourceClient();
 const websiteClient = new WebsiteClient();
 const discovery = new SourceDiscovery({ catalogs: sourceClient, websites: websiteClient, releases: client, storage: localStorage });
 const discoveryState = new Map();
-let discoveryApp = null, manualSourceDraft = null;
+let discoveryApp = null, manualSourceDraft = null, inventoryDraft = [];
 let discoveryQueue = Promise.resolve();
 const tokenAllowed = window.isSecureContext && window.location.protocol === 'https:';
 let anonymousReset = 0;
@@ -168,14 +168,18 @@ try {
 } catch { notice = 'storage'; }
 
 const inventoryWords = {
-  en: { installedApps: 'Installed Apps', availableApps: 'Available Apps', inventoryFile: 'Import installed inventory (JSON)',
+  en: { installedApps: 'Installed Apps', availableApps: 'Available Apps', inventoryFile: 'Scan Installed Apps',
+    inventoryHelp: 'Choose an installed-app list from a trusted USB scan. iOS and the browser cannot scan the phone directly.',
+    trackInventory: 'Track Selected Apps',
     inventoryInvalid: 'Choose a JSON file with a valid installedApps list.', installedUnknown: 'Installed version unknown',
     build: 'Installed build number', confirmUnknown: 'Confirm installed (version unknown)' },
   ar: {
     nightlyUnverified: 'تعذّر التحقق من مقارنة Nightly', installedCommit: 'رمز الكومِت المثبّت (اختياري)',
     buildUnverified: 'الإصدار مطابق — رقم البناء غير مؤكّد', baseInstalled: 'إصدار التطبيق الأساسي المثبّت',
     tweakInstalled: 'إصدار التعديل المثبّت', tweakBuild: 'رقم بناء التعديل المثبّت',
-    latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', installedApps: 'التطبيقات المثبّتة', availableApps: 'التطبيقات المتاحة', inventoryFile: 'استيراد قائمة التطبيقات المثبّتة (JSON)',
+    latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', installedApps: 'التطبيقات المثبّتة', availableApps: 'التطبيقات المتاحة', inventoryFile: 'افحص التطبيقات المثبّتة',
+    inventoryHelp: 'اختر ملف التطبيقات الناتج من فحص USB لجهاز موثوق. الآيفون والمتصفح ما يتيحون الفحص المباشر من داخل IPA Watch.',
+    trackInventory: 'تابع التطبيقات المحددة',
     inventoryInvalid: 'اختر ملف JSON يحتوي على قائمة installedApps صالحة.', installedUnknown: 'الإصدار المثبّت غير معروف',
     build: 'رقم البناء المثبّت', confirmUnknown: 'تأكيد التثبيت (الإصدار غير معروف)' }
 };
@@ -410,7 +414,7 @@ function render() {
     'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
     'automatic-label': 'automatic', notifications: 'notifications', 'test-notification': 'testNotification',
     'bottom-add': 'navAdd', 'bottom-apps': 'navApps', 'bottom-settings': 'navSettings',
-    'updates-title': 'updates', 'all-tab': 'installedApps', 'available-tab': 'availableApps', 'inventory-label': 'inventoryFile'
+    'updates-title': 'updates', 'all-tab': 'installedApps', 'available-tab': 'availableApps', 'scan-installed': 'inventoryFile', 'scan-installed-help': 'inventoryHelp'
   })) byId(id).textContent = t(key);
   byId('add').hidden = websiteMode;
   byId('website-form').hidden = !websiteMode;
@@ -1434,6 +1438,44 @@ byId('website-form').onsubmit = event => {
 };
 byId('add-github').onclick = () => { websiteMode = false; render(); };
 byId('add-website').onclick = () => { websiteMode = true; render(); };
+byId('scan-installed').onclick = () => byId('inventory-file').click();
+
+function openInventoryPreview() {
+  byId('inventory-title').textContent = t('inventoryFile');
+  byId('inventory-confirm').textContent = t('trackInventory');
+  byId('inventory-confirm').disabled = true;
+  byId('inventory-cancel').textContent = w('cancel');
+  byId('inventory-results').replaceChildren(...inventoryDraft.map((entry, index) => {
+    const row = element('li');
+    const label = element('label');
+    const select = element('input');
+    select.type = 'checkbox';
+    select.value = String(index);
+    select.onchange = () => {
+      byId('inventory-confirm').disabled = !byId('inventory-results').querySelector('input:checked');
+    };
+    const version = entry.installedVersion ? entry.installedVersion + (entry.installedBuildVersion ? ' (' + entry.installedBuildVersion + ')' : '') :
+      t('installedUnknown');
+    label.append(select, element('strong', entry.name || entry.bundleId), element('small', entry.bundleId + ' · ' + version));
+    row.append(label);
+    return row;
+  }));
+  byId('inventory-dialog').showModal();
+}
+byId('inventory-cancel').onclick = () => byId('inventory-dialog').close();
+byId('inventory-confirm').onclick = () => {
+  const selected = [...byId('inventory-results').querySelectorAll('input:checked')]
+    .map(input => inventoryDraft[Number(input.value)]);
+  if (!selected.length) return;
+  const count = mergeInventory(items, { installedApps: selected });
+  byId('inventory-dialog').close();
+  finishImport(count, 0, 'installed');
+  for (const entry of selected) {
+    const app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null);
+    if (app && !canCheck(app)) void discover(app);
+  }
+};
+
 byId('inventory-file').onchange = async event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -1443,7 +1485,10 @@ byId('inventory-file').onchange = async event => {
   render();
   try {
     if (file.size > 8 * 1024 * 1024) throw new Error('inventoryInvalid');
-    finishImport(mergeInventory(items, JSON.parse(await file.text())), 0, 'installed');
+    inventoryDraft = readInventory(JSON.parse(await file.text()));
+    importing = false;
+    render();
+    openInventoryPreview();
   } catch {
     notice = 'inventoryInvalid';
     importing = false;

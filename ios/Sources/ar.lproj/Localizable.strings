@@ -233,3 +233,7 @@
 "cancel-source" = "إلغاء";
 
 "github-release-channel" = "قناة إصدار GitHub";
+
+"scan-installed" = "افحص التطبيقات المثبّتة";
+"scan-installed-help" = "اختر ملف التطبيقات الناتج من فحص USB لجهاز موثوق. الآيفون ما يتيح لـ IPA Watch قراءة قائمة التطبيقات مباشرة.";
+"track-selected-inventory" = "تابع التطبيقات المحددة";

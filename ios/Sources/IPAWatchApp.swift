@@ -109,6 +109,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
     @Published private(set) var notificationActionInProgress = false
     @Published private(set) var testNotificationStatus: String?
+    @Published private(set) var inventoryPreview: [InstalledAppRecord]?
     @Published private(set) var sourcePreview: [TrackedApp]?
     @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
     @Published private(set) var findingSources = Set<String>()
@@ -425,7 +426,7 @@ final class WatchStore: ObservableObject {
                     return try Data(contentsOf: url)
                 }.value
                 if isInventory {
-                    finishImport(mergeInventory(try InstalledAppRecord.read(data)), alerting: true)
+                    inventoryPreview = try InstalledAppRecord.read(data)
                 } else {
                     sourcePreview = try sourceApps(data, filename: url.lastPathComponent)
                 }
@@ -583,7 +584,8 @@ final class WatchStore: ObservableObject {
         save()
     }
 
-    func mergeInventory(_ entries: [InstalledAppRecord]) -> Int {
+    func mergeInventory(_ entries: [InstalledAppRecord], discoverSources: Bool = false) -> Int {
+        var needsSource: [String] = []
         for entry in entries {
             let id = entry.bundleId
             let key = "ipa:" + id.lowercased()
@@ -598,18 +600,35 @@ final class WatchStore: ObservableObject {
             apps[index].installationConfirmed = true
             let version = entry.installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !version.isEmpty {
+                let previousBuild = apps[index].installed == version ? apps[index].installedBuild : nil
                 apps[index].installed = version
-                apps[index].installedBuild = buildNumber(entry.installedBuildVersion)
+                apps[index].installedBuild = buildNumber(entry.installedBuildVersion) ?? previousBuild
             }
             if let tweak = entry.installedTweakVersion, !tweak.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 apps[index].installedTweak = tweak
                 apps[index].installedTweakBuild = buildNumber(entry.installedTweakBuildVersion)
             }
             apps[index].normalizeInstalled()
+            if discoverSources && !apps[index].canCheck { needsSource.append(apps[index].id) }
         }
         save()
+        if !needsSource.isEmpty {
+            Task {
+                for id in needsSource { await findUpdateSource(id) }
+            }
+        }
         return entries.count
     }
+
+    func importSelectedInventory(_ ids: Set<String>) {
+        guard let inventoryPreview else { return }
+        let selected = inventoryPreview.filter { ids.contains($0.bundleId) }
+        guard !selected.isEmpty else { return }
+        self.inventoryPreview = nil
+        finishImport(mergeInventory(selected, discoverSources: true), alerting: true)
+    }
+
+    func dismissInventoryPreview() { inventoryPreview = nil }
 
     func importSelectedSource(_ ids: Set<String>) {
         guard let sourcePreview else { return }

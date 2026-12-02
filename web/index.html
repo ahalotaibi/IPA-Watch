@@ -47,7 +47,9 @@
 <button id="source-add"></button>
 </form>
 <label><span id="json-label"></span><input id="source-file" type="file" accept=".json,application/json"></label>
-<label><span id="inventory-label"></span><input id="inventory-file" type="file" accept=".json,application/json"></label>
+<button id="scan-installed" type="button"></button>
+<input id="inventory-file" type="file" accept=".json,application/json" hidden>
+<p id="scan-installed-help"></p>
 <label><span id="ipa-label"></span><input id="ipa-file" type="file" accept=".ipa" multiple></label>
 <div class="actions">
 <label id="share-file-label"><span id="share-file-text"></span><input id="share-file" type="file" accept=".ipa"></label>
@@ -130,6 +132,12 @@
 </form>
 <p id="manual-source-status" role="status"></p>
 <ul id="manual-source-results"></ul>
+</dialog>
+<dialog id="inventory-dialog" aria-labelledby="inventory-title">
+<h2 id="inventory-title"></h2>
+<ul id="inventory-results"></ul>
+<button id="inventory-confirm" type="button" disabled></button>
+<button id="inventory-cancel" type="button"></button>
 </dialog>
 <nav class="bottom-nav" aria-label="IPA Watch">
 <a id="bottom-add" href="#add-type"></a>
