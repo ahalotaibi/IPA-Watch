@@ -66,6 +66,23 @@ final class NotificationTests: XCTestCase {
     }
 
     @MainActor
+    func testAnUpdateInstalledOutsideTheAppClearsTheCounterAndBadge() async throws {
+        let defaults = try makeDefaults()
+        let delivery = FakeNotifications()
+        delivery.access = FakeNotifications.allowed
+        let app = trackedApp(installed: "2.2", latest: "2.3.2")
+        defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults, notificationDelivery: delivery)
+        await store.syncNotifications().value
+        XCTAssertNil(store.apps.first?.downloadedVersion)
+        XCTAssertEqual(store.apps.first?.markableVersion, "2.3.2")
+        store.markInstalled(app.id, version: "2.3.2")
+        await store.syncNotifications().value
+        XCTAssertEqual(store.updateCount, 0)
+        XCTAssertEqual(delivery.badges, [1, 0])
+    }
+
+    @MainActor
     func testDenialDoesNotSubmitTestOrBadge() async throws {
         let delivery = FakeNotifications()
         delivery.access = NotificationAccess(authorization: .denied, alerts: false,
