@@ -44,6 +44,8 @@ const words = {
     notificationPrompt: 'Notification permission has not been requested.',
     notificationUnavailable: 'Notifications are unavailable here. On iPhone, add IPA Watch to the Home Screen first.',
     navAdd: 'Add', navApps: 'Apps', navSettings: 'Settings', noticeInstalled: 'Installed', noticeUpdate: 'Update',
+    tokenTest: 'Test Token', tokenReset: 'Quota resets', lastSuccess: 'Last successful check',
+    noMonitored: 'Add an app or turn on monitoring to check for updates.',
     automatic: 'Check periodically while the app is open', notifications: 'Enable notifications',
     notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.',
     githubType: 'GitHub repository', websiteType: 'Official website or IPA',
@@ -90,6 +92,8 @@ const words = {
     notificationPrompt: 'لم يُطلب إذن التنبيهات بعد.',
     notificationUnavailable: 'التنبيهات غير متاحة هنا. على الآيفون، أضف IPA Watch إلى الشاشة الرئيسية أولاً.',
     navAdd: 'إضافة', navApps: 'التطبيقات', navSettings: 'الإعدادات', noticeInstalled: 'المثبّت', noticeUpdate: 'التحديث',
+    tokenTest: 'اختبار التوكن', tokenReset: 'تتجدّد الحصة', lastSuccess: 'آخر فحص ناجح',
+    noMonitored: 'أضف تطبيق أو فعّل مراقبته عشان تفحص التحديثات.',
     automatic: 'افحص دورياً أثناء فتح التطبيق', notifications: 'فعّل التنبيهات',
     notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.',
     githubType: 'مستودع GitHub', websiteType: 'موقع رسمي أو IPA',
@@ -102,6 +106,7 @@ const words = {
 
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
+let batchStatus, lastSuccess = 0, tokenQuota, tokenError, testingToken = false;
 let originFilter = 'all';
 let page = 'home', searchName = '', installer = '', theme = 'aurora', preview = null, backupStatus = '';
 let importResult, importing = false, appList = 'installed', automatic = true, lastAutomatic = 0, websiteMode = false;
@@ -138,6 +143,8 @@ try {
   client.blockedUntil = anonymousReset;
   automatic = localStorage.getItem('ipa-watch-periodic') !== 'off';
   lastAutomatic = Number(localStorage.getItem('ipa-watch-last-periodic')) || 0;
+  lastSuccess = Number(localStorage.getItem('ipa-watch-last-success')) ||
+    Math.max(0, ...items.map(item => Date.parse(item.feed?.checked ?? item.latest?.checked) || 0));
 } catch { notice = 'storage'; }
 
 const inventoryWords = {
@@ -192,6 +199,7 @@ function save() {
     localStorage.setItem('ipa-watch-anonymous-reset', String(anonymousReset));
     localStorage.setItem('ipa-watch-periodic', automatic ? 'on' : 'off');
     localStorage.setItem('ipa-watch-last-periodic', String(lastAutomatic));
+    if (lastSuccess) localStorage.setItem('ipa-watch-last-success', String(lastSuccess));
   } catch { notice = 'storage'; }
 }
 function element(tag, value) {
@@ -316,7 +324,7 @@ function render() {
   for (const [id, key] of Object.entries({
     intro: 'intro', 'repo-label': 'repo', 'version-label': 'installed', 'add-label': 'add', 'channel-label': 'channel',
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
-    'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'imports-label': 'imports',
+    'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'test-token': 'tokenTest', 'imports-label': 'imports',
     'bulk-label': 'bulk', 'bulk-add': 'bulkAdd', 'source-label': 'source', 'source-add': 'sourceAdd',
     'add-github': 'githubType', 'add-website': 'websiteType', 'website-label': 'website',
     'website-version-label': 'installed', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
@@ -375,7 +383,13 @@ function render() {
   byId('token-help').textContent = t(tokenAllowed ? 'tokenHelp' : 'tokenHTTPS');
   byId('token-state').textContent = t(client.hasToken ? 'tokenSet' : 'tokenUnset');
   byId('token').disabled = byId('token-save').disabled = !tokenAllowed || checkingAll || pending.size > 0;
-  byId('token-remove').disabled = !client.hasToken || checkingAll || pending.size > 0;
+  byId('token-remove').disabled = !client.hasToken || checkingAll || pending.size > 0 || testingToken;
+  byId('token-save').disabled ||= testingToken;
+  byId('test-token').disabled = !client.hasToken || testingToken;
+  byId('token-test-state').textContent = testingToken ? t('checking') : tokenError ? t(tokenError) : tokenQuota ?
+    (language === 'ar' ? 'تم التحقق من GitHub · ' + tokenQuota.remaining + ' من ' + tokenQuota.limit + ' طلب متبقي' :
+      'GitHub authenticated · ' + tokenQuota.remaining + ' of ' + tokenQuota.limit + ' requests remaining') +
+      ' · ' + t('tokenReset') + ' ' + new Date(tokenQuota.reset * 1000).toLocaleString(language) : '';
   const remaining = client.blockedUntil - Date.now();
   byId('rate').textContent = remaining > 0
     ? t('rate') + ' ' + new Date(client.blockedUntil).toLocaleString(language) : '';
@@ -392,7 +406,23 @@ function render() {
     .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
   byId('empty').textContent = shown.length ? '' : originFilter !== 'all' ? originLabels[language].empty :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
-  byId('refresh').disabled = checkingAll || !items.some(item => monitors(item) && !pending.has(item));
+  byId('refresh').disabled = checkingAll;
+  const progress = byId('check-progress');
+  progress.hidden = !checkingAll || !batchStatus?.total;
+  if (batchStatus?.total) {
+    progress.max = batchStatus.total;
+    progress.value = batchStatus.completed;
+  }
+  const arabic = language === 'ar';
+  const updateCount = items.filter(hasUpdate).length;
+  byId('check-summary').textContent = !batchStatus ? '' : !batchStatus.total ? t('noMonitored') : checkingAll
+    ? (arabic ? 'جاري فحص ' : 'Checking ') + Math.min(batchStatus.completed + 1, batchStatus.total)
+      + (arabic ? ' من ' : ' of ') + batchStatus.total + (arabic ? ' تطبيق' : ' apps')
+    : (arabic ? 'تم فحص ' : 'Checked ') + batchStatus.completed + (arabic ? ' تطبيق · ' : ' apps · ')
+      + updateCount + (arabic ? ' تحديث' : ' updates');
+  byId('check-errors').textContent = batchStatus?.firstError ? batchStatus.failures +
+    (arabic ? ' فحص يحتاج مراجعة · ' : ' checks need attention · ') + t(batchStatus.firstError) : '';
+  byId('check-last').textContent = lastSuccess ? t('lastSuccess') + ' · ' + new Date(lastSuccess).toLocaleString(language) : '';
   byId('list').replaceChildren(...shown.map(item => {
     const row = element('li');
     row.dataset.appKey = appKey(item);
@@ -666,7 +696,7 @@ function render() {
   }
 }
 
-async function checkItem(item, alert = true) {
+async function checkItem(item, alert = true, refresh = false, catalogRequests = new Map()) {
   if (pending.has(item) || !items.includes(item) || !canCheck(item)) return;
   pending.add(item);
   item.retry = false;
@@ -676,7 +706,7 @@ async function checkItem(item, alert = true) {
     let result;
     if (item.provider === 'website') {
       let site;
-      try { site = await websiteClient.check(item.sourceURL, item.websiteDirect); }
+      try { site = await websiteClient.check(item.sourceURL, item.websiteDirect, refresh); }
       catch { throw new Error('websiteUnavailable'); }
       if (items.includes(item)) {
         item.name = site.name ?? item.name;
@@ -690,15 +720,18 @@ async function checkItem(item, alert = true) {
         };
       }
       result = {};
+      if (!site.version) errors.set(item, 'websiteUnknown');
+      else lastSuccess = Math.max(lastSuccess, Date.parse(site.checked) || 0);
     } else if (item.provider === 'source') {
-      const imported = (await sourceClient.read(item.sourceURL)).find(entry =>
+      if (!catalogRequests.has(item.sourceURL)) catalogRequests.set(item.sourceURL, sourceClient.read(item.sourceURL, refresh));
+      const imported = (await catalogRequests.get(item.sourceURL)).find(entry =>
         entry.bundleId.toLowerCase() === item.bundleId.toLowerCase());
       if (!imported?.latest) throw new Error('missing');
       item.name = imported.name;
       item.iconURL = imported.iconURL;
       result = { release: imported.latest };
     } else {
-      result = await client.check(item.repo, item.latest, item.feed, item.channel);
+      result = await client.check(item.repo, item.latest, item.feed, item.channel, refresh);
     }
     if (items.includes(item)) {
       if (result.release) {
@@ -707,6 +740,7 @@ async function checkItem(item, alert = true) {
       }
       if (result.feed) item.feed = result.feed;
       const found = result.release ?? result.feed;
+      if (found) lastSuccess = Math.max(lastSuccess, Date.parse(found.checked) || 0);
       if (!item.name && found && item.provider === 'github' && githubURL(found.url)) {
         item.name = new URL(found.url).pathname.split('/')[2]?.replace(/[-_]+/g, ' ');
       }
@@ -729,12 +763,27 @@ async function checkItem(item, alert = true) {
   }
 }
 
-async function checkBatch(batch) {
+async function checkBatch(batch, refresh = false) {
   if (checkingAll) return;
-  checkingAll = true;
+  const catalogRequests = new Map();
+  batchStatus = { total: batch.length, completed: 0, failures: 0 };
+  checkingAll = batch.length > 0;
   render();
   try {
-    for (const item of batch) await checkItem(item, false);
+    for (const item of batch) {
+      if (pending.has(item)) {
+        while (pending.has(item)) await new Promise(resolve => setTimeout(resolve, 75));
+      } else {
+        await checkItem(item, false, refresh, catalogRequests);
+      }
+      const error = errors.get(item);
+      if (error) {
+        batchStatus.failures++;
+        batchStatus.firstError ??= error;
+      }
+      batchStatus.completed++;
+      render();
+    }
     await notifyUpdates(batch);
   } finally {
     checkingAll = false;
@@ -1064,17 +1113,28 @@ byId('github-settings').onsubmit = event => {
   byId('token').value = '';
   if (!token || /\s/.test(token)) return;
   client.setToken(token);
+  tokenQuota = tokenError = undefined;
   errors.clear();
   render();
 };
 byId('token-remove').onclick = () => {
   client.setToken('');
+  tokenQuota = tokenError = undefined;
   client.blockedUntil = anonymousReset;
   errors.clear();
   render();
 };
 byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; save(); render(); };
-byId('refresh').onclick = () => checkBatch(items.filter(monitors));
+byId('refresh').onclick = () => checkBatch(items.filter(monitors), true);
+byId('test-token').onclick = async () => {
+  if (!client.hasToken || testingToken) return;
+  testingToken = true;
+  tokenQuota = tokenError = undefined;
+  render();
+  try { tokenQuota = await client.testToken(); }
+  catch (error) { tokenError = ['unauthorized', 'forbidden', 'limited'].includes(error.message) ? error.message : 'failed'; }
+  finally { testingToken = false; render(); }
+};
 byId('add').onsubmit = async event => {
   event.preventDefault();
   importResult = null;

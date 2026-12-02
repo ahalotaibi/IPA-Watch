@@ -144,9 +144,9 @@ export class WebsiteClient {
 
   constructor(fetcher = globalThis.fetch.bind(globalThis)) { this.fetcher = fetcher; }
 
-  check(url, direct = false) {
+  check(url, direct = false, refresh = false) {
     const entry = this.#cache.get(url);
-    if (entry && entry.until > Date.now()) return entry.promise;
+    if (entry && (entry.until === Infinity || !refresh && entry.until > Date.now())) return entry.promise;
     const next = { until: Infinity, promise: null };
     next.promise = this.#check(url, direct).then(result => {
       next.until = Date.now() + (result.version ? 15 : 5) * 60_000;

@@ -100,9 +100,9 @@ export function normalizeSource(source, sourceURL) {
 export class SourceClient {
   #cache = new Map();
 
-  read(url) {
+  read(url, refresh = false) {
     const prior = this.#cache.get(url);
-    if (prior && prior.until > Date.now()) return prior.promise;
+    if (prior && (prior.until === Infinity || !refresh && prior.until > Date.now())) return prior.promise;
     const entry = { until: Infinity, promise: null };
     entry.promise = this.#download(url).then(items => {
       entry.until = Date.now() + 15 * 60_000;

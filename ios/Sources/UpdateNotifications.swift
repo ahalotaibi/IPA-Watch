@@ -57,6 +57,7 @@ protocol NotificationDelivery {
 struct SystemNotificationDelivery: NotificationDelivery {
     static let testID = "ipa-watch-test-notification"
     static let testDelivered = Notification.Name("IPAWatchTestNotificationDelivered")
+    static let updateDelivered = Notification.Name("IPAWatchUpdateNotificationDelivered")
     private let center = UNUserNotificationCenter.current()
 
     func settings() async -> NotificationAccess {

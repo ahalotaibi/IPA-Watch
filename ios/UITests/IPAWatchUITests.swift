@@ -17,6 +17,21 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(delivered.waitForExistence(timeout: 20), "The iOS foreground delivery callback did not fire.")
 
         let badge = app.descendants(matching: .any)["ipa-watch-system-badge"].firstMatch
+        let enable = app.switches["ipa-watch-enable-notifications"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 10))
+        enable.tap()
+        let home = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
+        home.tap()
+        let checkAll = app.buttons["ipa-watch-check-all"]
+        XCTAssertTrue(checkAll.waitForExistence(timeout: 10))
+        checkAll.tap()
+        let summary = app.staticTexts["ipa-watch-check-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 15))
+        XCTAssertTrue(summary.label.contains("1 updates"))
+        settings.tap()
+        let updateNotice = app.staticTexts["ipa-watch-delivered-update"]
+        XCTAssertTrue(updateNotice.waitForExistence(timeout: 10), "The real iOS update notification was not delivered.")
+        XCTAssertTrue(updateNotice.label.contains("Badge Test"))
         waitForValue("1", on: badge)
         let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
         XCTAssertTrue(updates.waitForExistence(timeout: 10))
@@ -46,7 +61,6 @@ final class IPAWatchUITests: XCTestCase {
         let close = app.buttons["ipa-watch-close-document-picker"]
         XCTAssertTrue(close.waitForExistence(timeout: 12), "The native Files picker did not open.")
         XCTAssertTrue(app.staticTexts["Choose IPA files"].exists)
-        close.tap()
     }
 
     private func waitForValue(_ value: String, on element: XCUIElement) {

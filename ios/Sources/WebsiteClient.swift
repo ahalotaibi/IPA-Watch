@@ -143,8 +143,8 @@ final class WebsiteClient {
         self.session = session ?? URLSession(configuration: configuration)
     }
 
-    func check(_ url: URL, direct: Bool) async throws -> WebsiteRelease {
-        if let cached = cached[url], cached.expires > .now { return cached.value }
+    func check(_ url: URL, direct: Bool, refresh: Bool = false) async throws -> WebsiteRelease {
+        if !refresh, let cached = cached[url], cached.expires > .now { return cached.value }
         if let request = pending[url] { return try await request.value }
         let request = Task { try await resolve(url, direct: direct) }
         pending[url] = request

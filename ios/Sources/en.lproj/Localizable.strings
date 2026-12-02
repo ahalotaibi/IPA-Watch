@@ -163,3 +163,14 @@
 "palette-orange" = "Orange";
 "palette-cyan" = "Cyan";
 "palette-black" = "Black";
+
+"check-no-apps" = "No apps are set to be checked. Add an app or turn on Monitor this app.";
+"check-last-success" = "Last successful check";
+"test-token" = "Test Token";
+"token-reset" = "Quota resets";
+"Checking %lld of %lld apps" = "Checking %lld of %lld apps";
+"Checked %lld apps · %lld updates" = "Checked %lld apps · %lld updates";
+"%lld checks need attention" = "%lld checks need attention";
+"GitHub authenticated · %lld of %lld requests remaining" = "GitHub authenticated · %lld of %lld requests remaining";
+
+"Update alert sent for %@" = "Update alert sent for %@";

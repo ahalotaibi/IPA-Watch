@@ -71,8 +71,8 @@ final class SourceClient {
     private var cached: [URL: (until: Date, apps: [TrackedApp])] = [:]
     private var pending: [URL: Task<[TrackedApp], Error>] = [:]
 
-    func read(_ url: URL) async throws -> [TrackedApp] {
-        if let entry = cached[url], entry.until > .now { return entry.apps }
+    func read(_ url: URL, refresh: Bool = false) async throws -> [TrackedApp] {
+        if !refresh, let entry = cached[url], entry.until > .now { return entry.apps }
         if let request = pending[url] { return try await request.value }
         let request = Task {
             let (file, response) = try await URLSession.shared.download(

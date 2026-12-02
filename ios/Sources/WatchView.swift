@@ -96,6 +96,9 @@ struct WatchView: View {
         .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.testDelivered)) { _ in
             store.confirmTestDelivery()
         }
+        .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.updateDelivered)) { notification in
+            if let name = notification.object as? String { store.updateDelivered(name) }
+        }
         .onReceive(store.$sourcePreview) { entries in
             guard entries != nil else { return }
             selectedSourceApps = []
@@ -111,13 +114,9 @@ struct WatchView: View {
             switch item {
             case .importFiles(let mode):
                 VStack(spacing: 0) {
-                    HStack {
-                        Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" : "source-file")).font(.headline)
-                        Spacer()
-                        Button("import-close") { presentation = nil }
-                            .accessibilityIdentifier("ipa-watch-close-document-picker")
-                    }
-                    .padding()
+                    Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" :
+                                            mode == .backup ? "backup-restore" : "source-file"))
+                        .font(.headline).padding()
                     Divider()
                     ImportDocumentPicker(ipa: mode == .ipa) { urls in
                         presentation = nil
@@ -135,6 +134,9 @@ struct WatchView: View {
                             }
                         }
                     }
+                    Button("import-close") { presentation = nil }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("ipa-watch-close-document-picker")
                 }
             case .sourcePreview:
                 NavigationStack {
@@ -222,6 +224,7 @@ struct WatchView: View {
         NavigationStack {
             List {
                 if page == .apps { dashboard.listRowBackground(cardBackground) }
+                checkActivity.listRowBackground(cardBackground)
                 trackedSection.listRowBackground(cardBackground)
             }
             .searchable(text: $search, prompt: Text("search-apps"))
@@ -235,7 +238,8 @@ struct WatchView: View {
                         field = nil
                         Task { await store.checkAll() }
                     }
-                    .disabled(!store.apps.contains(where: \.monitorsUpdates) || store.checkingAll)
+                    .disabled(store.checkingAll)
+                    .accessibilityIdentifier("ipa-watch-check-all")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -439,6 +443,16 @@ struct WatchView: View {
             }
             .disabled(store.checkingAll || !store.pending.isEmpty)
             Text(LocalizedStringKey(store.hasToken ? "token-set" : "token-unset")).foregroundStyle(.secondary)
+            if store.hasToken {
+                Button("test-token") { Task { await store.testToken() } }.disabled(store.testingToken)
+                if store.testingToken { ProgressView("checking") }
+                if let quota = store.tokenQuota {
+                    Text("GitHub authenticated · \(quota.remaining) of \(quota.limit) requests remaining")
+                    LabeledContent("token-reset", value: Date(timeIntervalSince1970: quota.reset)
+                        .formatted(date: .abbreviated, time: .shortened))
+                }
+                if let error = store.tokenTestError { Text(LocalizedStringKey(error)).foregroundStyle(.secondary) }
+            }
             if let reset = store.blockedUntil, reset > .now {
                 Text("GitHub API requests paused until \(reset.formatted(date: .abbreviated, time: .shortened))")
                     .foregroundStyle(.secondary)
@@ -452,6 +466,7 @@ struct WatchView: View {
                 Task { await store.setNotifications(enabled) }
             }))
             .disabled(store.notificationActionInProgress)
+            .accessibilityIdentifier("ipa-watch-enable-notifications")
             Text(LocalizedStringKey(store.notificationAccess.summaryKey))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("ipa-watch-notification-permission")
@@ -466,6 +481,10 @@ struct WatchView: View {
                 Text(LocalizedStringKey(status)).font(.subheadline).foregroundStyle(.secondary)
                     .accessibilityIdentifier("ipa-watch-test-status")
             }
+            if let name = store.deliveredUpdateName {
+                Text("Update alert sent for \(name)").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-delivered-update")
+            }
             if store.notificationAccess.authorization != .notDetermined,
                !store.notificationAccess.alerts || !store.notificationAccess.canBadge {
                 Button("open-notification-settings") {
@@ -474,6 +493,30 @@ struct WatchView: View {
             }
             Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
             Text("background-check-help").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var checkActivity: some View {
+        if let progress = store.checkProgress {
+            if progress.active {
+                ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
+                    Text("Checking \(min(progress.completed + 1, progress.total)) of \(progress.total) apps")
+                }.accessibilityIdentifier("ipa-watch-check-progress")
+            } else if progress.total == 0 {
+                Text("check-no-apps").foregroundStyle(.secondary)
+            } else {
+                Text("Checked \(progress.completed) apps · \(store.updateCount) updates")
+                    .accessibilityIdentifier("ipa-watch-check-summary")
+                if let error = progress.firstError {
+                    Text("\(progress.failures) checks need attention").foregroundStyle(.secondary)
+                    Text(LocalizedStringKey(error)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        if let checked = store.lastSuccessfulCheck {
+            LabeledContent("check-last-success", value: checked.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

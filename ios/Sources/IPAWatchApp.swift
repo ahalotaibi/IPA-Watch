@@ -5,7 +5,19 @@ import UserNotifications
 
 @main
 struct IPAWatchApp: App {
-    @StateObject private var store = WatchStore(defaults: Self.launchDefaults())
+    @StateObject private var store = Self.makeStore()
+
+    @MainActor
+    private static func makeStore() -> WatchStore {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--test-badge") {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [UpdateFixtureProtocol.self]
+            return WatchStore(defaults: launchDefaults(), releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
+        }
+        #endif
+        return WatchStore()
+    }
 
     private static func launchDefaults() -> UserDefaults {
         #if DEBUG
@@ -14,8 +26,9 @@ struct IPAWatchApp: App {
            let url = URL(string: "https://example.com/update") {
             defaults.set(false, forKey: "ipa-watch-periodic")
             defaults.set(false, forKey: "ipa-watch-notifications")
-            let app = TrackedApp(repo: "", installed: "1.0", latest: Release(tag: "2.0", url: url, assets: []),
-                                 channel: .stable, key: "ipa:test-badge", provider: .ipa, name: "Badge Test")
+            let app = TrackedApp(repo: "ipa-watch-fixture/test-app", installed: "1.0",
+                                 latest: Release(tag: "1.0", url: url, assets: [], checked: .now, channel: .stable),
+                                 channel: .stable, provider: .github, name: "Badge Test")
             defaults.set(try? JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
             return defaults
         }
@@ -59,6 +72,9 @@ final class WatchAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         await MainActor.run {
             if identifier == SystemNotificationDelivery.testID {
                 NotificationCenter.default.post(name: SystemNotificationDelivery.testDelivered, object: nil)
+            } else if notification.request.content.userInfo["updateAppID"] != nil {
+                NotificationCenter.default.post(name: SystemNotificationDelivery.updateDelivered,
+                                                object: notification.request.content.title)
             }
         }
         return [.banner, .list, .sound]
@@ -75,6 +91,20 @@ final class WatchStore: ObservableObject {
     @Published private(set) var blockedUntil: Date?
     @Published private(set) var checkingAll = false
     @Published private(set) var automatic = true
+    struct CheckProgress {
+        let total: Int
+        var completed = 0
+        var failures = 0
+        var firstError: String?
+        var active = true
+    }
+
+    @Published private(set) var deliveredUpdateName: String?
+    @Published private(set) var checkProgress: CheckProgress?
+    @Published private(set) var lastSuccessfulCheck: Date?
+    @Published private(set) var testingToken = false
+    @Published private(set) var tokenQuota: ReleaseClient.TokenQuota?
+    @Published private(set) var tokenTestError: String?
     @Published private(set) var updateDestination: String?
     @Published private(set) var notifications = false
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
@@ -90,7 +120,7 @@ final class WatchStore: ObservableObject {
     private let authenticatedResetKey = "ipa-watch-authenticated-reset"
     private let defaults: UserDefaults
     private let notificationDelivery: NotificationDelivery
-    private let client = ReleaseClient()
+    private let client: ReleaseClient
     private let sources = SourceClient()
     private let websites = WebsiteClient()
     private var anonymousReset: Date?
@@ -106,8 +136,10 @@ final class WatchStore: ObservableObject {
 
     var updateCount: Int { apps.filter(\.hasUpdate).count }
 
-    init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil) {
+    init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil,
+         releaseClient: ReleaseClient? = nil) {
         self.defaults = defaults
+        self.client = releaseClient ?? ReleaseClient()
         self.notificationDelivery = notificationDelivery ?? SystemNotificationDelivery()
         if let data = defaults.data(forKey: storageKey) {
             do { apps = try JSONDecoder().decode([TrackedApp].self, from: data) }
@@ -122,6 +154,8 @@ final class WatchStore: ObservableObject {
         automatic = defaults.object(forKey: "ipa-watch-periodic") as? Bool ?? true
         notifications = defaults.bool(forKey: "ipa-watch-notifications")
         lastPeriodic = defaults.object(forKey: "ipa-watch-last-periodic") as? Date
+        lastSuccessfulCheck = (defaults.object(forKey: "ipa-watch-last-success") as? Date) ??
+            apps.compactMap { $0.release?.checked }.max()
         for index in apps.indices where apps[index].channel == nil {
             apps[index].channel = .stable
             if let latest = apps[index].latest, !ReleaseChannel.stable.matches(latest.tag) {
@@ -502,7 +536,9 @@ final class WatchStore: ObservableObject {
     }
 
     func setToken(_ token: String?) {
-        guard pending.isEmpty else { return }
+        guard pending.isEmpty, !testingToken else { return }
+        tokenQuota = nil
+        tokenTestError = nil
         guard GitHubToken.save(token) else { notice = "keychain"; return }
         notice = nil
         hasToken = token != nil
@@ -513,7 +549,17 @@ final class WatchStore: ObservableObject {
         scheduleRetry()
     }
 
-    func check(_ id: String) async {
+    func testToken() async {
+        guard hasToken, !testingToken else { return }
+        testingToken = true
+        tokenQuota = nil
+        tokenTestError = nil
+        defer { testingToken = false }
+        do { tokenQuota = try await client.testToken() }
+        catch { tokenTestError = (error as? WatchError)?.rawValue ?? "failed" }
+    }
+
+    func check(_ id: String, refresh: Bool = false) async {
         guard let app = apps.first(where: { $0.id == id }), app.canCheck, pending.insert(id).inserted else { return }
         errors[id] = nil
         defer {
@@ -525,17 +571,18 @@ final class WatchStore: ObservableObject {
         var websiteMetadata: WebsiteRelease?
         var websiteUnavailable = false
         if let url = app.sourceURL, app.kind == .website {
-            do { websiteMetadata = try await websites.check(url, direct: app.websiteDirect == true) }
+            do { websiteMetadata = try await websites.check(url, direct: app.websiteDirect == true, refresh: refresh) }
             catch { websiteUnavailable = true }
             result = ReleaseResult()
         } else if let url = app.sourceURL, app.kind == .source {
             do {
-                sourceMetadata = try await sources.read(url).first { $0.bundleId?.lowercased() == app.bundleId?.lowercased() }
+                sourceMetadata = try await sources.read(url, refresh: refresh && !checkedSourceURLs.contains(url)).first { $0.bundleId?.lowercased() == app.bundleId?.lowercased() }
+                if checkingAll { checkedSourceURLs.insert(url) }
                 if let entry = sourceMetadata, let release = entry.latest { result = ReleaseResult(release: release) }
                 else { result = ReleaseResult(warning: .missing) }
             } catch { result = ReleaseResult(warning: .failed) }
         } else {
-            result = await client.check(app.repo, cached: app.latest, feed: app.feed, channel: app.selectedChannel)
+            result = await client.check(app.repo, cached: app.latest, feed: app.feed, channel: app.selectedChannel, refresh: refresh)
         }
         guard !Task.isCancelled else { return }
         blockedUntil = client.blockedUntil
@@ -571,7 +618,14 @@ final class WatchStore: ObservableObject {
             apps[index].name = found.url.pathComponents[2]
                 .replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
         }
-        errors[id] = websiteUnavailable ? "website-unavailable" : result.warning?.rawValue
+        if let checked = (result.release ?? result.feed)?.checked ??
+            websiteMetadata.flatMap({ $0.version == nil ? nil : $0.checked }),
+           lastSuccessfulCheck.map({ $0 < checked }) ?? true {
+            lastSuccessfulCheck = checked
+            defaults.set(checked, forKey: "ipa-watch-last-success")
+        }
+        errors[id] = websiteUnavailable ? "website-unavailable" :
+            websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue
         apps[index].retry = result.warning == .limited
         save()
         if result.release != nil || result.feed != nil || websiteMetadata?.version != nil {
@@ -580,7 +634,7 @@ final class WatchStore: ObservableObject {
     }
 
     func checkAll() async {
-        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id))
+        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true)
     }
 
     func setMonitoring(_ id: String, enabled: Bool) {
@@ -599,6 +653,7 @@ final class WatchStore: ObservableObject {
     }
 
     func clearUpdateDestination() { updateDestination = nil }
+    func updateDelivered(_ name: String) { deliveredUpdateName = name }
 
     func setActive(_ active: Bool) {
         isActive = active
@@ -611,15 +666,41 @@ final class WatchStore: ObservableObject {
         Task { await scheduleBackground() }
     }
 
-    private func checkBatch(_ ids: [String]) async {
+    private var checkedSourceURLs = Set<URL>()
+
+    private func checkBatch(_ ids: [String], refresh: Bool = false) async {
         guard !checkingAll else { return }
+        if ids.isEmpty {
+            if refresh { checkProgress = CheckProgress(total: 0, active: false) }
+            return
+        }
         checkingAll = true
+        checkedSourceURLs.removeAll()
+        var progress = CheckProgress(total: ids.count)
+        checkProgress = progress
+        defer {
+            progress.active = false
+            checkProgress = Task.isCancelled ? nil : progress
+            checkingAll = false
+            checkedSourceURLs.removeAll()
+            scheduleRetry()
+        }
         for id in ids {
             if Task.isCancelled { break }
-            await check(id)
+            if pending.contains(id) {
+                while pending.contains(id), !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            } else {
+                await check(id, refresh: refresh)
+            }
+            if let error = errors[id] {
+                progress.failures += 1
+                if progress.firstError == nil { progress.firstError = error }
+            }
+            progress.completed += 1
+            checkProgress = progress
         }
-        checkingAll = false
-        scheduleRetry()
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -748,7 +829,7 @@ final class WatchStore: ObservableObject {
         guard automatic, !checkingAll, pending.isEmpty, apps.contains(where: \.monitorsUpdates),
               lastPeriodic.map({ Date().timeIntervalSince($0) >= minimumInterval }) ?? true else { return }
         let start = Date()
-        await checkAll()
+        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id))
         guard !Task.isCancelled else { return }
         lastPeriodic = start
         defaults.set(start, forKey: "ipa-watch-last-periodic")
@@ -805,3 +886,21 @@ final class WatchStore: ObservableObject {
         }
     }
 }
+
+#if DEBUG
+private final class UpdateFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "api.github.com" && request.url?.path == "/repos/ipa-watch-fixture/test-app/releases"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200,
+            httpVersion: nil, headerFields: ["Content-Type": "application/json"]) else { return }
+        let payload = #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/test-app/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(payload.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+#endif

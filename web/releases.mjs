@@ -99,23 +99,40 @@ export class ReleaseClient {
     this.blockedUntil = 0;
   }
 
-  check(repo, cached, feed, channel = 'stable') {
+  async testToken() {
+    if (!this.#token) throw releaseError('unauthorized');
+    const response = await this.fetcher('https://api.github.com/rate_limit', {
+      headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + this.#token },
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000)
+    });
+    if (response.status === 401) throw releaseError('unauthorized');
+    if (response.status === 429 || response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0') {
+      throw releaseError('limited');
+    }
+    if (response.status === 403) throw releaseError('forbidden');
+    if (!response.ok) throw releaseError('failed');
+    const quota = (await response.json()).resources?.core;
+    if (!quota || ![quota.limit, quota.remaining, quota.reset].every(Number.isFinite)) throw releaseError('failed');
+    return quota;
+  }
+
+  check(repo, cached, feed, channel = 'stable', refresh = false) {
     const canonical = repository(repo);
     if (!canonical || !channels.includes(channel)) return Promise.reject(releaseError('missing'));
     const key = canonical + ':' + channel;
     if (this.#pending.has(key)) return this.#pending.get(key);
-    const work = this.#queue.then(() => this.#check(canonical, cached, feed, channel));
+    const work = this.#queue.then(() => this.#check(canonical, cached, feed, channel, refresh));
     this.#queue = work.catch(() => {});
     const tracked = work.finally(() => this.#pending.delete(key));
     this.#pending.set(key, tracked);
     return tracked;
   }
 
-  async #check(repo, cached, feed, channel) {
+  async #check(repo, cached, feed, channel, refresh) {
     const now = this.clock();
     if (this.blockedUntil <= now) this.blockedUntil = 0;
     const current = cached?.channel === channel ? cached : undefined;
-    if (fresh(current, now, apiTTL)) return { release: current };
+    if (!refresh && fresh(current, now, apiTTL)) return { release: current };
     let warning;
     try {
       if (this.blockedUntil > now) throw releaseError('limited', this.blockedUntil);

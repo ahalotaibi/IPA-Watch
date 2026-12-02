@@ -119,14 +119,42 @@ final class ReleaseClient {
         blockedUntil = token == nil ? anonymousReset : nil
     }
 
-    func check(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel) async -> ReleaseResult {
+    struct TokenQuota: Decodable {
+        let limit: Int
+        let remaining: Int
+        let reset: Double
+    }
+
+    func testToken() async throws -> TokenQuota {
+        guard let token, !token.isEmpty else { throw WatchError.unauthorized }
+        struct Resources: Decodable {
+            struct Limits: Decodable { let core: TokenQuota }
+            let resources: Limits
+        }
+        let url = URL(string: "https://api.github.com/rate_limit")!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.url?.host == "api.github.com" else { throw WatchError.failed }
+        switch http.statusCode {
+        case 200: return try JSONDecoder().decode(Resources.self, from: data).resources.core
+        case 401: throw WatchError.unauthorized
+        case 429: throw WatchError.limited
+        case 403: throw http.value(forHTTPHeaderField: "x-ratelimit-remaining") == "0" ? WatchError.limited : WatchError.forbidden
+        default: throw WatchError.failed
+        }
+    }
+
+    func check(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel,
+               refresh: Bool = false) async -> ReleaseResult {
         guard let repo = repository(repo) else { return ReleaseResult(warning: .missing) }
         let key = repo + ":" + channel.rawValue
         if let existing = pending[key] { return await existing.value }
         let previous = lastRequest
         let task = Task {
             if let previous { _ = await previous.value }
-            return await resolve(repo, cached: cached, feed: feed, channel: channel)
+            return await resolve(repo, cached: cached, feed: feed, channel: channel, refresh: refresh)
         }
         pending[key] = task
         lastRequest = task
@@ -140,11 +168,11 @@ final class ReleaseClient {
         return result
     }
 
-    private func resolve(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel) async -> ReleaseResult {
+    private func resolve(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel, refresh: Bool) async -> ReleaseResult {
         let now = clock()
         if let blockedUntil, blockedUntil <= now { self.blockedUntil = nil }
         let current = cached?.channel == channel ? cached : nil
-        if let cached = current, let checked = cached.checked, (0..<900).contains(now.timeIntervalSince(checked)) {
+        if !refresh, let cached = current, let checked = cached.checked, (0..<900).contains(now.timeIntervalSince(checked)) {
             return ReleaseResult(release: cached)
         }
         let warning: WatchError

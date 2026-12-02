@@ -165,3 +165,14 @@
 "palette-orange" = "برتقالي";
 "palette-cyan" = "سماوي";
 "palette-black" = "أسود";
+
+"check-no-apps" = "ما فيه تطبيقات مفعّل لها الفحص. أضف تطبيق أو فعّل مراقبته.";
+"check-last-success" = "آخر فحص ناجح";
+"test-token" = "اختبار التوكن";
+"token-reset" = "تتجدّد الحصة";
+"Checking %lld of %lld apps" = "جاري فحص %lld من %lld تطبيق";
+"Checked %lld apps · %lld updates" = "تم فحص %lld تطبيق · %lld تحديث";
+"%lld checks need attention" = "هناك %lld فحص يحتاج مراجعة";
+"GitHub authenticated · %lld of %lld requests remaining" = "تم التحقق من GitHub · %lld من %lld طلب متبقي";
+
+"Update alert sent for %@" = "تم إرسال تنبيه التحديث لتطبيق %@";

@@ -382,3 +382,30 @@ test('RyukGram source and GitHub keep tweak, Instagram and build independent', a
   assert.equal(installationStatus(github, { tag: 'v1.6.0', baseVersion: '456.0.0' }), 'update');
   assert.equal(releaseVersions(github, { tag: 'v1.6.0' }).base, null);
 });
+
+test('manual refresh revalidates a fresh release and the token test only returns quota', async () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  let calls = 0;
+  const client = new ReleaseClient(async (url, options) => {
+    calls++;
+    if (url.endsWith('/rate_limit')) {
+      assert.equal(options.headers.Authorization, 'Bearer fixture-value');
+      assert.equal(options.redirect, 'error');
+      return new Response(JSON.stringify({ resources: { core: { limit: 5000, remaining: 4921, reset: 1767229200 } } }));
+    }
+    assert.equal(options.headers['If-None-Match'], '"fixture"');
+    return new Response(null, { status: 304 });
+  }, () => now);
+  client.setToken('fixture-value');
+  assert.equal((await client.testToken()).remaining, 4921);
+  const cached = { tag: 'v1.0', etag: '"fixture"', checked: new Date(now - 1000).toISOString(),
+    channel: 'stable', assets: [], url: 'https://github.com/example/app/releases/tag/v1.0' };
+  await client.check('example/app', cached, null, 'stable');
+  assert.equal(calls, 1);
+  const result = await client.check('example/app', cached, null, 'stable', true);
+  assert.equal(calls, 2);
+  assert.equal(result.release.checked, new Date(now).toISOString());
+  const rejected = new ReleaseClient(async () => new Response(null, { status: 401 }));
+  rejected.setToken('fixture-rejected');
+  await assert.rejects(() => rejected.testToken(), /unauthorized/);
+});

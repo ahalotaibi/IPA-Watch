@@ -76,8 +76,10 @@
 <label><span id="token-label"></span><input id="token" type="password" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256"></label>
 <button id="token-save" type="submit"></button>
 <button id="token-remove" type="button"></button>
+<button id="test-token" type="button"></button>
 </form>
-<p id="token-state" role="status"></p></details>
+<p id="token-state" role="status"></p>
+<p id="token-test-state" role="status"></p></details>
 <label class="setting"><input type="checkbox" id="automatic"><span id="automatic-label"></span></label>
 <button id="notifications" type="button" hidden></button>
 <p id="notifications-state" role="status"></p>
@@ -102,6 +104,8 @@
 <option value="all"></option><option value="github"></option><option value="catalog"></option>
 <option value="file"></option><option value="link"></option><option value="website"></option><option value="inventory"></option>
 </select></label>
+<div aria-live="polite"><progress id="check-progress" hidden></progress>
+<p id="check-summary"></p><p id="check-errors"></p><p id="check-last"></p></div>
 <p id="empty"></p>
 <ul id="list"></ul>
 </section>
