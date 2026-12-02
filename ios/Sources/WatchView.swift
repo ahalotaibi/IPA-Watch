@@ -45,6 +45,8 @@ struct WatchView: View {
     @State private var backupDocument: WatchBackup?
     @State private var exportingBackup = false
     @FocusState private var field: Field?
+    @State private var aiEmptyAppID: String?
+    @State private var catalogSearch: [String: String] = [:]
     @State private var page = Page.apps
     @State private var repo = ""
     @State private var installed = ""
@@ -573,7 +575,11 @@ struct WatchView: View {
             Text(LocalizedStringKey(store.notificationAccess.summaryKey))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("ipa-watch-notification-permission")
-            Text(LocalizedStringKey(store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
+            Toggle("home-screen-badge", isOn: Binding(
+                get: { store.homeScreenBadge }, set: { store.setHomeScreenBadge($0) }
+            ))
+            .accessibilityIdentifier("ipa-watch-enable-home-screen-badge")
+            Text(LocalizedStringKey(store.homeScreenBadge && store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
                 .accessibilityIdentifier("ipa-watch-system-badge")
@@ -740,7 +746,7 @@ struct WatchView: View {
         ForEach(groups.keys.sorted(), id: \.self) { key in
             let apps = groups[key] ?? []
             DisclosureGroup {
-                ForEach(apps) { app in catalogRow(app) }
+                catalogSearchResults(apps, key: key)
                 Button("remove-catalog", role: .destructive) { pendingCatalogRemoval = key }
                     .buttonStyle(.borderless)
             } label: {
@@ -749,7 +755,7 @@ struct WatchView: View {
         }
         if !local.isEmpty {
             DisclosureGroup {
-                ForEach(local) { app in catalogRow(app) }
+                catalogSearchResults(local, key: "local-ipa")
             } label: {
                 Label("local-catalog", systemImage: "tray.and.arrow.down")
                     .font(.title3.weight(.semibold))
@@ -759,6 +765,23 @@ struct WatchView: View {
             Text("empty-sources").foregroundStyle(.secondary)
         }
         if store.notice == "already-tracked" { Text("already-tracked").foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder
+    private func catalogSearchResults(_ apps: [TrackedApp], key: String) -> some View {
+        let query = (catalogSearch[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let results = apps.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
+        TextField("search-apps", text: Binding(
+            get: { catalogSearch[key] ?? "" },
+            set: { catalogSearch[key] = $0.isEmpty ? nil : $0 }
+        ))
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        if results.isEmpty {
+            Text("catalog-search-empty").foregroundStyle(.secondary)
+        } else {
+            ForEach(results) { app in catalogRow(app) }
+        }
     }
 
     private func catalogRow(_ app: TrackedApp) -> some View {
@@ -1059,6 +1082,24 @@ struct WatchView: View {
                     ProgressView("finding-source")
                 } else if store.sourceSuggestions[id]?.isEmpty == true {
                     Text("no-discovery-match")
+                }
+                if let results = store.sourceSuggestions[id],
+                   !results.contains(where: { $0.reliable && $0.release != nil }),
+                   !store.findingSources.contains(id) {
+                    Section {
+                        Button("search-with-ai") {
+                            Task { aiEmptyAppID = await store.findUpdateSourceWithAI(id) ? nil : id }
+                        }
+                        .disabled(SourceDiscovery.aiEndpoint(enabled: aiSourceEnabled, input: aiSourceEndpoint) == nil ||
+                                  store.apps.first(where: { $0.id == id })?.bundleId == nil)
+                        if SourceDiscovery.aiEndpoint(enabled: aiSourceEnabled, input: aiSourceEndpoint) == nil {
+                            Text("ai-not-configured").foregroundStyle(.secondary)
+                        } else if store.apps.first(where: { $0.id == id })?.bundleId == nil {
+                            Text("ai-no-identity").foregroundStyle(.secondary)
+                        } else if aiEmptyAppID == id {
+                            Text("ai-no-results").foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 ForEach(store.sourceSuggestions[id] ?? []) { candidate in
                     VStack(alignment: .leading, spacing: 8) {

@@ -254,3 +254,12 @@
 "ai-source-help" = "Optional. Sends the app name, bundle ID and developer to your endpoint when regular discovery cannot verify a source.";
 
 "review-update-sources" = "Review update sources";
+
+"search-with-ai" = "Search with AI";
+"ai-not-configured" = "AI not configured. Enable AI source suggestions and enter an HTTPS endpoint in Settings › Advanced settings.";
+"ai-no-identity" = "AI search requires an app bundle ID.";
+"ai-no-results" = "AI search returned no verified suggestions. Check your service or enter a source manually.";
+
+"catalog-search-empty" = "No apps found";
+
+"home-screen-badge" = "Home Screen Badge";

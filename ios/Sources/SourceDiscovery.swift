@@ -216,10 +216,29 @@ final class SourceDiscovery {
         }
     }
 
+    static func aiEndpoint(enabled: Bool, input: String) -> URL? {
+        guard enabled, let endpoint = publicURL(input), endpoint.query == nil, endpoint.fragment == nil else { return nil }
+        return endpoint
+    }
+
+    func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
+                    websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
+        var results: [DiscoveryCandidate] = []
+        for url in await aiLinks(for: app) {
+            let verified = await find(app, items: items, input: url.absoluteString, catalogs: catalogs,
+                                      websites: websites, releases: releases)
+            for var candidate in verified where !results.contains(where: { $0.url == candidate.url }) {
+                candidate.reliable = false
+                results.append(candidate)
+            }
+        }
+        return results
+    }
+
     private func aiLinks(for app: TrackedApp) async -> [URL] {
-        guard defaults.bool(forKey: "ipa-watch-ai-source-enabled"), let id = app.bundleId,
-              let endpoint = defaults.string(forKey: "ipa-watch-ai-source-endpoint").flatMap({ publicURL($0) }),
-              endpoint.query == nil, endpoint.fragment == nil else { return [] }
+        guard let id = app.bundleId,
+              let endpoint = Self.aiEndpoint(enabled: defaults.bool(forKey: "ipa-watch-ai-source-enabled"),
+                  input: defaults.string(forKey: "ipa-watch-ai-source-endpoint") ?? "") else { return [] }
         var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
@@ -327,17 +346,6 @@ final class SourceDiscovery {
             results.append(DiscoveryCandidate(kind: .website, url: url, name: site.name ?? app.displayName,
                 developer: nil, iconURL: nil, release: Release(tag: version, url: url, assets: []),
                 reliable: false, bundleID: bundleID))
-        }
-        if manual.isEmpty, !results.contains(where: { $0.reliable && $0.release != nil }) {
-            for url in await aiLinks(for: app) {
-                let verified = await find(app, items: items, input: url.absoluteString, catalogs: catalogs,
-                                          websites: websites, releases: releases)
-                for candidate in verified where !results.contains(where: { $0.url == candidate.url }) {
-                    var review = candidate
-                    review.reliable = false
-                    results.append(review)
-                }
-            }
         }
         var seen = Set<URL>()
         let installed = VersionParts(app.installed)?.version

@@ -105,6 +105,43 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(store.apps.first?.name, "Demo Watch")
     }
 
+    @MainActor
+    func testHomeScreenBadgePreferenceClearsIconAndKeepsUpdateAlerts() async throws {
+        let defaults = try makeDefaults()
+        let delivery = FakeNotifications()
+        delivery.access = FakeNotifications.allowed
+        defaults.set(true, forKey: "ipa-watch-notifications")
+        let app = trackedApp(installed: "1.0", latest: "2.0")
+        defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults, notificationDelivery: delivery)
+
+        XCTAssertTrue(store.homeScreenBadge)
+        await store.syncNotifications().value
+        store.setHomeScreenBadge(false)
+        await store.syncNotifications().value
+        XCTAssertEqual(delivery.badges, [1, 0])
+        XCTAssertEqual(store.updateCount, 1)
+        XCTAssertTrue(store.notifications)
+
+        let reopened = WatchStore(defaults: defaults, notificationDelivery: delivery)
+        XCTAssertFalse(reopened.homeScreenBadge)
+        await reopened.syncNotifications(alerting: [app.id]).value
+        XCTAssertEqual(delivery.badges.last, 0)
+        XCTAssertEqual(delivery.submittedVersions, ["2.0"])
+        XCTAssertEqual(reopened.updateCount, 1)
+
+        delivery.access = NotificationAccess(authorization: .authorized, alerts: true,
+                                             notificationCenter: true, badges: false)
+        let writesWhileDisabled = delivery.badges.count
+        reopened.setHomeScreenBadge(true)
+        await reopened.syncNotifications().value
+        XCTAssertEqual(delivery.badges.count, writesWhileDisabled)
+        delivery.access = FakeNotifications.allowed
+        await reopened.syncNotifications().value
+        XCTAssertEqual(delivery.badges.last, 1)
+        XCTAssertTrue(WatchStore(defaults: defaults, notificationDelivery: delivery).homeScreenBadge)
+    }
+
     private func makeDefaults() throws -> UserDefaults {
         try XCTUnwrap(UserDefaults(suiteName: "IPAWatch.NotificationTests." + UUID().uuidString))
     }

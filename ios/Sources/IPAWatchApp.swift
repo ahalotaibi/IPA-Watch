@@ -107,6 +107,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var tokenTestError: String?
     @Published private(set) var updateDestination: String?
     @Published private(set) var notifications = false
+    @Published private(set) var homeScreenBadge = true
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
     @Published private(set) var notificationActionInProgress = false
     @Published private(set) var testNotificationStatus: String?
@@ -159,6 +160,7 @@ final class WatchStore: ObservableObject {
         blockedUntil = client.blockedUntil
         automatic = defaults.object(forKey: "ipa-watch-periodic") as? Bool ?? true
         notifications = defaults.bool(forKey: "ipa-watch-notifications")
+        homeScreenBadge = defaults.object(forKey: "ipa-watch-home-screen-badge") as? Bool ?? true
         lastPeriodic = defaults.object(forKey: "ipa-watch-last-periodic") as? Date
         lastSuccessfulCheck = (defaults.object(forKey: "ipa-watch-last-success") as? Date) ??
             apps.compactMap { $0.release?.checked }.max()
@@ -504,6 +506,20 @@ final class WatchStore: ObservableObject {
                 automaticallyLinkedImportedAppID = id
             }
         }
+    }
+
+    func findUpdateSourceWithAI(_ id: String) async -> Bool {
+        guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return false }
+        defer { findingSources.remove(id) }
+        let results = await discovery.findWithAI(app, items: apps, catalogs: sources,
+                                                  websites: websites, releases: client)
+        guard apps.contains(where: { $0.id == id }) else { return false }
+        var suggestions = sourceSuggestions[id] ?? []
+        suggestions.append(contentsOf: results.filter { candidate in
+            !suggestions.contains(where: { $0.url == candidate.url })
+        })
+        sourceSuggestions[id] = suggestions
+        return !results.isEmpty
     }
 
     func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> [DiscoveryCandidate] {
@@ -1048,6 +1064,12 @@ final class WatchStore: ObservableObject {
         else { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID) }
     }
 
+    func setHomeScreenBadge(_ enabled: Bool) {
+        homeScreenBadge = enabled
+        defaults.set(enabled, forKey: "ipa-watch-home-screen-badge")
+        syncNotifications()
+    }
+
     func setNotifications(_ enabled: Bool) async {
         guard !notificationActionInProgress else { return }
         notifications = enabled
@@ -1113,7 +1135,7 @@ final class WatchStore: ObservableObject {
             queuedAlerts.removeAll()
             let access = await notificationDelivery.settings()
             notificationAccess = access
-            let count = updateCount
+            let count = homeScreenBadge ? updateCount : 0
             if access.canBadge, count != lastBadge {
                 do {
                     try await notificationDelivery.setBadgeCount(count)
