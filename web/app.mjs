@@ -193,7 +193,7 @@ const originLabels = {
 };
 const libraryWords = {
   en: { findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
-    noReliableSource: 'No reliable update source found.', manualSource: 'Enter a source URL or GitHub repository',
+    noReliableSource: 'No source could be verified. Try the app’s official website, catalog, App Store link, or direct IPA link.', manualSource: 'Enter a source URL or GitHub repository',
     reviewSource: 'Identity needs review', catalogMatch: 'Matches the app name and publisher metadata',
     changeSource: 'Change Update Source', unlinkSource: 'Unlink update source', unlinkConfirm: 'Unlink this source and keep the app?',
     sourceConflict: 'Could not replace the source. Confirm the app identity and try again.',
@@ -207,7 +207,7 @@ const libraryWords = {
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
     selected: 'Import selected', cancel: 'Cancel', smart: 'GitHub, source, website or IPA link' },
   ar: { findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
-    noReliableSource: 'ما حصلنا مصدر تحديث موثوق.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
+    noReliableSource: 'ما قدرنا نتحقق من المصدر. جرّب رابط الموقع الرسمي أو الكتالوج أو App Store أو رابط IPA مباشر.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
     reviewSource: 'تأكّد من هوية التطبيق', catalogMatch: 'مطابق لاسم التطبيق وبيانات الناشر',
     changeSource: 'غيّر مصدر التحديث', unlinkSource: 'فك ربط مصدر التحديث', unlinkConfirm: 'تفك الربط وتحتفظ بالتطبيق؟',
     sourceConflict: 'تعذّر تغيير المصدر. تأكّد من هوية التطبيق وحاول مرة ثانية.',

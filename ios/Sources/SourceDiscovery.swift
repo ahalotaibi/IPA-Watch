@@ -198,6 +198,8 @@ final class SourceDiscovery {
               websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
         let manual = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let manualRepo = repository(manual)
+        let developerRepo = manual.isEmpty && app.developerURL?.host?.lowercased() == "github.com"
+            ? app.developerURL.flatMap { repository($0.absoluteString) } : nil
         let name = discoveryIdentity(app.displayName)
         let storedIdentity = Self.published[app.bundleId?.lowercased() ?? ""] ??
             (app.bundleId == nil && name == "stremio" ? Self.published["com.stremio.pal"] : nil)
@@ -215,27 +217,48 @@ final class SourceDiscovery {
             if let developer = app.developerURL, publicURL(developer.absoluteString) == nil {
                 knownURLs.removeAll { $0 == developer }
             }
-            for url in Set(knownURLs) { results += await inspect(url, app: app, catalogs: catalogs, websites: websites) }
+            for url in Set(knownURLs) where developerRepo == nil || repository(url.absoluteString) != developerRepo {
+                results += await inspect(url, app: app, catalogs: catalogs, websites: websites)
+            }
         }
         let repos: [Repository]
         if let knownRepo = known?.repo, manualRepo == nil || manualRepo == knownRepo,
            let url = URL(string: "https://github.com/" + knownRepo) {
             repos = [Repository(name: app.displayName, fullName: knownRepo, url: url,
                                 owner: .init(login: String(knownRepo.split(separator: "/")[0])))]
-        } else if let manualRepo {
-            repos = await github("repos/" + manualRepo)
+        } else if let selected = manualRepo ?? developerRepo {
+            repos = await github("repos/" + selected)
         } else if results.isEmpty {
             let cleaned = app.displayName.replacingOccurrences(of: #"[^\p{L}\p{N} -]"#, with: "", options: .regularExpression)
             var parts = URLComponents()
             parts.queryItems = [.init(name: "q", value: "\"\(cleaned.prefix(60))\" in:name"), .init(name: "per_page", value: "12")]
             repos = cleaned.count >= 2 ? await github("search/repositories?" + (parts.percentEncodedQuery ?? "")) : []
         } else { repos = [] }
-        for candidate in repos.filter({ supports($0, for: app, known: known) }).prefix(2) {
+        let eligible = repos.filter { candidate in
+            guard let repo = repository(candidate.fullName), candidate.privateRepo != true, candidate.archived != true,
+                  repository(candidate.url.absoluteString) == repo else { return false }
+            return supports(candidate, for: app, known: known) || (app.bundleId != nil &&
+                (repo == manualRepo || repo == developerRepo || discoveryIdentity(candidate.name) == name))
+        }
+        let prioritized = eligible.filter { supports($0, for: app, known: known) } +
+            eligible.filter { !supports($0, for: app, known: known) }
+        for candidate in prioritized.prefix(2) {
             guard let repo = repository(candidate.fullName) else { continue }
             let cached = releaseCache[repo]
             let release = await releases.check(repo, cached: cached?.release, feed: cached?.feed, channel: .stable)
             releaseCache[repo] = release
-            if release.release != nil || release.feed != nil || known != nil {
+            let supported = supports(candidate, for: app, known: known)
+            var packageMatched = false
+            if !supported, let found = release.release ?? release.feed {
+                for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(2) {
+                    if let metadata = try? await websites.check(asset.url, direct: true),
+                       matchesDiscoveryIdentity(app, bundle: metadata.bundleID, name: metadata.name) {
+                        packageMatched = true
+                        break
+                    }
+                }
+            }
+            if supported && (release.release != nil || release.feed != nil || known != nil) || packageMatched {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
                     release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo))

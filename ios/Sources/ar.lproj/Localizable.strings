@@ -192,7 +192,7 @@
 
 "find-source" = "ابحث عن مصدر تحديث";
 "finding-source" = "جاري البحث عن مصدر تحديث…";
-"no-discovery-match" = "ما حصلنا مصدر تحديث موثوق.";
+"no-discovery-match" = "ما قدرنا نتحقق من المصدر. جرّب رابط الموقع الرسمي أو الكتالوج أو App Store أو رابط IPA مباشر.";
 "manual-source-url" = "رابط مصدر أو مستودع GitHub";
 "discovery-identity-match" = "مطابق لاسم التطبيق وبيانات الناشر";
 "review-discovery" = "تأكّد من هوية التطبيق";

@@ -635,3 +635,26 @@ test('MovieBox Pro import identity prefers the direct link and excludes a distin
   assert.equal(restarted.monitorUpdates, true);
   assert.deepEqual(restarted.notifiedReleases, ['1.0']);
 });
+
+test('source discovery verifies the published IPA when GitHub maintainer information differs', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const app = { name: 'Example Viewer', bundleId: 'com.example.viewer', developerName: 'Example Studio' };
+  const repo = { name: 'viewer-ios', full_name: 'community/viewer-ios',
+    html_url: 'https://github.com/community/viewer-ios', owner: { login: 'community' } };
+  const matchedURL = repo.html_url + '/releases/download/v2/Viewer.ipa';
+  const rejected = { name: 'Different App', bundleId: app.bundleId, version: '2' };
+  for (const [metadata, expected] of [[rejected, 0], [{ ...app, version: '2' }, 1]]) {
+    const discovery = new SourceDiscovery({
+      catalogs: null, websites: { check: async (url, direct) => {
+        assert.equal(url, matchedURL);
+        assert.equal(direct, true);
+        return metadata;
+      }},
+      releases: { check: async () => ({ release: { tag: '2', assets: [{ name: 'Viewer.ipa', url: matchedURL }] } }) },
+      fetcher: async () => Response.json(repo)
+    });
+    const found = await discovery.find(app, [], repo.html_url);
+    assert.equal(found.length, expected);
+    if (expected) assert.equal(found[0].reliable, false);
+  }
+});

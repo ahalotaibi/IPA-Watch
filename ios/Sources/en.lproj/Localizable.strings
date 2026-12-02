@@ -190,7 +190,7 @@
 
 "find-source" = "Find Update Source";
 "finding-source" = "Looking for an update source…";
-"no-discovery-match" = "No reliable update source found.";
+"no-discovery-match" = "No source could be verified. Try the official website, catalog, App Store link, or direct IPA link.";
 "manual-source-url" = "Source URL or GitHub repository";
 "discovery-identity-match" = "Matches the app name and publisher metadata";
 "review-discovery" = "Identity needs review";

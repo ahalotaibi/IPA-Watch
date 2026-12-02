@@ -1,5 +1,5 @@
 import { githubURL, repository } from './core.mjs';
-import { publicURL } from './imports.mjs';
+import { isAppIPA, publicURL } from './imports.mjs';
 
 const verified = new Map([
   ['com.t4mag0.vidgrab', { name: 'vidgrab', repo: 'iamjhe08/vidgrab',
@@ -136,13 +136,14 @@ export class SourceDiscovery {
       (!app.bundleId && identity(appName) === 'stremio' ? verified.get('com.stremio.pal') : null);
     const authoritative = known?.name === identity(appName) ? known : null;
     const manualRepo = manual && repository(manual.trim());
+    const developerRepo = !manual && /^https:\/\/(?:www\.)?github\.com\//i.test(app.developerURL ?? '') && repository(app.developerURL);
     const manualURL = manual && publicURL(manual.trim());
     if (manual && !manualRepo) return manualURL ? this.#inspectURL(app, manualURL) : [];
     if (!manual) {
       result.push(...items.map(item => this.#catalogCandidate(app, item))
         .filter(candidate => candidate && candidate.url !== verified.get('com.stremio.pal').catalog));
       const urls = new Set([authoritative?.catalog, publicURL(app.developerURL)].filter(Boolean));
-      for (const url of urls) result.push(...await this.#inspectURL(app, url));
+      for (const url of urls) if (!developerRepo || repository(url) !== developerRepo) result.push(...await this.#inspectURL(app, url));
     }
     let repositories = [];
     if (authoritative?.repo && (!manualRepo || manualRepo === authoritative.repo)) {
@@ -150,12 +151,19 @@ export class SourceDiscovery {
         name: app.name, owner: { login: authoritative.repo.split('/')[0] } }];
     } else {
       const term = String(app.name ?? '').replace(/[^\p{L}\p{N} -]/gu, '').trim().slice(0, 60);
-      if (manualRepo) repositories = await this.#github('repos/' + manualRepo);
+      if (manualRepo || developerRepo) repositories = await this.#github('repos/' + (manualRepo || developerRepo));
       else if (!result.length && term.length >= 2) {
         repositories = await this.#github('search/repositories?' + new URLSearchParams({ q: '"' + term + '" in:name', per_page: '12' }));
       }
     }
-    for (const repo of repositories.filter(candidate => supportedRepository(app, candidate)).slice(0, 2)) {
+    const eligible = candidate => {
+      const canonical = repository(candidate.full_name ?? '');
+      return canonical && !candidate.private && !candidate.archived && githubURL(candidate.html_url) &&
+        repository(candidate.html_url) === canonical && (supportedRepository(app, candidate) ||
+          !!app.bundleId && (canonical === manualRepo || canonical === developerRepo || identity(candidate.name) === identity(appName)));
+    };
+    for (const repo of repositories.filter(eligible).sort((a, b) =>
+      Number(supportedRepository(app, b)) - Number(supportedRepository(app, a))).slice(0, 2)) {
       const canonical = repository(repo.full_name);
       let release;
       try {
@@ -164,7 +172,16 @@ export class SourceDiscovery {
         this.#releaseCache.set(canonical, update);
         release = update.release ?? update.feed;
       } catch {}
-      if (release || authoritative) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
+      let packageMatched = false;
+      if (release && !supportedRepository(app, repo)) {
+        for (const asset of (release.assets ?? []).filter(asset => isAppIPA(asset.name) && publicURL(asset.url)).slice(0, 2)) {
+          try {
+            const metadata = await this.websites.check(asset.url, true);
+            if (sameDiscoveryApp({ ...app, name: appName }, metadata)) { packageMatched = true; break; }
+          } catch {}
+        }
+      }
+      if (supportedRepository(app, repo) && (release || authoritative) || packageMatched) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
         developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release,
         reliable: authoritative?.repo === canonical });
       if (!manual && publicURL(repo.homepage)) result.push(...await this.#inspectURL(app, repo.homepage));
