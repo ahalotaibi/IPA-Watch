@@ -28,8 +28,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.2.1"
-        CURRENT_PROJECT_VERSION: 7
+        MARKETING_VERSION: "0.2.2"
+        CURRENT_PROJECT_VERSION: 8
         SWIFT_VERSION: "5.0"
   IPAWatchTests:
     type: bundle.unit-test
@@ -47,10 +47,20 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+  IPAWatchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: IPAWatch
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: IPAWatch
 schemes:
   IPAWatch:
     build:
       targets:
         IPAWatch: all
     test:
-      targets: [IPAWatchTests]
+      targets: [IPAWatchTests, IPAWatchUITests]

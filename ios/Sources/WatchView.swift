@@ -1,17 +1,30 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import UserNotifications
 
 struct WatchView: View {
     private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), attach(String) }
+    private enum Page: Hashable { case apps, settings }
+    private enum ImportMode: String, Identifiable {
+        case ipa, source
+        var id: Self { self }
+    }
     private struct SharedIPA: Identifiable {
         let url: URL
         var id: URL { url }
     }
+    private struct InstallConfirmation: Identifiable {
+        let id: String
+        let version: String
+    }
 
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @AppStorage("ipa-watch-aurora") private var aurora = true
     @FocusState private var field: Field?
+    @State private var page = Page.apps
     @State private var repo = ""
     @State private var installed = ""
     @State private var channel: ReleaseChannel = .stable
@@ -22,23 +35,62 @@ struct WatchView: View {
     @State private var directIPA = false
     @State private var websiteMode = false
     @State private var updatesOnly = false
-    @State private var filePicker = false
-    @State private var pickingIPA = false
+    @State private var importMode: ImportMode?
     @State private var attachID: String?
     @State private var attachedRepo = ""
     @State private var downloading = Set<URL>()
     @State private var sharedIPA: SharedIPA?
+    @State private var installConfirmation: InstallConfirmation?
 
     var body: some View {
+        TabView(selection: $page) {
+            appsPage
+                .tabItem { Label("all-apps", systemImage: "square.stack") }
+                .badge(store.updateCount)
+                .tag(Page.apps)
+            settingsPage
+                .tabItem { Label("settings", systemImage: "gearshape") }
+                .tag(Page.settings)
+        }
+        .tint(aurora ? AuroraBackground.accent : .accentColor)
+        .preferredColorScheme(aurora ? .dark : nil)
+        .task(id: scenePhase) { store.setActive(scenePhase == .active) }
+        .onChange(of: page) { _ in field = nil }
+        .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.testDelivered)) { _ in
+            store.confirmTestDelivery()
+        }
+        .sheet(item: $importMode) { mode in
+            ImportDocumentPicker(ipa: mode == .ipa) { urls in
+                importMode = nil
+                guard let urls else { return }
+                updatesOnly = false
+                Task { await store.importFiles(urls, isIPA: mode == .ipa) }
+            }
+        }
+        .sheet(item: $sharedIPA) { item in
+            ActivitySheet(file: item.url)
+                .presentationDetents([.medium, .large])
+        }
+        .alert(item: $installConfirmation) { item in
+            Alert(title: Text("mark-installed"),
+                  message: Text("confirm-installed \(item.version)"),
+                  primaryButton: .default(Text("mark-installed")) {
+                      store.markInstalled(item.id, version: item.version)
+                  },
+                  secondaryButton: .cancel())
+        }
+    }
+
+    private var appsPage: some View {
         NavigationStack {
             List {
-                addSection
-                importSection
-                settingsSection
-                trackedSection
+                addSection.listRowBackground(cardBackground)
+                importSection.listRowBackground(cardBackground)
+                trackedSection.listRowBackground(cardBackground)
             }
+            .scrollContentBackground(aurora ? .hidden : .visible)
+            .background { if aurora { AuroraBackground() } }
             .scrollDismissesKeyboard(.interactively)
-            .task(id: scenePhase) { store.setActive(scenePhase == .active) }
             .navigationTitle("IPA Watch")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -53,24 +105,35 @@ struct WatchView: View {
                     Button("done") { field = nil }
                 }
             }
-            .fileImporter(isPresented: $filePicker,
-                          allowedContentTypes: pickingIPA ? [UTType(filenameExtension: "ipa") ?? .data] : [.json],
-                          allowsMultipleSelection: pickingIPA) { result in
-                switch result {
-                case .success(let urls):
-                    let ipa = pickingIPA
-                    updatesOnly = false
-                    Task { await store.importFiles(urls, isIPA: ipa) }
-                case .failure:
-                    store.notice = pickingIPA ? "ipa-invalid" : "source-invalid"
-                }
-            }
-            .sheet(item: $sharedIPA) { item in
-                ActivitySheet(file: item.url)
-                    .presentationDetents([.medium, .large])
-            }
+            .toolbarBackground(aurora ? AuroraBackground.bar : Color(uiColor: .systemBackground), for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
         }
     }
+
+    private var settingsPage: some View {
+        NavigationStack {
+            List {
+                Section("appearance-settings") {
+                    Toggle("aurora-theme", isOn: $aurora)
+                }.listRowBackground(cardBackground)
+                notificationSection.listRowBackground(cardBackground)
+                settingsSection.listRowBackground(cardBackground)
+            }
+            .scrollContentBackground(aurora ? .hidden : .visible)
+            .background { if aurora { AuroraBackground() } }
+            .navigationTitle("settings")
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("done") { field = nil }
+                }
+            }
+            .toolbarBackground(aurora ? AuroraBackground.bar : Color(uiColor: .systemBackground), for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+        }
+    }
+
+    private var cardBackground: Color? { aurora ? AuroraBackground.card : nil }
 
     private var addSection: some View {
         Section {
@@ -145,6 +208,7 @@ struct WatchView: View {
                 Button("source-add", action: importURL)
                 Button("source-file") { selectFile(isIPA: false) }
                 Button("ipa-import") { selectFile(isIPA: true) }
+                    .accessibilityIdentifier("ipa-watch-import-ipa")
             }
             .disabled(store.importing)
             if store.importing {
@@ -154,12 +218,14 @@ struct WatchView: View {
                 if store.importFailed > 0 {
                     Text("\(store.importFailed) files could not be read").foregroundStyle(.secondary)
                 }
+            } else if store.notice == "source-invalid" || store.notice == "source-unavailable" {
+                Text(LocalizedStringKey(store.notice ?? "")).foregroundStyle(.secondary)
             }
         }
     }
 
     private var settingsSection: some View {
-        Section("settings") {
+        Section("github-settings") {
             DisclosureGroup("token") {
                 Text("token-help").font(.caption).foregroundStyle(.secondary)
                 SecureField("token", text: $tokenInput)
@@ -182,10 +248,6 @@ struct WatchView: View {
             }
             .disabled(store.checkingAll || !store.pending.isEmpty)
             Text(LocalizedStringKey(store.hasToken ? "token-set" : "token-unset")).foregroundStyle(.secondary)
-            Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
-            Toggle("notifications", isOn: Binding(get: { store.notifications }, set: { enabled in
-                Task { await store.setNotifications(enabled) }
-            }))
             if let reset = store.blockedUntil, reset > .now {
                 Text("GitHub API requests paused until \(reset.formatted(date: .abbreviated, time: .shortened))")
                     .foregroundStyle(.secondary)
@@ -193,8 +255,37 @@ struct WatchView: View {
         }
     }
 
+    private var notificationSection: some View {
+        Section("notification-settings") {
+            Toggle("notifications", isOn: Binding(get: { store.notifications }, set: { enabled in
+                Task { await store.setNotifications(enabled) }
+            }))
+            .disabled(store.notificationActionInProgress)
+            Text(LocalizedStringKey(store.notificationAccess.summaryKey))
+                .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("ipa-watch-notification-permission")
+            Text(LocalizedStringKey(store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button("test-notification") { Task { await store.testNotification() } }
+                .accessibilityIdentifier("ipa-watch-test-notification")
+                .disabled(store.notificationActionInProgress)
+            if let status = store.testNotificationStatus {
+                Text(LocalizedStringKey(status)).font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-test-status")
+            }
+            if store.notificationAccess.authorization != .notDetermined,
+               !store.notificationAccess.alerts || !store.notificationAccess.canBadge {
+                Button("open-notification-settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                }
+            }
+            Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
+            Text("background-check-help").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private var trackedSection: some View {
-        let count = store.apps.filter(\.hasUpdate).count
+        let count = store.updateCount
         let apps = updatesOnly ? store.apps.filter(\.hasUpdate) : store.apps
         return Section {
             Picker("app-list", selection: $updatesOnly) {
@@ -264,8 +355,15 @@ struct WatchView: View {
             } else if app.kind == .website, app.websiteChecked != nil {
                 Text("website-unknown").foregroundStyle(.secondary)
                 if let asset = app.websiteAsset {
-                    downloadButton(asset)
+                    downloadButton(asset, appID: app.id, version: nil)
                 }
+            }
+            if let version = app.markableVersion {
+                Button("mark-installed") {
+                    field = nil
+                    installConfirmation = InstallConfirmation(id: app.id, version: version)
+                }
+                .buttonStyle(.borderless)
             }
             if app.kind == .website, let url = app.sourceURL {
                 if app.release == nil { Link("website-open", destination: url).buttonStyle(.borderless) }
@@ -337,14 +435,14 @@ struct WatchView: View {
         }
         let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
         ForEach(assets.filter { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) { asset in
-            downloadButton(asset)
+            downloadButton(asset, appID: app.id, version: release.tag)
         }
     }
 
-    private func downloadButton(_ asset: Release.Asset) -> some View {
+    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?) -> some View {
         Button {
             field = nil
-            Task { await download(asset) }
+            Task { await download(asset, appID: appID, version: version) }
         } label: {
             if downloading.contains(asset.url) { ProgressView() }
             else { Label(asset.name, systemImage: "square.and.arrow.down") }
@@ -379,8 +477,7 @@ struct WatchView: View {
 
     private func selectFile(isIPA: Bool) {
         field = nil
-        pickingIPA = isIPA
-        filePicker = true
+        importMode = isIPA ? .ipa : .source
     }
 
     private func importURL() {
@@ -408,14 +505,81 @@ struct WatchView: View {
         }
     }
 
-    private func download(_ asset: Release.Asset) async {
+    private func download(_ asset: Release.Asset, appID: String, version: String?) async {
         guard downloading.insert(asset.url).inserted else { return }
         defer { downloading.remove(asset.url) }
-        do { sharedIPA = SharedIPA(url: try await downloadIPA(asset)) }
+        do {
+            let file = try await downloadIPA(asset)
+            store.recordDownload(for: appID, version: version)
+            sharedIPA = SharedIPA(url: file)
+        }
         catch { store.notice = "download-failed" }
     }
 }
 
+private struct AuroraBackground: View {
+    static let accent = Color(red: 0.36, green: 0.78, blue: 1)
+    static let card = Color(red: 0.09, green: 0.12, blue: 0.21)
+    static let bar = Color(red: 0.06, green: 0.08, blue: 0.15)
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.025, green: 0.042, blue: 0.09)
+            RadialGradient(colors: [Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65), .clear],
+                           center: .topTrailing, startRadius: 15, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48), .clear],
+                           center: .bottomLeading, startRadius: 12, endRadius: 360)
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                var ribbon = Path()
+                ribbon.move(to: CGPoint(x: -30, y: h * 0.77))
+                ribbon.addCurve(to: CGPoint(x: w + 35, y: h * 0.26),
+                                control1: CGPoint(x: w * 0.43, y: h * 0.99),
+                                control2: CGPoint(x: w * 0.59, y: h * 0.17))
+                let colors = [Color(red: 0.66, green: 0.36, blue: 1).opacity(0.48), Self.accent.opacity(0.22), .clear]
+                let shading = GraphicsContext.Shading.linearGradient(Gradient(colors: colors),
+                                                                      startPoint: .zero, endPoint: CGPoint(x: w, y: h * 0.75))
+                context.drawLayer { layer in
+                    layer.addFilter(.blur(radius: 22))
+                    layer.stroke(ribbon, with: shading, lineWidth: 32)
+                }
+                context.stroke(ribbon, with: shading, lineWidth: 1)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+struct ImportDocumentPicker: UIViewControllerRepresentable {
+    let ipa: Bool
+    let onSelect: ([URL]?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: ipa ? [.item] : [.json, .plainText, .data], asCopy: true)
+        picker.allowsMultipleSelection = ipa
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onSelect: ([URL]?) -> Void
+
+        init(onSelect: @escaping ([URL]?) -> Void) { self.onSelect = onSelect }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onSelect(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onSelect(nil)
+        }
+    }
+}
 private struct AppIcon: View {
     let app: TrackedApp
 

@@ -24,7 +24,11 @@ Both apps attempt the public GitHub Releases Atom feed during rate limits or con
 
 Under **GitHub settings**, you can use an optional fine-grained personal access token with read access to the release repositories. iOS stores it in the device’s Keychain. The web app keeps it in page memory over HTTPS and clears it on reload or close. Both apps send it only to GitHub’s REST API. Public checks work without a token.
 
-Periodic checks run about every 30 minutes while the apps are open. iOS can also grant background refresh time at its discretion. The PWA checks while open or when it returns to the foreground and uses browser notifications where permission and service workers are supported. It has no push server. Turn on the notification setting to receive alerts for newly detected updates.
+On iOS, the **Apps** tab holds tracked apps, updates, and imports. The **Settings** tab holds the Aurora theme, GitHub options, periodic checks, and notification controls. Enable update notifications and use **Test Notification** to verify delivery. The app shows the permissions iOS reports for alerts and Home Screen badges. Successful release checks notify once per app version, including while IPA Watch is open. The badge shows the number of apps with an available update.
+
+After downloading a verified release in the iOS app, **Mark as Installed** appears on that app’s card. Confirm it after signing and installing the update. IPA Watch records the version you downloaded and recalculates the badge and Updates list. An even newer release stays on the list.
+
+Periodic checks run about every 30 minutes while the apps are open. iOS decides when a background refresh can run. The PWA checks while open or when it returns to the foreground and uses browser notifications where permission and service workers are supported. It has no push server.
 
 ## Run on Windows
 

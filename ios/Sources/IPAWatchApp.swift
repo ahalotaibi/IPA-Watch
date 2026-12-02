@@ -25,7 +25,13 @@ final class WatchAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .list]
+        let identifier = notification.request.identifier
+        await MainActor.run {
+            if identifier == SystemNotificationDelivery.testID {
+                NotificationCenter.default.post(name: SystemNotificationDelivery.testDelivered, object: nil)
+            }
+        }
+        return [.banner, .list, .sound]
     }
 }
 
@@ -40,6 +46,9 @@ final class WatchStore: ObservableObject {
     @Published private(set) var checkingAll = false
     @Published private(set) var automatic = true
     @Published private(set) var notifications = false
+    @Published private(set) var notificationAccess = NotificationAccess.undetermined
+    @Published private(set) var notificationActionInProgress = false
+    @Published private(set) var testNotificationStatus: String?
     @Published private(set) var importing = false
     @Published private(set) var importCount: Int?
     @Published private(set) var importFailed = 0
@@ -47,6 +56,8 @@ final class WatchStore: ObservableObject {
     private let storageKey = "ipa-watch-v1"
     private let resetKey = "ipa-watch-anonymous-reset"
     private let authenticatedResetKey = "ipa-watch-authenticated-reset"
+    private let defaults: UserDefaults
+    private let notificationDelivery: NotificationDelivery
     private let client = ReleaseClient()
     private let sources = SourceClient()
     private let websites = WebsiteClient()
@@ -55,21 +66,30 @@ final class WatchStore: ObservableObject {
     private var periodicTask: Task<Void, Never>?
     private var isActive = false
     private var lastPeriodic: Date?
+    private var notificationTask: Task<Void, Never>?
+    private var queuedAlerts = Set<String>()
+    private var notificationSyncNeeded = false
+    private var lastBadge: Int?
+    private var backgroundSubmissionPending = false
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: storageKey) {
+    var updateCount: Int { apps.filter(\.hasUpdate).count }
+
+    init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil) {
+        self.defaults = defaults
+        self.notificationDelivery = notificationDelivery ?? SystemNotificationDelivery()
+        if let data = defaults.data(forKey: storageKey) {
             do { apps = try JSONDecoder().decode([TrackedApp].self, from: data) }
             catch { notice = "storage" }
         }
-        anonymousReset = UserDefaults.standard.object(forKey: resetKey) as? Date
+        anonymousReset = defaults.object(forKey: resetKey) as? Date
         let token = GitHubToken.load()
         hasToken = token != nil
         client.setToken(token, anonymousReset: anonymousReset)
-        if hasToken { client.blockedUntil = UserDefaults.standard.object(forKey: authenticatedResetKey) as? Date }
+        if hasToken { client.blockedUntil = defaults.object(forKey: authenticatedResetKey) as? Date }
         blockedUntil = client.blockedUntil
-        automatic = UserDefaults.standard.object(forKey: "ipa-watch-periodic") as? Bool ?? true
-        notifications = UserDefaults.standard.bool(forKey: "ipa-watch-notifications")
-        lastPeriodic = UserDefaults.standard.object(forKey: "ipa-watch-last-periodic") as? Date
+        automatic = defaults.object(forKey: "ipa-watch-periodic") as? Bool ?? true
+        notifications = defaults.bool(forKey: "ipa-watch-notifications")
+        lastPeriodic = defaults.object(forKey: "ipa-watch-last-periodic") as? Date
         for index in apps.indices where apps[index].channel == nil {
             apps[index].channel = .stable
             if let latest = apps[index].latest, !ReleaseChannel.stable.matches(latest.tag) {
@@ -80,9 +100,10 @@ final class WatchStore: ObservableObject {
         }
     }
 
-    private func save() {
-        do { UserDefaults.standard.set(try JSONEncoder().encode(apps), forKey: storageKey) }
+    private func save(syncBadge: Bool = true) {
+        do { defaults.set(try JSONEncoder().encode(apps), forKey: storageKey) }
         catch { notice = "storage" }
+        if syncBadge { syncNotifications() }
     }
 
     func add(_ input: String, installed: String, channel: ReleaseChannel) -> String? {
@@ -91,6 +112,7 @@ final class WatchStore: ObservableObject {
         notice = nil
         apps.append(TrackedApp(repo: repo, installed: installed, latest: nil, channel: channel))
         save()
+        Task { await scheduleBackground() }
         return repo
     }
 
@@ -104,6 +126,9 @@ final class WatchStore: ObservableObject {
         apps.removeAll { $0.id == id }
         errors[id] = nil
         save()
+        if !apps.contains(where: \.canCheck) {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
+        }
         scheduleRetry()
     }
 
@@ -135,12 +160,27 @@ final class WatchStore: ObservableObject {
         apps[index].provider = .github
         notice = nil
         save()
+        Task { await scheduleBackground() }
         return id
     }
 
     func useImportedVersion(_ id: String) {
         guard let app = apps.first(where: { $0.id == id }), let version = app.importedVersion else { return }
         edit(id, installed: version)
+    }
+
+    func recordDownload(for id: String, version: String?) {
+        guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].downloadedVersion = version
+        save()
+    }
+
+    func markInstalled(_ id: String, version: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }),
+              apps[index].markableVersion == version else { return }
+        apps[index].installed = version
+        apps[index].downloadedVersion = nil
+        save()
     }
 
     func importRepositories(_ input: String) async {
@@ -158,7 +198,7 @@ final class WatchStore: ObservableObject {
         }
         importing = true
         defer { importing = false }
-        do { finishImport(mergeSource(try await sources.read(url))) }
+        do { finishImport(mergeSource(try await sources.read(url)), alerting: true) }
         catch { notice = "source-unavailable" }
     }
 
@@ -176,6 +216,7 @@ final class WatchStore: ObservableObject {
                                provider: .website, name: canonical.host, sourceURL: canonical, websiteDirect: direct))
         notice = nil
         save()
+        Task { await scheduleBackground() }
         return id
     }
 
@@ -193,8 +234,12 @@ final class WatchStore: ObservableObject {
                           size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
                     return try Data(contentsOf: url)
                 }.value
-                finishImport(mergeSource(try sourceApps(data)))
-            } catch { notice = "source-invalid" }
+                finishImport(mergeSource(try sourceApps(data)), alerting: true)
+            } catch {
+                importCount = nil
+                importFailed = 0
+                notice = "source-invalid"
+            }
             return
         }
         var count = 0
@@ -239,11 +284,13 @@ final class WatchStore: ObservableObject {
         }
     }
 
-    private func finishImport(_ count: Int, failures: Int = 0) {
+    private func finishImport(_ count: Int, failures: Int = 0, alerting: Bool = false) {
         notice = nil
         importCount = count
         importFailed = failures
         save()
+        if alerting { syncNotifications(alerting: apps.filter(\.hasUpdate).map(\.id)) }
+        Task { await scheduleBackground() }
     }
 
     func changeChannel(_ id: String, to channel: ReleaseChannel) async {
@@ -263,7 +310,7 @@ final class WatchStore: ObservableObject {
         notice = nil
         hasToken = token != nil
         client.setToken(token, anonymousReset: anonymousReset)
-        UserDefaults.standard.removeObject(forKey: authenticatedResetKey)
+        defaults.removeObject(forKey: authenticatedResetKey)
         blockedUntil = client.blockedUntil
         errors.removeAll()
         scheduleRetry()
@@ -293,12 +340,13 @@ final class WatchStore: ObservableObject {
         } else {
             result = await client.check(app.repo, cached: app.latest, feed: app.feed, channel: app.selectedChannel)
         }
+        guard !Task.isCancelled else { return }
         blockedUntil = client.blockedUntil
         if hasToken {
-            UserDefaults.standard.set(blockedUntil, forKey: authenticatedResetKey)
+            defaults.set(blockedUntil, forKey: authenticatedResetKey)
         } else {
             anonymousReset = blockedUntil
-            UserDefaults.standard.set(anonymousReset, forKey: resetKey)
+            defaults.set(anonymousReset, forKey: resetKey)
         }
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
         if let sourceMetadata {
@@ -328,6 +376,9 @@ final class WatchStore: ObservableObject {
         errors[id] = websiteUnavailable ? "website-unavailable" : result.warning?.rawValue
         apps[index].retry = result.warning == .limited
         save()
+        if result.release != nil || result.feed != nil || websiteMetadata?.version != nil {
+            await syncNotifications(alerting: [id]).value
+        }
     }
 
     func checkAll() async {
@@ -339,8 +390,10 @@ final class WatchStore: ObservableObject {
         scheduleRetry()
         schedulePeriodic()
         if active {
-            Task { await scheduleBackground() }
+            lastBadge = nil
+            syncNotifications()
         }
+        Task { await scheduleBackground() }
     }
 
     private func checkBatch(_ ids: [String]) async {
@@ -356,18 +409,102 @@ final class WatchStore: ObservableObject {
 
     func setAutomatic(_ enabled: Bool) {
         automatic = enabled
-        UserDefaults.standard.set(enabled, forKey: "ipa-watch-periodic")
+        defaults.set(enabled, forKey: "ipa-watch-periodic")
         schedulePeriodic()
         if enabled { Task { await scheduleBackground() } }
         else { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID) }
     }
 
     func setNotifications(_ enabled: Bool) async {
+        guard !notificationActionInProgress else { return }
+        notifications = enabled
+        defaults.set(notifications, forKey: "ipa-watch-notifications")
         if enabled {
-            notifications = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) == true
-            if !notifications { notice = "notificationsDenied" }
-        } else { notifications = false }
-        UserDefaults.standard.set(notifications, forKey: "ipa-watch-notifications")
+            notificationActionInProgress = true
+            defer { notificationActionInProgress = false }
+            await requestNotificationAccess()
+            await syncNotifications(alerting: apps.map(\.id)).value
+        } else {
+            queuedAlerts.removeAll()
+            syncNotifications()
+        }
+    }
+
+    func testNotification() async {
+        guard !notificationActionInProgress else { return }
+        notificationActionInProgress = true
+        defer { notificationActionInProgress = false }
+        testNotificationStatus = nil
+        await requestNotificationAccess()
+        guard notificationAccess.canDeliver else {
+            testNotificationStatus = "notificationsDenied"
+            return
+        }
+        testNotificationStatus = "notification-test-scheduled"
+        do { try await notificationDelivery.postTest() }
+        catch { testNotificationStatus = "notification-test-failed" }
+        syncNotifications()
+    }
+
+    func confirmTestDelivery() {
+        testNotificationStatus = "notification-test-delivered"
+    }
+
+    private func requestNotificationAccess() async {
+        let access = await notificationDelivery.settings()
+        if access.authorization == .notDetermined || access.authorization == .provisional ||
+            (access.authorization == .authorized && !access.badges) {
+            do { try await notificationDelivery.requestPermission() }
+            catch { notice = "notification-request-failed" }
+        }
+        notificationAccess = await notificationDelivery.settings()
+    }
+
+    @discardableResult
+    func syncNotifications(alerting ids: [String] = []) -> Task<Void, Never> {
+        notificationSyncNeeded = true
+        queuedAlerts.formUnion(ids)
+        if let notificationTask { return notificationTask }
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.flushNotifications()
+        }
+        notificationTask = task
+        return task
+    }
+
+    private func flushNotifications() async {
+        while notificationSyncNeeded {
+            notificationSyncNeeded = false
+            let ids = queuedAlerts.sorted()
+            queuedAlerts.removeAll()
+            let access = await notificationDelivery.settings()
+            notificationAccess = access
+            let count = updateCount
+            if access.canBadge, count != lastBadge {
+                do {
+                    try await notificationDelivery.setBadgeCount(count)
+                    lastBadge = count
+                } catch {}
+            } else if !access.canBadge {
+                lastBadge = nil
+            }
+            guard notifications, access.canDeliver else { continue }
+            for id in ids {
+                guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate,
+                      let version = app.release?.tag, !app.wasNotified(about: version) else { continue }
+                do {
+                    try await notificationDelivery.postUpdate(id: id + "\n" + version, name: app.displayName, version: version)
+                    if let index = apps.firstIndex(where: { $0.id == id }) {
+                        apps[index].recordNotification(for: version)
+                        save(syncBadge: false)
+                    }
+                } catch {
+                    // A repeated successful release check can retry a failed notification submission.
+                }
+            }
+        }
+        notificationTask = nil
     }
 
     private func schedulePeriodic() {
@@ -387,26 +524,11 @@ final class WatchStore: ObservableObject {
     private func performPeriodic() async {
         guard automatic, !checkingAll, pending.isEmpty, apps.contains(where: \.canCheck),
               lastPeriodic.map({ Date().timeIntervalSince($0) >= 1800 }) ?? true else { return }
-        lastPeriodic = .now
-        UserDefaults.standard.set(lastPeriodic, forKey: "ipa-watch-last-periodic")
+        let start = Date()
         await checkAll()
-        guard notifications, !Task.isCancelled else { return }
-        let updates = apps.filter { $0.hasUpdate && $0.lastNotified != $0.release?.tag }
-        guard !updates.isEmpty else { return }
-        let content = UNMutableNotificationContent()
-        content.title = String(format: NSLocalizedString("Updates (%lld)", comment: ""), Int64(updates.count))
-        content.body = updates.prefix(3).map(\.displayName).joined(separator: ", ")
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: "ipa-watch-new-updates", content: content, trigger: nil)
-        do {
-            try await UNUserNotificationCenter.current().add(request)
-            for app in updates {
-                if let index = apps.firstIndex(where: { $0.id == app.id }) {
-                    apps[index].lastNotified = app.release?.tag
-                }
-            }
-            save()
-        } catch {}
+        guard !Task.isCancelled else { return }
+        lastPeriodic = start
+        defaults.set(start, forKey: "ipa-watch-last-periodic")
     }
 
     func runBackgroundCheck() async {
@@ -415,11 +537,14 @@ final class WatchStore: ObservableObject {
     }
 
     private func scheduleBackground() async {
-        guard automatic else { return }
+        guard automatic, apps.contains(where: \.canCheck), !backgroundSubmissionPending else { return }
+        backgroundSubmissionPending = true
+        defer { backgroundSubmissionPending = false }
         let requests: [BGTaskRequest] = await withCheckedContinuation { continuation in
             BGTaskScheduler.shared.getPendingTaskRequests { continuation.resume(returning: $0) }
         }
-        guard automatic, !requests.contains(where: { $0.identifier == Self.refreshID }) else { return }
+        guard automatic, apps.contains(where: \.canCheck),
+              !requests.contains(where: { $0.identifier == Self.refreshID }) else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
         request.earliestBeginDate = Date().addingTimeInterval(1800)
         try? BGTaskScheduler.shared.submit(request)
@@ -433,7 +558,7 @@ final class WatchStore: ObservableObject {
             blockedUntil = nil
             client.blockedUntil = nil
             if !hasToken { anonymousReset = nil }
-            UserDefaults.standard.removeObject(forKey: hasToken ? authenticatedResetKey : resetKey)
+            defaults.removeObject(forKey: hasToken ? authenticatedResetKey : resetKey)
         }
         let retryIDs = apps.filter { $0.retry == true }.map(\.id)
         guard blockedUntil != nil || !retryIDs.isEmpty else { return }

@@ -38,7 +38,7 @@ jobs:
           path: dist/IPA-Watch-unsigned.ipa
           if-no-files-found: error
       - name: Run simulator tests
-        timeout-minutes: 10
+        timeout-minutes: 14
         shell: bash
         run: |
           set -euo pipefail

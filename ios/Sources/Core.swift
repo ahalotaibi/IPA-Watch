@@ -17,6 +17,8 @@ struct TrackedApp: Identifiable, Codable {
     var sourceURL: URL? = nil
     var importedVersion: String? = nil
     var lastNotified: String? = nil
+    var notifiedReleases: [String]? = nil
+    var downloadedVersion: String? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
     var websiteChecked: Date? = nil
