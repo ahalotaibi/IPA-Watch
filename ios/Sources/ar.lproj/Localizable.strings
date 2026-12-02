@@ -140,3 +140,6 @@
 "base-latest" = "أحدث إصدار أساسي";
 "tweak-latest" = "أحدث إصدار للتعديل";
 "unknown-version" = "غير معروف";
+
+"monitor-app" = "راقب هذا التطبيق";
+"Installed %@ · Update %@" = "المثبّت %@ · التحديث %@";

@@ -94,3 +94,38 @@ Apple's URL scheme API only reports whether a declared scheme has a handler.
 Its Installed Application List command belongs to device management. Normal
 sideloaded apps and PWAs lack access to other apps' installation metadata
 and to SideStore's private inventory.
+
+### Automatic checks, notifications and badges
+
+Automatic checks cover confirmed installations with a configured online source
+and apps you explicitly track. A GitHub repository or website you add directly
+is tracked automatically. Imported catalog entries become eligible when you
+confirm installation or turn on **Monitor this app**. A check on an individual
+card remains available for a catalog entry you are considering. Source JSON
+files are snapshots, so link or import the online catalog to refresh them.
+
+When enabled, both apps check on launch and return to the foreground, with a
+five-minute minimum between those checks. They also check periodically while
+open, using release caches, conditional GitHub requests, cooldowns, and a
+30-minute interval. iOS additionally requests BGAppRefreshTask opportunities.
+The system schedules them based on availability, usage, and power conditions;
+the requested earliest start is not a scheduled delivery time. Force-quitting
+or disabling Background App Refresh can prevent background runs.
+
+After you grant notification permission, the native app and supported web
+browsers use the system's notification API. Notifications open the relevant app
+in IPA Watch. The app clears the update count when you confirm installation.
+The native badge uses iOS notification settings. On iOS/iPadOS 16.4 and later,
+the web app must be added to the Home Screen and granted notification permission
+for WebKit's notification and Badging APIs. Other browsers vary. A PWA timer
+cannot run reliably after the app closes, and badge display is platform-specific.
+
+Server monitoring feasibility: a hosted service could pool public releases
+by source and channel, use publisher GitHub webhook events where installed,
+and poll other catalogs with conditional requests. Web Push would need VAPID
+keys and opt-in per-device subscriptions. Native remote delivery needs a
+provisioned push entitlement, a matching bundle identity, and protected Apple
+APNs credentials. GitHub Pages hosts static files and cannot operate that
+service. This release uses local checks and notifications with no subscription.
+It does not upload users' inventory, tokens or installed-version history,
+and does not promise immediate alerts while the app is closed.

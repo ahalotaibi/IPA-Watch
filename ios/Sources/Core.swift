@@ -30,6 +30,7 @@ struct TrackedApp: Identifiable, Codable {
     var downloadedTweakBuild: String? = nil
     var downloadedVersion: String? = nil
     var inventoryOnly: Bool? = nil
+    var monitorUpdates: Bool? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
     var websiteChecked: Date? = nil
@@ -38,6 +39,27 @@ struct TrackedApp: Identifiable, Codable {
     var kind: AppProvider { provider ?? .github }
     var release: Release? { feed ?? latest }
     var canCheck: Bool { kind == .github || sourceURL != nil }
+    var monitorsUpdates: Bool {
+        canCheck && (monitorUpdates ?? (isInstalled || kind == .github || kind == .website))
+    }
+
+    var installedVersionLabel: String {
+        let base = VersionParts(installed)?.version
+        let tweak = VersionParts(installedTweak ?? "")?.version
+        return [base, tweak].compactMap { $0 }.joined(separator: " / ")
+    }
+
+    func notificationVersionLabel(_ release: Release) -> String {
+        let versions = releaseVersions(release)
+        let base = versions.base.map { parts in
+            (release.build ?? parts.build).map { parts.version + " (" + $0 + ")" } ?? parts.version
+        }
+        let tweak = versions.tweak.map { parts in
+            (release.tweakBuild ?? parts.build).map { parts.version + " (" + $0 + ")" } ?? parts.version
+        }
+        let labels = [base, tweak].compactMap { $0 }
+        return labels.isEmpty ? release.versionLabel : labels.joined(separator: " / ")
+    }
     var displayName: String {
         name ?? repo.split(separator: "/").last?.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression) ?? bundleId ?? ""
     }

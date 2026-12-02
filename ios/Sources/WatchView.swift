@@ -43,6 +43,7 @@ struct WatchView: View {
     private enum AppList: Hashable { case installed, available, updates }
     @State private var appList: AppList = .installed
     @State private var originFilter: AppOrigin?
+    @State private var focusedUpdate: String?
     @State private var presentation: Presentation?
     @State private var attachID: String?
     @State private var attachedRepo = ""
@@ -76,6 +77,14 @@ struct WatchView: View {
         .preferredColorScheme(aurora ? .dark : nil)
         .task(id: scenePhase) { store.setActive(scenePhase == .active) }
         .onChange(of: page) { _ in field = nil }
+        .onReceive(store.$updateDestination) { id in
+            guard let id, let app = store.apps.first(where: { $0.id == id }) else { return }
+            focusedUpdate = id
+            originFilter = nil
+            appList = app.hasUpdate ? .updates : app.isInstalled ? .installed : .available
+            page = .apps
+            store.clearUpdateDestination()
+        }
         .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.testDelivered)) { _ in
             store.confirmTestDelivery()
         }
@@ -171,7 +180,7 @@ struct WatchView: View {
                         field = nil
                         Task { await store.checkAll() }
                     }
-                    .disabled(!store.apps.contains(where: \.canCheck) || store.checkingAll)
+                    .disabled(!store.apps.contains(where: \.monitorsUpdates) || store.checkingAll)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -400,6 +409,7 @@ struct WatchView: View {
             case .updates: return app.hasUpdate
             }
         }
+        let ordered = apps.filter { $0.id == focusedUpdate } + apps.filter { $0.id != focusedUpdate }
         return Section {
             Picker("app-list", selection: $appList) {
                 Text("installed-apps").tag(AppList.installed)
@@ -419,11 +429,18 @@ struct WatchView: View {
                 Text(LocalizedStringKey(originFilter != nil ? "origin-empty" : appList == .updates ? "no-updates" : "empty"))
                     .foregroundStyle(.secondary)
             }
-            ForEach(apps) { app in
+            ForEach(ordered) { app in
                 appRow(app)
             }
         } header: {
-            Text(LocalizedStringKey(appList == .updates ? "updates" : appList == .installed ? "installed-apps" : "available-apps"))
+            HStack {
+                Text(LocalizedStringKey(appList == .updates ? "updates" : appList == .installed ? "installed-apps" : "available-apps"))
+                if appList == .updates, count > 0 {
+                    Text(count.formatted()).font(.caption.bold()).padding(.horizontal, 6)
+                        .foregroundStyle(.white).background(.red, in: Capsule())
+                        .accessibilityIdentifier("ipa-watch-updates-badge")
+                }
+            }
         }
     }
 
@@ -440,6 +457,12 @@ struct WatchView: View {
                         Text(identity).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+            }
+            if app.canCheck {
+                Toggle("monitor-app", isOn: Binding(
+                    get: { store.apps.first { $0.id == app.id }?.monitorsUpdates ?? false },
+                    set: { store.setMonitoring(app.id, enabled: $0) }
+                ))
             }
             if app.kind == .github {
                 Picker("channel", selection: Binding(

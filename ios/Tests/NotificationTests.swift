@@ -33,7 +33,7 @@ final class NotificationTests: XCTestCase {
         _ = store.syncNotifications(alerting: [app.id, app.id])
         await initial.value
         await store.syncNotifications(alerting: [app.id]).value
-        XCTAssertEqual(delivery.submittedVersions, ["v2.0"])
+        XCTAssertEqual(delivery.submittedVersions, ["2.0"])
         XCTAssertEqual(delivery.badges, [1])
         store.recordVersionForInstallation("v2.0", for: app.id)
         XCTAssertEqual(store.apps.first?.markableVersion, "v2.0")
@@ -135,8 +135,8 @@ private final class FakeNotifications: NotificationDelivery {
 
     func setBadgeCount(_ count: Int) async throws { badges.append(count) }
 
-    func postUpdate(id: String, name: String, version: String) async throws {
-        submittedVersions.append(version)
+    func postUpdate(_ update: UpdateNotice) async throws {
+        submittedVersions.append(update.version)
     }
 
     func postTest() async throws { testsSubmitted += 1 }

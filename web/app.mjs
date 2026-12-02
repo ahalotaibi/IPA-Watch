@@ -38,6 +38,12 @@ const words = {
     sourceFile: 'Source snapshot. Import its URL to check for new versions.', importedVersion: 'IPA version',
     useInstalled: 'Use as installed version', linkRepository: 'Link repository', download: 'Download',
     shareUnavailable: 'File sharing is unavailable here. Use your device’s Files app.',
+    monitorApp: 'Monitor this app', markInstalled: 'Mark as installed', confirmInstall: 'Confirm you installed this update.',
+    testNotification: 'Test Notification', testBody: 'This is a test notification from IPA Watch.',
+    testSubmitted: 'Test notification sent.', testFailed: 'The notification could not be sent.',
+    notificationPrompt: 'Notification permission has not been requested.',
+    notificationUnavailable: 'Notifications are unavailable here. On iPhone, add IPA Watch to the Home Screen first.',
+    navAdd: 'Add', navApps: 'Apps', navSettings: 'Settings', noticeInstalled: 'Installed', noticeUpdate: 'Update',
     automatic: 'Check periodically while the app is open', notifications: 'Enable notifications',
     notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.',
     githubType: 'GitHub repository', websiteType: 'Official website or IPA',
@@ -78,6 +84,12 @@ const words = {
     sourceFile: 'نسخة من ملف المصدر. استورد رابط المصدر لفحص الإصدارات الجديدة.', importedVersion: 'إصدار ملف IPA',
     useInstalled: 'استخدمه كإصدار مثبّت', linkRepository: 'اربط المستودع', download: 'تنزيل',
     shareUnavailable: 'مشاركة الملفات غير متاحة هنا. استخدم تطبيق الملفات على جهازك.',
+    monitorApp: 'راقب هذا التطبيق', markInstalled: 'تم التثبيت', confirmInstall: 'أكّد أنك ثبّت هذا التحديث.',
+    testNotification: 'اختبار التنبيه', testBody: 'هذا تنبيه تجريبي من IPA Watch.',
+    testSubmitted: 'تم إرسال تنبيه الاختبار.', testFailed: 'تعذّر إرسال التنبيه.',
+    notificationPrompt: 'لم يُطلب إذن التنبيهات بعد.',
+    notificationUnavailable: 'التنبيهات غير متاحة هنا. على الآيفون، أضف IPA Watch إلى الشاشة الرئيسية أولاً.',
+    navAdd: 'إضافة', navApps: 'التطبيقات', navSettings: 'الإعدادات', noticeInstalled: 'المثبّت', noticeUpdate: 'التحديث',
     automatic: 'افحص دورياً أثناء فتح التطبيق', notifications: 'فعّل التنبيهات',
     notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.',
     githubType: 'مستودع GitHub', websiteType: 'موقع رسمي أو IPA',
@@ -190,6 +202,39 @@ const hasUpdate = item => {
   return release && isInstalled(item) && installationStatus(item, release) === 'update';
 };
 const canCheck = item => item.provider === 'github' || Boolean(item.sourceURL);
+const monitors = item => canCheck(item) &&
+  (item.monitorUpdates ?? (isInstalled(item) || item.provider === 'github' || item.provider === 'website'));
+const sendingNotifications = new Set();
+let focusedUpdate;
+let lastBadge;
+let testNotificationStatus = '';
+
+function syncUpdateBadges() {
+  const count = items.filter(hasUpdate).length;
+  for (const id of ['updates-badge', 'apps-badge']) {
+    const badge = byId(id);
+    badge.hidden = count === 0;
+    badge.textContent = count ? String(count) : '';
+  }
+  if (count === lastBadge || typeof navigator.setAppBadge !== 'function') return;
+  lastBadge = count;
+  Promise.resolve().then(() => !count && typeof navigator.clearAppBadge === 'function'
+    ? navigator.clearAppBadge() : navigator.setAppBadge(count))
+    .catch(() => { if (lastBadge === count) lastBadge = undefined; });
+}
+
+function openUpdate(key) {
+  const item = items.find(app => appKey(app) === key);
+  if (!item) return;
+  focusedUpdate = key;
+  originFilter = 'all';
+  appList = hasUpdate(item) ? 'updates' : isInstalled(item) ? 'installed' : 'available';
+  render();
+  const row = [...byId('list').children].find(node => node.dataset.appKey === key);
+  row?.scrollIntoView({ block: 'start' });
+  row?.focus({ preventScroll: true });
+}
+
 const supportsNotifications = () => 'Notification' in window && 'serviceWorker' in navigator;
 
 function appHeader(item) {
@@ -259,14 +304,15 @@ function render() {
     'add-github': 'githubType', 'add-website': 'websiteType', 'website-label': 'website',
     'website-version-label': 'installed', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
     'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
-    'automatic-label': 'automatic', notifications: 'notifications', 'all-tab': 'installedApps', 'available-tab': 'availableApps', 'inventory-label': 'inventoryFile'
+    'automatic-label': 'automatic', notifications: 'notifications', 'test-notification': 'testNotification',
+    'bottom-add': 'navAdd', 'bottom-apps': 'navApps', 'bottom-settings': 'navSettings',
+    'updates-title': 'updates', 'all-tab': 'installedApps', 'available-tab': 'availableApps', 'inventory-label': 'inventoryFile'
   })) byId(id).textContent = t(key);
   byId('add').hidden = websiteMode;
   byId('website-form').hidden = !websiteMode;
   byId('add-github').setAttribute('aria-pressed', String(!websiteMode));
   byId('add-website').setAttribute('aria-pressed', String(websiteMode));
-  const updateCount = items.filter(hasUpdate).length;
-  byId('updates-tab').textContent = t('updates') + ' (' + updateCount + ')';
+  syncUpdateBadges();
   byId('all-tab').setAttribute('aria-pressed', String(appList === 'installed'));
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
   byId('updates-tab').setAttribute('aria-pressed', String(appList === 'updates'));
@@ -275,12 +321,13 @@ function render() {
   for (const option of byId('source-filter').options) option.textContent = originLabels[language][option.value];
   byId('source-filter').value = originFilter;
   byId('automatic').checked = automatic;
-  byId('notifications').hidden = !supportsNotifications();
-  if (supportsNotifications()) {
-    byId('notifications').disabled = Notification.permission !== 'default';
-    byId('notifications-state').textContent = Notification.permission === 'granted' ? t('notificationsOn')
-      : Notification.permission === 'denied' ? t('notificationsOff') : '';
-  }
+  const available = supportsNotifications();
+  byId('notifications').hidden = !available || Notification.permission !== 'default';
+  byId('test-notification').hidden = !available || Notification.permission === 'denied';
+  byId('notifications-state').textContent = t(!available ? 'notificationUnavailable' :
+    Notification.permission === 'granted' ? 'notificationsOn' :
+    Notification.permission === 'denied' ? 'notificationsOff' : 'notificationPrompt');
+  byId('test-notification-state').textContent = testNotificationStatus ? t(testNotificationStatus) : '';
   byId('share-file-label').hidden = !navigator.share || !navigator.canShare;
   byId('share-file-action').hidden = !shareFile;
   for (const id of ['bulk-add', 'source-add', 'source-file', 'inventory-file', 'ipa-file']) byId(id).disabled = importing;
@@ -304,9 +351,12 @@ function render() {
     (appList === 'updates' ? hasUpdate(item) : isInstalled(item) === (appList === 'installed')));
   byId('empty').textContent = shown.length ? '' : originFilter !== 'all' ? originLabels[language].empty :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
-  byId('refresh').disabled = checkingAll || !items.some(item => canCheck(item) && !pending.has(item));
+  byId('refresh').disabled = checkingAll || !items.some(item => monitors(item) && !pending.has(item));
   byId('list').replaceChildren(...shown.map(item => {
     const row = element('li');
+    row.dataset.appKey = appKey(item);
+    row.tabIndex = -1;
+    if (focusedUpdate === appKey(item)) row.classList.add('notification-target');
     const title = appHeader(item);
     const version = element('input');
     version.dir = 'ltr';
@@ -362,7 +412,7 @@ function render() {
       if (parts?.build) item.installedBuild = parts.build;
       save();
       updateStatus();
-      byId('updates-tab').textContent = t('updates') + ' (' + items.filter(hasUpdate).length + ')';
+      syncUpdateBadges();
       byId('notice').textContent = notice ? t(notice) : '';
     };
     row.append(title);
@@ -386,13 +436,13 @@ function render() {
         tweakBuild.value = item.installedTweakBuild ?? '';
         save();
         updateStatus();
-        byId('updates-tab').textContent = t('updates') + ' (' + items.filter(hasUpdate).length + ')';
+        syncUpdateBadges();
       };
       tweakBuild.oninput = () => {
         item.installedTweakBuild = buildNumber(tweakBuild.value);
         save();
         updateStatus();
-        byId('updates-tab').textContent = t('updates') + ' (' + items.filter(hasUpdate).length + ')';
+        syncUpdateBadges();
       };
       for (const [key, control] of [['tweakInstalled', tweak], ['tweakBuild', tweakBuild]]) {
         const label = element('label', t(key));
@@ -410,7 +460,7 @@ function render() {
         item.installedBuild = buildNumber(build.value);
         save();
         updateStatus();
-        byId('updates-tab').textContent = t('updates') + ' (' + items.filter(hasUpdate).length + ')';
+        syncUpdateBadges();
       };
       const buildLabel = element('label', t('build'));
       buildLabel.append(build);
@@ -502,6 +552,41 @@ function render() {
     }
     const actions = element('div');
     actions.className = 'actions';
+    if (canCheck(item)) {
+      const monitoring = element('label', t('monitorApp'));
+      monitoring.className = 'setting';
+      const toggle = element('input');
+      toggle.type = 'checkbox';
+      toggle.checked = monitors(item);
+      toggle.onchange = () => {
+        item.monitorUpdates = toggle.checked;
+        save();
+        if (toggle.checked) void checkItem(item); else render();
+      };
+      monitoring.prepend(toggle);
+      actions.append(monitoring);
+    }
+    if (hasUpdate(item)) actions.append(button('markInstalled', async () => {
+      const release = visibleRelease(item);
+      const { base, tweak } = releaseVersions(item, release);
+      if (!window.confirm(t('confirmInstall'))) return;
+      if (base) {
+        item.installed = base.version;
+        item.installedBuild = release.build ?? base.build;
+      }
+      if (tweak) {
+        item.installedTweak = tweak.version;
+        item.installedTweakBuild = release.tweakBuild ?? tweak.build;
+      }
+      item.installationConfirmed = true;
+      save();
+      render();
+      try {
+        const registration = await navigator.serviceWorker?.getRegistration();
+        const delivered = await registration?.getNotifications?.({ tag: 'ipa-watch-update:' + appKey(item) });
+        for (const notification of delivered ?? []) notification.close();
+      } catch {}
+    }));
     const check = button('check', () => checkItem(item));
     check.disabled = pending.has(item);
     if (canCheck(item)) actions.append(check);
@@ -520,7 +605,7 @@ function render() {
   }
 }
 
-async function checkItem(item) {
+async function checkItem(item, alert = true) {
   if (pending.has(item) || !items.includes(item) || !canCheck(item)) return;
   pending.add(item);
   item.retry = false;
@@ -579,6 +664,7 @@ async function checkItem(item) {
     save();
     pending.delete(item);
     render();
+    if (alert && items.includes(item)) void notifyUpdates([item]);
   }
 }
 
@@ -587,14 +673,15 @@ async function checkBatch(batch) {
   checkingAll = true;
   render();
   try {
-    for (const item of batch) await checkItem(item);
+    for (const item of batch) await checkItem(item, false);
+    await notifyUpdates(batch);
   } finally {
     checkingAll = false;
     render();
   }
 }
 
-async function notifyUpdates() {
+async function notifyUpdates(candidates = items) {
   if (!supportsNotifications() || Notification.permission !== 'granted') return;
   const registration = await navigator.serviceWorker.getRegistration();
   if (!registration?.showNotification) return;
@@ -604,24 +691,47 @@ async function notifyUpdates() {
     return [release.tag, release.build ?? base?.build, release.tweakVersion, release.tweakBuild ?? tweak?.build]
       .filter(Boolean).join('\n');
   };
-  const updates = items.filter(item => hasUpdate(item) && item.lastNotified !== releaseKey(item));
-  if (!updates.length) return;
-  try {
-    await registration.showNotification(t('updates') + ' (' + updates.length + ')', {
-      body: updates.slice(0, 3).map(item => appName(item)).join(', '), tag: 'ipa-watch-updates'
-    });
-    for (const item of updates) item.lastNotified = releaseKey(item);
-    save();
-  } catch {}
+  for (const item of candidates) {
+    if (!items.includes(item) || !monitors(item) || !hasUpdate(item)) continue;
+    const key = appKey(item);
+    const version = releaseKey(item);
+    if (sendingNotifications.has(key) || item.lastNotified === version ||
+        item.notifiedReleases?.includes(version)) continue;
+    sendingNotifications.add(key);
+    try {
+      const release = visibleRelease(item);
+      const { base, tweak } = releaseVersions(item, release);
+      const installed = [item.installed, item.installedTweak].filter(Boolean).join(' / ') || t('versionUnknown');
+      const label = (parts, build) => parts ? parts.version + ((build ?? parts.build) ? ' (' + (build ?? parts.build) + ')' : '') : '';
+      const latest = [label(base, release.build), label(tweak, release.tweakBuild)].filter(Boolean).join(' / ');
+      const icon = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon :
+        publicURL(item.iconURL) ?? new URL('./icon-192.png', location.href).href;
+      const submit = async () => {
+        if (!items.includes(item) || !hasUpdate(item) || releaseKey(item) !== version) return;
+        const persisted = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]').find(app => appKey(app) === key);
+        if (persisted?.lastNotified === version || persisted?.notifiedReleases?.includes(version)) return;
+        await registration.showNotification(appName(item), {
+        body: t('noticeInstalled') + ' ' + installed + ' · ' + t('noticeUpdate') + ' ' + latest,
+        tag: 'ipa-watch-update:' + key, icon, data: { appKey: key, version }
+      });
+        item.lastNotified = version;
+        item.notifiedReleases = [...(item.notifiedReleases ?? []), version];
+        save();
+      };
+      if (navigator.locks) await navigator.locks.request('ipa-watch-notification:' + key, submit);
+      else await submit();
+    } catch {} finally {
+      sendingNotifications.delete(key);
+    }
+  }
 }
 
-async function periodicCheck() {
+async function periodicCheck(resuming = false) {
   if (!automatic || document.hidden || checkingAll || pending.size ||
-      Date.now() - lastAutomatic < 30 * 60_000 || !items.some(canCheck)) return;
+      Date.now() - lastAutomatic < (resuming ? 5 : 30) * 60_000 || !items.some(monitors)) return;
   lastAutomatic = Date.now();
   save();
-  await checkBatch([...items]);
-  await notifyUpdates();
+  await checkBatch(items.filter(monitors));
 }
 
 byId('source-filter').onchange = event => { originFilter = event.target.value; render(); };
@@ -629,7 +739,26 @@ byId('all-tab').onclick = () => { appList = 'installed'; render(); };
 byId('available-tab').onclick = () => { appList = 'available'; render(); };
 byId('updates-tab').onclick = () => { appList = 'updates'; render(); };
 byId('automatic').onchange = () => { automatic = byId('automatic').checked; save(); void periodicCheck(); };
-byId('notifications').onclick = async () => { await Notification.requestPermission(); render(); };
+byId('notifications').onclick = async () => {
+  await Notification.requestPermission();
+  lastBadge = undefined;
+  render();
+  void notifyUpdates();
+};
+byId('test-notification').onclick = async () => {
+  try {
+    if (Notification.permission === 'default') await Notification.requestPermission();
+    if (Notification.permission !== 'granted') throw new Error('permission');
+    const registration = await navigator.serviceWorker.ready;
+    await registration.showNotification('IPA Watch', {
+      body: t('testBody'), tag: 'ipa-watch-test', icon: './icon-192.png'
+    });
+    testNotificationStatus = 'testSubmitted';
+  } catch { testNotificationStatus = 'testFailed'; }
+  lastBadge = undefined;
+  render();
+};
+byId('bottom-settings').onclick = () => { byId('settings-panel').open = true; };
 byId('share-file').onchange = () => { shareFile = byId('share-file').files[0]; render(); };
 byId('share-file-action').onclick = async () => {
   const data = { files: [shareFile] };
@@ -791,7 +920,7 @@ function onCooldownTimer() {
     anonymousReset = 0;
     save();
   }
-  const retries = items.filter(item => item.retry);
+  const retries = items.filter(item => item.retry && monitors(item));
   if (retries.length) void checkBatch(retries).then(notifyUpdates);
   else render();
 }
@@ -813,7 +942,7 @@ byId('token-remove').onclick = () => {
   render();
 };
 byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; save(); render(); };
-byId('refresh').onclick = () => checkBatch([...items]);
+byId('refresh').onclick = () => checkBatch(items.filter(monitors));
 byId('add').onsubmit = event => {
   event.preventDefault();
   importResult = null;
@@ -842,7 +971,20 @@ byId('add').onsubmit = event => {
 };
 
 render();
-window.addEventListener('pageshow', () => { render(); void periodicCheck(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); void periodicCheck(); } });
+const destination = new URL(location.href).searchParams.get('update');
+if (destination) openUpdate(destination);
+window.addEventListener('pageshow', () => { render(); void periodicCheck(true); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { lastBadge = undefined; render(); void periodicCheck(true); }
+});
 setInterval(periodicCheck, 60_000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'openUpdate') openUpdate(event.data.key);
+  });
+  navigator.serviceWorker.register('./sw.js').then(async () => {
+    await navigator.serviceWorker.ready;
+    await notifyUpdates();
+    void periodicCheck(true);
+  }).catch(console.warn);
+}

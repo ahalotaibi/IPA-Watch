@@ -138,3 +138,6 @@
 "base-latest" = "Latest base app";
 "tweak-latest" = "Latest tweak";
 "unknown-version" = "Unknown";
+
+"monitor-app" = "Monitor this app";
+"Installed %@ · Update %@" = "Installed %@ · Update %@";

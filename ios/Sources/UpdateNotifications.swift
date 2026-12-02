@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UIKit
 import UserNotifications
 
 struct NotificationAccess: Equatable {
@@ -33,12 +34,22 @@ struct NotificationAccess: Equatable {
     }
 }
 
+struct UpdateNotice {
+    let id: String
+    let appID: String
+    let name: String
+    let installed: String
+    let version: String
+    let iconData: Data?
+    let iconURL: URL?
+}
+
 @MainActor
 protocol NotificationDelivery {
     func settings() async -> NotificationAccess
     func requestPermission() async throws
     func setBadgeCount(_ count: Int) async throws
-    func postUpdate(id: String, name: String, version: String) async throws
+    func postUpdate(_ update: UpdateNotice) async throws
     func postTest() async throws
 }
 
@@ -63,14 +74,41 @@ struct SystemNotificationDelivery: NotificationDelivery {
         try await center.setBadgeCount(count)
     }
 
-    func postUpdate(id: String, name: String, version: String) async throws {
+    func postUpdate(_ update: UpdateNotice) async throws {
         let content = UNMutableNotificationContent()
-        content.title = NSLocalizedString("notification-update-title", comment: "")
-        content.body = String(format: NSLocalizedString("%@ %@ is available.", comment: ""), name, version)
+        content.title = update.name
+        let installed = update.installed.isEmpty ? NSLocalizedString("unknown-version", comment: "") : update.installed
+        content.body = String(format: NSLocalizedString("Installed %@ · Update %@", comment: ""), installed, update.version)
         content.sound = .default
         content.threadIdentifier = "ipa-watch-updates"
-        let digest = SHA256.hash(data: Data(id.utf8)).compactMap { String(format: "%02x", $0) }.joined()
+        content.userInfo = ["updateAppID": update.appID]
+        let digest = SHA256.hash(data: Data(update.id.utf8)).compactMap { String(format: "%02x", $0) }.joined()
+        let icon = await attachment(for: update)
+        if let icon { content.attachments = [icon.attachment] }
+        defer { if let icon { try? FileManager.default.removeItem(at: icon.file) } }
         try await center.add(UNNotificationRequest(identifier: "ipa-watch-update-" + digest, content: content, trigger: nil))
+    }
+
+    private func attachment(for update: UpdateNotice) async -> (attachment: UNNotificationAttachment, file: URL)? {
+        var data = update.iconData
+        if data == nil, let iconURL = update.iconURL, publicURL(iconURL.absoluteString) != nil {
+            let request = URLRequest(url: iconURL, timeoutInterval: 4)
+            if let (file, response) = try? await URLSession.shared.download(for: request),
+               let http = response as? HTTPURLResponse, http.statusCode == 200,
+               let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 512_000 {
+                data = try? Data(contentsOf: file)
+            }
+        }
+        guard let data, data.count <= 512_000, let image = UIImage(data: data),
+              image.size.width <= 1024, image.size.height <= 1024, let png = image.pngData() else { return nil }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        do {
+            try png.write(to: file)
+            return (try UNNotificationAttachment(identifier: "app-icon", url: file), file)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
     }
 
     func postTest() async throws {

@@ -9,14 +9,27 @@ struct IPAWatchApp: App {
     @UIApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup { WatchView(store: store) }
+        WindowGroup {
+            WatchView(store: store)
+                .onReceive(appDelegate.$selectedUpdate) { id in
+                    if let id { store.openUpdate(id) }
+                }
+        }
             .backgroundTask(.appRefresh(WatchStore.refreshID)) {
                 await store.runBackgroundCheck()
             }
     }
 }
 
+@MainActor
 final class WatchAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    @Published private(set) var selectedUpdate: String?
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        selectedUpdate = response.notification.request.content.userInfo["updateAppID"] as? String
+    }
+
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -45,6 +58,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var blockedUntil: Date?
     @Published private(set) var checkingAll = false
     @Published private(set) var automatic = true
+    @Published private(set) var updateDestination: String?
     @Published private(set) var notifications = false
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
     @Published private(set) var notificationActionInProgress = false
@@ -150,7 +164,7 @@ final class WatchStore: ObservableObject {
         apps.removeAll { $0.id == id }
         errors[id] = nil
         save()
-        if !apps.contains(where: \.canCheck) {
+        if !apps.contains(where: \.monitorsUpdates) {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
         }
         scheduleRetry()
@@ -494,16 +508,33 @@ final class WatchStore: ObservableObject {
     }
 
     func checkAll() async {
-        await checkBatch(apps.map(\.id))
+        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id))
     }
+
+    func setMonitoring(_ id: String, enabled: Bool) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].monitorUpdates = enabled
+        save()
+        Task {
+            if enabled { await check(id) }
+            await scheduleBackground()
+        }
+    }
+
+    func openUpdate(_ id: String) {
+        guard apps.contains(where: { $0.id == id }) else { return }
+        updateDestination = id
+    }
+
+    func clearUpdateDestination() { updateDestination = nil }
 
     func setActive(_ active: Bool) {
         isActive = active
         scheduleRetry()
-        schedulePeriodic()
+        schedulePeriodic(resuming: active)
         if active {
             lastBadge = nil
-            syncNotifications()
+            syncNotifications(alerting: apps.filter(\.monitorsUpdates).map(\.id))
         }
         Task { await scheduleBackground() }
     }
@@ -603,14 +634,17 @@ final class WatchStore: ObservableObject {
             }
             guard notifications, access.canDeliver else { continue }
             for id in ids {
-                guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate,
+                guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate, app.monitorsUpdates,
                       let release = app.release else { continue }
                 let parts = app.releaseVersions(release)
                 let version = [release.tag, release.build ?? parts.base?.build, release.tweakVersion,
                                release.tweakBuild ?? parts.tweak?.build].compactMap { $0 }.joined(separator: "\n")
                 guard !app.wasNotified(about: version) else { continue }
                 do {
-                    try await notificationDelivery.postUpdate(id: id + "\n" + version, name: app.displayName, version: release.versionLabel)
+                    try await notificationDelivery.postUpdate(UpdateNotice(
+                        id: id + "\n" + version, appID: id, name: app.displayName,
+                        installed: app.installedVersionLabel, version: app.notificationVersionLabel(release),
+                        iconData: app.iconData, iconURL: app.iconURL))
                     if let index = apps.firstIndex(where: { $0.id == id }) {
                         apps[index].recordNotification(for: version)
                         save(syncBadge: false)
@@ -623,11 +657,12 @@ final class WatchStore: ObservableObject {
         notificationTask = nil
     }
 
-    private func schedulePeriodic() {
+    private func schedulePeriodic(resuming: Bool = false) {
         periodicTask?.cancel()
         periodicTask = nil
         guard isActive, automatic else { return }
         periodicTask = Task { [weak self] in
+            if resuming { await self?.performPeriodic(minimumInterval: 300) }
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.performPeriodic()
@@ -637,9 +672,9 @@ final class WatchStore: ObservableObject {
         }
     }
 
-    private func performPeriodic() async {
-        guard automatic, !checkingAll, pending.isEmpty, apps.contains(where: \.canCheck),
-              lastPeriodic.map({ Date().timeIntervalSince($0) >= 1800 }) ?? true else { return }
+    private func performPeriodic(minimumInterval: TimeInterval = 1800) async {
+        guard automatic, !checkingAll, pending.isEmpty, apps.contains(where: \.monitorsUpdates),
+              lastPeriodic.map({ Date().timeIntervalSince($0) >= minimumInterval }) ?? true else { return }
         let start = Date()
         await checkAll()
         guard !Task.isCancelled else { return }
@@ -653,13 +688,17 @@ final class WatchStore: ObservableObject {
     }
 
     private func scheduleBackground() async {
-        guard automatic, apps.contains(where: \.canCheck), !backgroundSubmissionPending else { return }
+        guard automatic, apps.contains(where: \.monitorsUpdates) else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
+            return
+        }
+        guard !backgroundSubmissionPending else { return }
         backgroundSubmissionPending = true
         defer { backgroundSubmissionPending = false }
         let requests: [BGTaskRequest] = await withCheckedContinuation { continuation in
             BGTaskScheduler.shared.getPendingTaskRequests { continuation.resume(returning: $0) }
         }
-        guard automatic, apps.contains(where: \.canCheck),
+        guard automatic, apps.contains(where: \.monitorsUpdates),
               !requests.contains(where: { $0.identifier == Self.refreshID }) else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
         request.earliestBeginDate = Date().addingTimeInterval(1800)
@@ -676,7 +715,7 @@ final class WatchStore: ObservableObject {
             if !hasToken { anonymousReset = nil }
             defaults.removeObject(forKey: hasToken ? authenticatedResetKey : resetKey)
         }
-        let retryIDs = apps.filter { $0.retry == true }.map(\.id)
+        let retryIDs = apps.filter { $0.retry == true && $0.monitorsUpdates }.map(\.id)
         guard blockedUntil != nil || !retryIDs.isEmpty else { return }
         let reset = blockedUntil
         retryTask = Task { [weak self] in

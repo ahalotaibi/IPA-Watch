@@ -1,4 +1,4 @@
-const cacheName = 'ipa-watch-shell-v13';
+const cacheName = 'ipa-watch-shell-v14';
 const files = ['./', './index.html', './style.css', './core.mjs', './app.mjs',
   './releases.mjs', './inventory.mjs', './imports.mjs', './ipa.mjs', './website.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
@@ -6,7 +6,18 @@ self.addEventListener('install', event => {
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow(self.registration.scope));
+  const url = new URL(self.registration.scope);
+  const key = event.notification.data?.appKey;
+  if (typeof key === 'string') url.searchParams.set('update', key);
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const current = windows.find(client => client.url.startsWith(self.registration.scope));
+    if (current) {
+      if (typeof key === 'string') current.postMessage({ type: 'openUpdate', key });
+      return current.focus();
+    }
+    return self.clients.openWindow(url.href);
+  })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys

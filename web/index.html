@@ -54,7 +54,7 @@
 <button id="share-file-action" type="button" hidden></button>
 </div>
 </details>
-<details>
+<details id="settings-panel">
 <summary id="settings"></summary>
 <form id="github-settings" autocomplete="off">
 <p id="token-help"></p>
@@ -66,13 +66,15 @@
 <label class="setting"><input type="checkbox" id="automatic"><span id="automatic-label"></span></label>
 <button id="notifications" type="button" hidden></button>
 <p id="notifications-state" role="status"></p>
+<button id="test-notification" type="button" hidden></button>
+<p id="test-notification-state" role="status"></p>
 </details>
 <p id="rate" role="status"></p>
-<section aria-labelledby="tracked">
+<section id="apps-section" aria-labelledby="tracked">
 <div class="actions" aria-label="Apps">
 <button type="button" id="all-tab" aria-pressed="true"></button>
 <button type="button" id="available-tab" aria-pressed="false"></button>
-<button type="button" id="updates-tab" aria-pressed="false"></button>
+<button type="button" id="updates-tab" aria-pressed="false"><span id="updates-title"></span><span id="updates-badge" class="update-badge" hidden></span></button>
 </div>
 <header><h2 id="tracked"></h2><button id="refresh" type="button"></button></header>
 <label class="source-filter"><span id="source-filter-label"></span><select id="source-filter">
@@ -83,5 +85,10 @@
 <ul id="list"></ul>
 </section>
 </main>
+<nav class="bottom-nav" aria-label="IPA Watch">
+<a id="bottom-add" href="#add-type"></a>
+<a href="#apps-section"><span id="bottom-apps"></span><span id="apps-badge" class="update-badge" hidden></span></a>
+<a id="bottom-settings" href="#settings-panel"></a>
+</nav>
 </body>
 </html>
