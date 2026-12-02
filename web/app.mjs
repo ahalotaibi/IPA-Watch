@@ -796,7 +796,11 @@ function addRemoveSwipe(row, remove) {
   const action = button('remove', remove);
   action.className = 'swipe-remove';
   action.hidden = true;
-  row.prepend(action);
+  const content = element('div');
+  content.className = 'swipe-row-content';
+  content.append(...row.childNodes);
+  row.append(content, action);
+  row.classList.add('swipe-row');
   let start;
   row.addEventListener('touchstart', event => {
     start = event.touches.length === 1 && !event.target.closest('button, input, select, a, summary, label')

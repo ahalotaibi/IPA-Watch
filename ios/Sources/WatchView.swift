@@ -31,6 +31,7 @@ struct WatchView: View {
 
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.openURL) private var openURL
     @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var aurora = true
@@ -752,7 +753,8 @@ struct WatchView: View {
     }
 
     private func removableAppRow(_ app: TrackedApp) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
+            if revealedRemovalID == app.id && layoutDirection == .rightToLeft { removalButton(app) }
             appRow(app)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -766,19 +768,22 @@ struct WatchView: View {
                         }
                 )
                 .accessibilityAction(named: Text("remove")) { revealedRemovalID = app.id }
-            if revealedRemovalID == app.id {
-                Button(role: .destructive) {
-                    store.remove(app.id)
-                    revealedRemovalID = nil
-                } label: {
-                    Label("remove", systemImage: "trash")
-                }
-                .buttonStyle(.bordered)
-                .tint(.red)
-                .disabled(store.pending.contains(app.id))
-                .accessibilityIdentifier("ipa-watch-swipe-remove")
-            }
+            if revealedRemovalID == app.id && layoutDirection == .leftToRight { removalButton(app) }
         }
+    }
+
+    private func removalButton(_ app: TrackedApp) -> some View {
+        Button(role: .destructive) {
+            store.remove(app.id)
+            revealedRemovalID = nil
+        } label: {
+            Label("remove", systemImage: "trash")
+        }
+        .buttonStyle(.bordered)
+        .tint(.red)
+        .disabled(store.pending.contains(app.id))
+        .accessibilityIdentifier("ipa-watch-swipe-remove")
+        .fixedSize()
     }
 
     private func appRow(_ app: TrackedApp) -> some View {
@@ -1324,6 +1329,7 @@ private struct AuroraBackground: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in
