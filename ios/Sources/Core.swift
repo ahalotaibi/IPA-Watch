@@ -59,7 +59,7 @@ struct TrackedApp: Identifiable, Codable {
     var canUseImportedVersion: Bool {
         guard let importedVersion else { return false }
         let confirmed = installed.trimmingCharacters(in: .whitespacesAndNewlines)
-        return confirmed.isEmpty || confirmed == importedVersion
+        return confirmed.isEmpty || (confirmed == importedVersion && installationConfirmed != true)
     }
     var canConfirmStoreInstallation: Bool {
         importedVersion == nil && importedBundleId == nil && !tracksTweak

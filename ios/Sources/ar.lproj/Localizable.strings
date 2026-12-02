@@ -265,3 +265,5 @@
 "catalog-search-empty" = "ما لقينا تطبيقات";
 
 "home-screen-badge" = "شارة أيقونة التطبيق";
+
+"unchecked-card" = "لم يُفحص بعد";

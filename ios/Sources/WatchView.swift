@@ -46,6 +46,7 @@ struct WatchView: View {
     @State private var exportingBackup = false
     @FocusState private var field: Field?
     @State private var aiEmptyAppID: String?
+    @State private var openUpdateSources: Set<String> = []
     @State private var catalogSearch: [String: String] = [:]
     @State private var page = Page.apps
     @State private var repo = ""
@@ -844,33 +845,40 @@ struct WatchView: View {
         .fixedSize()
     }
 
+    private func cardStatus(_ app: TrackedApp) -> Text {
+        if let error = store.errors[app.id] { return Text(LocalizedStringKey(error)) }
+        if store.pending.contains(app.id) { return Text("checking") }
+        guard app.canCheck else {
+            return Text(LocalizedStringKey(app.sourceMissing == true ? "update-source-missing" : "no-check-source"))
+        }
+        if let release = app.release {
+            if app.hasUpdate {
+                let versions = app.releaseVersions(release)
+                let latest = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
+                let pair = "\u{2066}" + app.installedVersionLabel + " → " + (latest.isEmpty ? release.tag : latest) + "\u{2069}"
+                return Text("update") + Text(" ") + Text(pair)
+            }
+            let status = app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue
+            return Text(LocalizedStringKey(status))
+        }
+        return Text("unchecked-card")
+    }
+
     private func appRow(_ app: TrackedApp) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 12) {
                 AppIcon(app: app)
                 VStack(alignment: .leading) {
                     Text(app.displayName).font(.headline)
-                    if let imported = app.importedVersion {
-                        let latest = store.errors[app.id] == nil && app.canCheck ? app.release?.versionLabel : nil
-                        Text("IPA version: \(imported)") + Text(" | ") +
-                            (latest.map { Text("Latest version: \($0)") } ?? Text("unknown-version"))
-                    }
-                    if !app.installedVersionLabel.isEmpty {
-                        Text(app.installedVersionLabel).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let release = app.release {
-                        Text(LocalizedStringKey(store.errors[app.id] ?? (app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue))).font(.caption).foregroundStyle(.secondary)
-                    }
+                    cardStatus(app)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
             if !app.canCheck {
-                Text(LocalizedStringKey(app.sourceMissing == true ? "update-source-missing" : "no-check-source"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if let release = app.release, app.hasUpdate {
-                let versions = app.releaseVersions(release)
-                let label = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
-                if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
+                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+            } else if let release = app.release, app.hasUpdate {
                 let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
                 if let asset = assets.first(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
                     downloadButton(asset, appID: app.id, version: release.tag, simple: true)
@@ -878,12 +886,12 @@ struct WatchView: View {
                     Link("update", destination: release.url).buttonStyle(.borderless)
                 }
             }
+            DisclosureGroup("app-details") {
             if let version = app.markableVersion {
                 Button("mark-installed") { installConfirmation = InstallConfirmation(id: app.id, version: version) }
                     .accessibilityIdentifier("ipa-watch-confirm-installation")
                     .buttonStyle(.borderless)
             }
-            DisclosureGroup("app-details") {
             Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
             if let identity = app.kind == .github ? app.repo : app.bundleId, !identity.isEmpty {
                 Text(identity).font(.caption).foregroundStyle(.secondary)
@@ -969,12 +977,18 @@ struct WatchView: View {
             }
             Text("update-source-heading").font(.headline)
             if app.canCheck {
-                Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
-                Button("edit-source") { openManualSource(app.id, prefill: true) }.buttonStyle(.borderless)
+                DisclosureGroup(isExpanded: Binding(
+                    get: { openUpdateSources.contains(app.id) },
+                    set: { if $0 { openUpdateSources.insert(app.id) } else { openUpdateSources.remove(app.id) } }
+                )) {
+                    sourceOptions(app)
+                } label: {
+                    Label(app.repo.isEmpty ? (app.sourceURL?.host ?? app.catalogTitle) : app.repo,
+                          systemImage: app.origin.icon)
+                }
+            } else {
+                sourceOptions(app)
             }
-            Button(LocalizedStringKey(!app.canCheck && store.sourceSuggestions[app.id]?.isEmpty == false ? "review-update-sources" : "find-source")) { openDiscovery(app.id) }.buttonStyle(.borderless)
-            Button("enter-source-manually") { openManualSource(app.id) }.buttonStyle(.borderless)
-            if app.canCheck { Button("unlink-source", role: .destructive) { pendingUnlink = app.id }.buttonStyle(.borderless) }
             if app.kind == .source && app.sourceURL == nil {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
             }
@@ -994,8 +1008,6 @@ struct WatchView: View {
             }
             if store.pending.contains(app.id) {
                 ProgressView("checking")
-            } else if let error = store.errors[app.id] {
-                Text(LocalizedStringKey(error)).foregroundStyle(.secondary)
             }
             HStack {
                 if app.canCheck {
@@ -1135,6 +1147,7 @@ struct WatchView: View {
             ), titleVisibility: .visible, presenting: focusDiscovery) { candidate in
                 Button("use-discovery") {
                     if store.useUpdateSource(candidate, for: id) {
+                        openUpdateSources.remove(id)
                         appList = .installed
                         page = .apps
                         presentation = nil
@@ -1145,6 +1158,19 @@ struct WatchView: View {
             } message: { candidate in
                 Text(candidate.url.absoluteString)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func sourceOptions(_ app: TrackedApp) -> some View {
+        if app.canCheck {
+            Button("edit-source") { openManualSource(app.id, prefill: true) }.buttonStyle(.borderless)
+        }
+        Button(LocalizedStringKey(!app.canCheck && store.sourceSuggestions[app.id]?.isEmpty == false ?
+                                  "review-update-sources" : "find-source")) { openDiscovery(app.id) }.buttonStyle(.borderless)
+        Button("enter-source-manually") { openManualSource(app.id) }.buttonStyle(.borderless)
+        if app.canCheck {
+            Button("unlink-source", role: .destructive) { pendingUnlink = app.id }.buttonStyle(.borderless)
         }
     }
 
@@ -1221,6 +1247,7 @@ struct WatchView: View {
                         Button("save-source") {
                             guard let candidate = manualResults?.first(where: { $0.url == selectedManualSource }) else { return }
                             if store.replaceUpdateSource(candidate, for: id, channel: manualChannel) {
+                                openUpdateSources.remove(id)
                                 appList = .installed
                                 page = .apps
                                 presentation = nil
