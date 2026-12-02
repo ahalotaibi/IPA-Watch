@@ -149,3 +149,33 @@ final class CoreTests: XCTestCase {
         XCTAssertNotNil(metadata.icon)
     }
 }
+
+extension CoreTests {
+    @MainActor
+    func testISHInstalledInventoryMatchesSourceAndComparesBuilds() async throws {
+        let suite = "ipawatch.tests.inventory." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let catalog = Data(#"{"apps":[{"name":"iSH","bundleIdentifier":"app.ish.iSH","versions":[{"version":"1.3.2","downloadURL":"https://github.com/ish-app/ish/releases/download/builds/494/iSH.ipa"}]}]}"#.utf8)
+        let source = try sourceApps(catalog)
+        XCTAssertFalse(source[0].isInstalled)
+        XCTAssertNil(source[0].release?.build)
+        XCTAssertThrowsError(try InstalledAppRecord.read(catalog))
+        defaults.set(try JSONEncoder().encode(source), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults)
+        let inventory = Data(#"{"installedApps":[{"bundleIdentifier":"app.ish.iSH.resigned","originalBundleIdentifier":"app.ish.iSH","installedVersion":"1.3.2","installedBuildVersion":"494"},{"bundleIdentifier":"com.example.unknown"}]}"#.utf8)
+        XCTAssertEqual(store.mergeInventory(try InstalledAppRecord.read(inventory)), 2)
+        XCTAssertEqual(store.apps.count, 2)
+        let app = try XCTUnwrap(store.apps.first)
+        XCTAssertTrue(app.isInstalled)
+        XCTAssertEqual(app.kind, .source)
+        XCTAssertEqual(app.installedBuild, "494")
+        var candidate = try XCTUnwrap(app.release)
+        candidate.build = "494"
+        XCTAssertEqual(app.comparison(with: candidate), .current)
+        candidate.build = "495"
+        XCTAssertEqual(app.comparison(with: candidate), .update)
+        XCTAssertEqual(store.apps[1].comparison(with: candidate), .unknown)
+        XCTAssertEqual(WatchStore(defaults: defaults).apps.first?.installedBuild, "494")
+    }
+}

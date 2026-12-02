@@ -47,6 +47,7 @@
 <button id="source-add"></button>
 </form>
 <label><span id="json-label"></span><input id="source-file" type="file" accept=".json,application/json"></label>
+<label><span id="inventory-label"></span><input id="inventory-file" type="file" accept=".json,application/json"></label>
 <label><span id="ipa-label"></span><input id="ipa-file" type="file" accept=".ipa" multiple></label>
 <div class="actions">
 <label id="share-file-label"><span id="share-file-text"></span><input id="share-file" type="file" accept=".ipa"></label>
@@ -70,6 +71,7 @@
 <section aria-labelledby="tracked">
 <div class="actions" aria-label="Apps">
 <button type="button" id="all-tab" aria-pressed="true"></button>
+<button type="button" id="available-tab" aria-pressed="false"></button>
 <button type="button" id="updates-tab" aria-pressed="false"></button>
 </div>
 <header><h2 id="tracked"></h2><button id="refresh" type="button"></button></header>

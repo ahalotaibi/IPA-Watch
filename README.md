@@ -69,3 +69,28 @@ To build locally on a Mac with Xcode and XcodeGen, run `xcodegen generate --spec
 ## Test fixtures
 
 The shared fixtures cover SideStore and LiveContainer release channels and a small sample IPA with a binary property list and an embedded PNG. ZIPFoundation handles archive reads in the native app.
+
+### Installed inventory
+
+SideStore and AltStore source JSON goes into **Available Apps**. Choose
+**Import installed inventory (JSON)** for an inventory of apps you know are
+installed. IPA Watch accepts this format:
+
+```json
+{"installedApps":[{"bundleIdentifier":"app.ish.iSH","installedVersion":"1.3.2","installedBuildVersion":"494"}]}
+```
+
+If the signing tool changes the bundle identifier, supply the original as
+**originalBundleIdentifier**. Leave out versions or builds you cannot verify.
+An IPA import reads the package metadata. Use **Use as installed version**
+after you have installed that package. Existing manually entered versions
+appear in **Installed Apps**.
+
+Builds are compared when the marketing versions match and both builds are
+available. IPA Watch reads **buildVersion** from source metadata and does not
+infer a build from a download URL.
+
+Apple's URL scheme API only reports whether a declared scheme has a handler.
+Its Installed Application List command belongs to device management. Normal
+sideloaded apps and PWAs lack access to other apps' installation metadata
+and to SideStore's private inventory.

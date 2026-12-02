@@ -4,10 +4,10 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), attach(String) }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), attach(String) }
     private enum Page: Hashable { case add, apps, settings }
     private enum ImportMode: String, Identifiable {
-        case ipa, source
+        case ipa, source, inventory
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
@@ -40,7 +40,8 @@ struct WatchView: View {
     @State private var website = ""
     @State private var directIPA = false
     @State private var websiteMode = false
-    @State private var updatesOnly = false
+    private enum AppList: Hashable { case installed, available, updates }
+    @State private var appList: AppList = .installed
     @State private var presentation: Presentation?
     @State private var attachID: String?
     @State private var attachedRepo = ""
@@ -82,7 +83,7 @@ struct WatchView: View {
             case .importFiles(let mode):
                 VStack(spacing: 0) {
                     HStack {
-                        Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : "source-file")).font(.headline)
+                        Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" : "source-file")).font(.headline)
                         Spacer()
                         Button("import-close") { presentation = nil }
                             .accessibilityIdentifier("ipa-watch-close-document-picker")
@@ -92,8 +93,9 @@ struct WatchView: View {
                     ImportDocumentPicker(ipa: mode == .ipa) { urls in
                         presentation = nil
                         guard let urls else { return }
-                        updatesOnly = false
-                        Task { await store.importFiles(urls, isIPA: mode == .ipa) }
+                        appList = mode == .inventory ? .installed : .available
+                        page = .apps
+                        Task { await store.importFiles(urls, isIPA: mode == .ipa, isInventory: mode == .inventory) }
                     }
                 }
             case .shareIPA(let file):
@@ -288,7 +290,7 @@ struct WatchView: View {
                     field = nil
                     let input = bulk
                     if !bulkRepositories(input).isEmpty { bulk = "" }
-                    updatesOnly = false
+                    appList = .available
                     Task { await store.importRepositories(input) }
                 }
                 TextField("source-url", text: $source)
@@ -300,6 +302,10 @@ struct WatchView: View {
                     .onSubmit(importURL)
                 Button("source-add", action: importURL)
                 Button("source-file") { selectFile(isIPA: false) }
+                Button("inventory-import") {
+                    field = nil
+                    presentation = .importFiles(.inventory)
+                }
                 Button("ipa-import") { selectFile(isIPA: true) }
                     .accessibilityIdentifier("ipa-watch-import-ipa")
             }
@@ -379,22 +385,29 @@ struct WatchView: View {
 
     private var trackedSection: some View {
         let count = store.updateCount
-        let apps = updatesOnly ? store.apps.filter(\.hasUpdate) : store.apps
+        let apps = store.apps.filter { app in
+            switch appList {
+            case .installed: return app.isInstalled
+            case .available: return !app.isInstalled
+            case .updates: return app.hasUpdate
+            }
+        }
         return Section {
-            Picker("app-list", selection: $updatesOnly) {
-                Text("all-apps").tag(false)
-                Text("Updates (\(count))").tag(true)
+            Picker("app-list", selection: $appList) {
+                Text("installed-apps").tag(AppList.installed)
+                Text("available-apps").tag(AppList.available)
+                Text("Updates (\(count))").tag(AppList.updates)
             }
             .pickerStyle(.segmented)
             if apps.isEmpty {
-                Text(LocalizedStringKey(updatesOnly ? "no-updates" : "empty"))
+                Text(LocalizedStringKey(appList == .updates ? "no-updates" : "empty"))
                     .foregroundStyle(.secondary)
             }
             ForEach(apps) { app in
                 appRow(app)
             }
         } header: {
-            Text(LocalizedStringKey(updatesOnly ? "updates" : "tracked"))
+            Text(LocalizedStringKey(appList == .updates ? "updates" : appList == .installed ? "installed-apps" : "available-apps"))
         }
     }
 
@@ -431,11 +444,30 @@ struct WatchView: View {
             .focused($field, equals: .installed(app.id))
             .submitLabel(.done)
             .onSubmit { field = nil }
+            if app.isInstalled {
+                if app.installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("installed-unknown").foregroundStyle(.secondary)
+                }
+                TextField("installed-build", text: Binding(
+                    get: { store.apps.first { $0.id == app.id }?.installedBuild ?? "" },
+                    set: { store.editBuild(app.id, build: $0) }
+                ))
+                .focused($field, equals: .build(app.id))
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+            } else {
+                Button("confirm-unknown") {
+                    field = nil
+                    store.confirmInstallation(app.id)
+                    appList = .installed
+                }.buttonStyle(.borderless)
+            }
             if let version = app.importedVersion {
                 Text("IPA version: \(version)").font(.caption).foregroundStyle(.secondary)
                 Button("use-installed") {
                     field = nil
                     store.useImportedVersion(app.id)
+                    appList = .installed
                 }.buttonStyle(.borderless)
             }
             if app.kind == .ipa {
@@ -511,8 +543,8 @@ struct WatchView: View {
 
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
-        Text(LocalizedStringKey(versionStatus(app.installed, release.tag).rawValue)).fontWeight(.semibold)
-        Text("Latest release: \(release.tag)")
+        Text(LocalizedStringKey(app.comparison(with: release).rawValue)).fontWeight(.semibold)
+        Text("Latest release: \(release.versionLabel)")
         if publicURL(release.url.absoluteString) != nil {
             Link(LocalizedStringKey(app.kind == .website ? "website-open" : "open"),
                  destination: release.url).buttonStyle(.borderless)
@@ -565,9 +597,9 @@ struct WatchView: View {
         guard let id = store.add(repo, installed: installed, channel: channel) else { return }
         field = nil
         repo = ""
+        appList = installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .available : .installed
         installed = ""
         channel = .stable
-        updatesOnly = false
         page = .apps
         Task { await store.check(id) }
     }
@@ -579,7 +611,7 @@ struct WatchView: View {
 
     private func importURL() {
         field = nil
-        updatesOnly = false
+        appList = .available
         Task { await store.importSourceURL(source) }
     }
 
@@ -588,9 +620,9 @@ struct WatchView: View {
         field = nil
         repo = ""
         website = ""
+        appList = installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .available : .installed
         installed = ""
         directIPA = false
-        updatesOnly = false
         page = .apps
         Task { await store.check(id) }
     }

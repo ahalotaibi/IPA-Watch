@@ -1,3 +1,4 @@
+import { buildNumber } from './inventory.mjs';
 const maxPlist = 2 * 1024 * 1024;
 const maxIcon = 4 * 1024 * 1024;
 const text = new TextDecoder();
@@ -166,11 +167,11 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
   const plist = await extract(file, entries.get(info), maxPlist);
   const data = text.decode(plist.subarray(0, 8)) === 'bplist00' ? binaryPlist(plist) : xmlPlist(plist);
   const bundleId = data?.CFBundleIdentifier;
-  const version = String(data?.CFBundleShortVersionString ??
-    (requireMarketingVersion ? '' : data?.CFBundleVersion ?? '')).trim();
-  if (typeof bundleId !== 'string' || !bundleId.trim() || !version) throw new Error('ipaInvalid');
+  const version = String(data?.CFBundleShortVersionString ?? '').trim();
+  const build = buildNumber(data?.CFBundleVersion);
+  if (typeof bundleId !== 'string' || !bundleId.trim() || (!version && (requireMarketingVersion || !build))) throw new Error('ipaInvalid');
   const name = data.CFBundleDisplayName || data.CFBundleName || info.split('/')[1].slice(0, -4);
-  if (!includeIcon) return { bundleId: bundleId.trim(), name: String(name), importedVersion: version, icon: null };
+  if (!includeIcon) return { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build, icon: null };
   const primary = data.CFBundleIcons?.CFBundlePrimaryIcon;
   const tablet = data['CFBundleIcons~ipad']?.CFBundlePrimaryIcon;
   const iconNames = [primary?.CFBundleIconFiles, tablet?.CFBundleIconFiles, data.CFBundleIconFiles,
@@ -191,5 +192,5 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
     catch {}
     if (icon) break;
   }
-  return { bundleId: bundleId.trim(), name: String(name), importedVersion: version, icon };
+  return { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build, icon };
 }

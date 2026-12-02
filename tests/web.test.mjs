@@ -316,3 +316,26 @@ test('PWA precaches its local files and uses relative manifest paths', async () 
     assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), icon.sizes);
   }
 });
+
+test('iSH 1.3.2 build 494 requires explicit installation evidence', async () => {
+  const { isInstalled, installationStatus, mergeInventory } = await import('../web/inventory.mjs');
+  const catalog = { apps: [{ name: 'iSH', bundleIdentifier: 'app.ish.iSH', versions: [
+    { version: '1.3.2', downloadURL: 'https://github.com/ish-app/ish/releases/download/builds/494/iSH.ipa' }
+  ] }] };
+  const items = normalizeSource(catalog);
+  const app = items[0];
+  assert.equal(app.latest.build, null);
+  assert.equal(isInstalled(app), false);
+  assert.throws(() => mergeInventory(items, catalog));
+  mergeInventory(items, { installedApps: [{ bundleIdentifier: 'app.ish.iSH.resigned',
+    originalBundleIdentifier: 'app.ish.iSH', installedVersion: '1.3.2', installedBuildVersion: '494' }] });
+  assert.equal(items.length, 1);
+  assert.equal(isInstalled(app), true);
+  assert.equal(installationStatus(app, { ...app.latest, build: '494' }), 'current');
+  assert.equal(installationStatus(app, { ...app.latest, build: '495' }), 'update');
+  assert.equal(installationStatus(app, { tag: '1.3.3', build: '1' }), 'update');
+  assert.equal(installationStatus({ ...app, installedBuild: null }, { ...app.latest, build: '495' }), 'unknown');
+  mergeInventory(items, { installedApps: [{ bundleIdentifier: 'com.example.unknown' }] });
+  assert.equal(isInstalled(items[1]), true);
+  assert.equal(installationStatus(items[1], app.latest), 'unknown');
+});

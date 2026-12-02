@@ -16,8 +16,12 @@ struct TrackedApp: Identifiable, Codable {
     var iconData: Data? = nil
     var sourceURL: URL? = nil
     var importedVersion: String? = nil
+    var importedBuild: String? = nil
     var lastNotified: String? = nil
     var notifiedReleases: [String]? = nil
+    var installedBuild: String? = nil
+    var installationConfirmed: Bool? = nil
+    var downloadedBuild: String? = nil
     var downloadedVersion: String? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
@@ -30,9 +34,15 @@ struct TrackedApp: Identifiable, Codable {
     var displayName: String {
         name ?? repo.split(separator: "/").last?.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression) ?? bundleId ?? ""
     }
+    var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    func comparison(with release: Release) -> VersionStatus {
+        let result = versionStatus(installed, release.tag)
+        guard result == .current, let build = release.build else { return result }
+        return versionStatus(installedBuild ?? "", build)
+    }
     var hasUpdate: Bool {
         guard let release else { return false }
-        return versionStatus(installed, release.tag) == .update
+        return isInstalled && comparison(with: release) == .update
     }
 }
 
@@ -57,11 +67,13 @@ struct Release: Codable {
     var etag: String? = nil
     var channel: ReleaseChannel? = nil
     var source: String? = nil
+    var build: String? = nil
+    var versionLabel: String { build.map { tag + " (" + $0 + ")" } ?? tag }
 
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked, etag, channel, source
+        case assets, checked, etag, channel, source, build
     }
 }
 

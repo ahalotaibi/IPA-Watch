@@ -112,3 +112,11 @@
 "installer-lcsign" = "Share IPA to LCSign";
 "installer-share" = "Share or save IPA";
 "edit" = "Edit installed version";
+
+"installed-apps" = "Installed Apps";
+"available-apps" = "Available Apps";
+"inventory-import" = "Import installed inventory (JSON)";
+"inventory-invalid" = "Use a JSON file with an installedApps list and valid bundle identifiers.";
+"installed-unknown" = "Installed version unknown";
+"installed-build" = "Installed build number";
+"confirm-unknown" = "Confirm installed (version unknown)";

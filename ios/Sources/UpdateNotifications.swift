@@ -86,7 +86,9 @@ struct SystemNotificationDelivery: NotificationDelivery {
 extension TrackedApp {
     var markableVersion: String? {
         if let downloadedVersion, !downloadedVersion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let comparison = versionStatus(installed, downloadedVersion)
+            let marketing = versionStatus(installed, downloadedVersion)
+            let comparison = marketing == .current && downloadedBuild != nil
+                ? versionStatus(installedBuild ?? "", downloadedBuild ?? "") : marketing
             if comparison != .current && comparison != .ahead { return downloadedVersion }
         }
         return hasUpdate ? release?.tag : nil
@@ -94,7 +96,7 @@ extension TrackedApp {
 
     func wasNotified(about version: String) -> Bool {
         let history = (notifiedReleases ?? []) + (lastNotified.map { [$0] } ?? [])
-        return history.contains { versionStatus($0, version) == .current }
+        return history.contains { $0 == version || versionStatus($0, version) == .current }
     }
 
     mutating func recordNotification(for version: String) {

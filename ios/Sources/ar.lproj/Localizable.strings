@@ -114,3 +114,11 @@
 "edit" = "عدّل الإصدار المثبّت";
 "Latest release: %@" = "آخر إصدار: %@";
 "Last successful check: %@" = "آخر فحص ناجح: %@";
+
+"installed-apps" = "التطبيقات المثبّتة";
+"available-apps" = "التطبيقات المتاحة";
+"inventory-import" = "استيراد قائمة التطبيقات المثبّتة (JSON)";
+"inventory-invalid" = "اختر ملف JSON يحتوي على قائمة installedApps ومعرّفات تطبيقات صالحة.";
+"installed-unknown" = "الإصدار المثبّت غير معروف";
+"installed-build" = "رقم البناء المثبّت";
+"confirm-unknown" = "تأكيد التثبيت (الإصدار غير معروف)";

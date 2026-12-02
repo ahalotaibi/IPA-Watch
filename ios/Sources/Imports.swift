@@ -50,7 +50,7 @@ func sourceApps(_ data: Data, url: URL? = nil) throws -> [TrackedApp] {
             let asset = filename.lowercased().hasSuffix(".ipa") ? filename : name + ".ipa"
             let website = (app["website"] as? String).flatMap { publicURL($0, base: url) }
             return Release(tag: tag, url: website ?? url ?? download, assets: [Release.Asset(name: asset, url: download)],
-                           checked: Date(), source: "source")
+                           checked: Date(), source: "source", build: buildNumber(version["buildVersion"]))
         }
         let iconURL = (app["iconURL"] as? String).flatMap { publicURL($0, base: url) }
         return TrackedApp(repo: "", installed: "", latest: releases.first, channel: .stable,
@@ -87,7 +87,8 @@ final class SourceClient {
 struct IPAMetadata {
     let name: String
     let bundleId: String
-    let version: String
+    let version: String?
+    let build: String?
     let icon: Data?
 
     static func read(_ url: URL) throws -> IPAMetadata {
@@ -101,12 +102,12 @@ struct IPAMetadata {
         }),
         let plist = try PropertyListSerialization.propertyList(from: extract(archive, info, limit: 2 * 1024 * 1024),
                                                                options: [], format: nil) as? [String: Any],
-        let bundle = plist["CFBundleIdentifier"] as? String, !bundle.isEmpty,
-        let rawVersion = plist["CFBundleShortVersionString"] ?? plist["CFBundleVersion"] else {
+        let bundle = plist["CFBundleIdentifier"] as? String, !bundle.isEmpty else {
             throw ImportError.invalidIPA
         }
-        let version = String(describing: rawVersion).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !version.isEmpty else { throw ImportError.invalidIPA }
+        let version = (plist["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = buildNumber(plist["CFBundleVersion"])
+        guard version?.isEmpty == false || build != nil else { throw ImportError.invalidIPA }
         let folder = String(info.path.dropLast("Info.plist".count))
         let name = plist["CFBundleDisplayName"] as? String ?? plist["CFBundleName"] as? String ??
             String(folder.split(separator: "/").last?.dropLast(4) ?? "")
@@ -133,7 +134,7 @@ struct IPAMetadata {
             guard let data = try? extract(archive, entry, limit: 4 * 1024 * 1024) else { return nil }
             return thumbnail(data)
         }.first
-        return IPAMetadata(name: name, bundleId: bundle, version: version, icon: icon)
+        return IPAMetadata(name: name, bundleId: bundle, version: version?.isEmpty == false ? version : nil, build: build, icon: icon)
     }
 
     private static func iconStem(_ name: String) -> String {
@@ -182,4 +183,32 @@ func downloadIPA(_ asset: Release.Asset) async throws -> URL {
     let destination = directory.appendingPathComponent(basename)
     try FileManager.default.moveItem(at: temporary, to: destination)
     return destination
+}
+
+func buildNumber(_ value: Any?) -> String? {
+    let string = (value as? String ?? (value as? NSNumber)?.stringValue ?? "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard string.count <= 64,
+          string.range(of: #"^[0-9]+(?:\.[0-9]+)*$"#, options: .regularExpression) != nil else { return nil }
+    return string
+}
+
+struct InstalledAppRecord: Decodable {
+    let bundleIdentifier: String
+    let originalBundleIdentifier: String?
+    let name: String?
+    let installedVersion: String?
+    let installedBuildVersion: String?
+
+    var bundleId: String { (originalBundleIdentifier ?? bundleIdentifier).trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    static func read(_ data: Data) throws -> [Self] {
+        struct Inventory: Decodable { let installedApps: [InstalledAppRecord] }
+        let entries = try JSONDecoder().decode(Inventory.self, from: data).installedApps
+        guard !entries.isEmpty, entries.count <= 500,
+              entries.allSatisfy({ $0.bundleId.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#,
+                                                     options: .regularExpression) != nil }),
+              Set(entries.map { $0.bundleId.lowercased() }).count == entries.count else { throw ImportError.invalidSource }
+        return entries
+    }
 }

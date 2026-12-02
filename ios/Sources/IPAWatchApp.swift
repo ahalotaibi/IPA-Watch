@@ -118,6 +118,7 @@ final class WatchStore: ObservableObject {
 
     func edit(_ id: String, installed: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if apps[index].installed != installed { apps[index].installedBuild = nil }
         apps[index].installed = installed
         save()
     }
@@ -148,8 +149,11 @@ final class WatchStore: ObservableObject {
             apps[other].bundleId = imported.bundleId
             apps[other].iconData = imported.iconData ?? apps[other].iconData
             apps[other].importedVersion = imported.importedVersion ?? apps[other].importedVersion
+            apps[other].importedBuild = imported.importedBuild ?? apps[other].importedBuild
             if apps[other].installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 apps[other].installed = imported.installed
+                apps[other].installedBuild = imported.installedBuild
+                apps[other].installationConfirmed = imported.installationConfirmed ?? apps[other].installationConfirmed
             }
             apps.remove(at: index)
             notice = nil
@@ -166,19 +170,29 @@ final class WatchStore: ObservableObject {
 
     func useImportedVersion(_ id: String) {
         guard let app = apps.first(where: { $0.id == id }), let version = app.importedVersion else { return }
-        edit(id, installed: version)
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].installed = version
+        apps[index].installedBuild = app.importedBuild
+        apps[index].installationConfirmed = true
+        save()
     }
 
     func recordVersionForInstallation(_ version: String?, for id: String) {
         guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].downloadedVersion = version
+        apps[index].downloadedBuild = apps[index].release?.tag == version ? apps[index].release?.build : nil
         save()
     }
 
     func markInstalled(_ id: String, version: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }),
               apps[index].markableVersion == version else { return }
+        let release = apps[index].release
+        let build = release?.tag == version && apps[index].downloadedVersion == nil ? release?.build : apps[index].downloadedBuild
         apps[index].installed = version
+        apps[index].installedBuild = build
+        apps[index].installationConfirmed = true
+        apps[index].downloadedBuild = nil
         apps[index].downloadedVersion = nil
         save()
     }
@@ -220,7 +234,7 @@ final class WatchStore: ObservableObject {
         return id
     }
 
-    func importFiles(_ urls: [URL], isIPA: Bool) async {
+    func importFiles(_ urls: [URL], isIPA: Bool, isInventory: Bool = false) async {
         guard !importing, !urls.isEmpty else { return }
         importing = true
         defer { importing = false }
@@ -234,11 +248,12 @@ final class WatchStore: ObservableObject {
                           size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
                     return try Data(contentsOf: url)
                 }.value
-                finishImport(mergeSource(try sourceApps(data)), alerting: true)
+                let count = try isInventory ? mergeInventory(InstalledAppRecord.read(data)) : mergeSource(sourceApps(data))
+                finishImport(count, alerting: true)
             } catch {
                 importCount = nil
                 importFailed = 0
-                notice = "source-invalid"
+                notice = isInventory ? "inventory-invalid" : "source-invalid"
             }
             return
         }
@@ -252,6 +267,37 @@ final class WatchStore: ObservableObject {
             } catch { failures += 1 }
         }
         finishImport(count, failures: failures)
+    }
+
+    func editBuild(_ id: String, build: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].installedBuild = buildNumber(build)
+        save()
+    }
+
+    func confirmInstallation(_ id: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].installationConfirmed = true
+        save()
+    }
+
+    func mergeInventory(_ entries: [InstalledAppRecord]) -> Int {
+        for entry in entries {
+            let id = entry.bundleId
+            if !apps.contains(where: { $0.bundleId?.lowercased() == id.lowercased() }) {
+                apps.append(TrackedApp(repo: "", installed: "", latest: nil, key: "ipa:" + id.lowercased(),
+                                       provider: .ipa, name: entry.name, bundleId: id))
+            }
+            guard let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == id.lowercased() }) else { continue }
+            apps[index].installationConfirmed = true
+            let version = entry.installedVersion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !version.isEmpty {
+                apps[index].installed = version
+                apps[index].installedBuild = buildNumber(entry.installedBuildVersion)
+            }
+        }
+        save()
+        return entries.count
     }
 
     private func mergeSource(_ entries: [TrackedApp]) -> Int {
@@ -275,12 +321,13 @@ final class WatchStore: ObservableObject {
         if let index = apps.firstIndex(where: { $0.bundleId?.lowercased() == metadata.bundleId.lowercased() }) {
             apps[index].name = metadata.name
             apps[index].importedVersion = metadata.version
+            apps[index].importedBuild = metadata.build
             apps[index].iconData = metadata.icon ?? apps[index].iconData
         } else {
             apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
                                    key: "ipa:" + metadata.bundleId.lowercased(), provider: .ipa,
                                    name: metadata.name, bundleId: metadata.bundleId,
-                                   iconData: metadata.icon, importedVersion: metadata.version))
+                                   iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build))
         }
     }
 
@@ -492,9 +539,11 @@ final class WatchStore: ObservableObject {
             guard notifications, access.canDeliver else { continue }
             for id in ids {
                 guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate,
-                      let version = app.release?.tag, !app.wasNotified(about: version) else { continue }
+                      let release = app.release else { continue }
+                let version = release.build.map { release.tag + "\n" + $0 } ?? release.tag
+                guard !app.wasNotified(about: version) else { continue }
                 do {
-                    try await notificationDelivery.postUpdate(id: id + "\n" + version, name: app.displayName, version: version)
+                    try await notificationDelivery.postUpdate(id: id + "\n" + version, name: app.displayName, version: release.versionLabel)
                     if let index = apps.firstIndex(where: { $0.id == id }) {
                         apps[index].recordNotification(for: version)
                         save(syncBadge: false)

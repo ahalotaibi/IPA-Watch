@@ -1,3 +1,4 @@
+import { buildNumber } from './inventory.mjs';
 import { repository } from './core.mjs';
 
 export function publicURL(value, base) {
@@ -39,7 +40,12 @@ export function linkImportedRepository(apps, imported, repo) {
   existing.name = imported.name ?? existing.name;
   existing.icon = imported.icon ?? existing.icon;
   existing.importedVersion = imported.importedVersion ?? existing.importedVersion;
-  if (!existing.installed.trim()) existing.installed = imported.installed;
+  if (!existing.installed.trim()) {
+    existing.installed = imported.installed;
+    existing.installedBuild = imported.installedBuild;
+    existing.installationConfirmed ||= imported.installationConfirmed;
+  }
+  if (imported.importedBuild != null) existing.importedBuild = imported.importedBuild;
   apps.splice(apps.indexOf(imported), 1);
   return existing;
 }
@@ -66,7 +72,7 @@ export function normalizeSource(source, sourceURL) {
       const landing = publicURL(app.website, sourceURL);
       release = {
         tag: version.version.trim(), url: landing ?? sourceURL ?? download,
-        checked: new Date().toISOString(), source: 'source', assets: [{ name: filename, url: download }]
+        build: buildNumber(version.buildVersion), checked: new Date().toISOString(), source: 'source', assets: [{ name: filename, url: download }]
       };
       break;
     }
