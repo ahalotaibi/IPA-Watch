@@ -582,10 +582,16 @@ function render() {
         const encoded = asset ? encodeURIComponent(asset.url) : '';
         const url = asset && installer === 'sidestore' ? 'sidestore://install?url=' + encoded :
           asset && installer === 'feather' ? 'feather://install/' + asset.url : asset?.url ?? release.url;
+        const versions = releaseVersions(item, release);
+        const next = [versions.base?.version, versions.tweak?.version].filter(Boolean).join(' / ');
+        if (next) row.append(element('small', next));
         if (url) row.append(link(t('noticeUpdate'), url));
       }
-      details.append(latest, element('small', t('checked') + ' ' +
-        new Date(release.checked).toLocaleString(language)));
+      details.append(latest);
+      const checked = new Date(release.checked);
+      if (!Number.isNaN(checked.getTime())) {
+        details.append(element('small', t('checked') + ' ' + checked.toLocaleString(language)));
+      }
       if (item.feed) row.append(element('p', t(item.feed.source === 'redirect' ? 'redirect' : 'feed')));
       const assetSource = item.feed?.tag === item.latest?.tag ? item.latest : release;
       details.append(assetLinks(assetSource?.assets ?? []));
