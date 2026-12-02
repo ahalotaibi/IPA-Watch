@@ -31,6 +31,7 @@ struct WatchView: View {
 
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.openURL) private var openURL
     @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var aurora = true
@@ -669,7 +670,17 @@ struct WatchView: View {
             } else if ordered.isEmpty {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
-                ForEach(ordered) { app in appRow(app) }
+                ForEach(ordered) { app in
+                    appRow(app)
+                        .swipeActions(edge: layoutDirection == .rightToLeft ? .leading : .trailing, allowsFullSwipe: false) {
+                            if page == .apps && list == .installed {
+                                Button(role: .destructive) { store.remove(app.id) } label: {
+                                    Label("remove", systemImage: "trash")
+                                }
+                                .disabled(store.pending.contains(app.id))
+                            }
+                        }
+                }
             }
         } header: {
             HStack {
@@ -1277,6 +1288,7 @@ private struct AuroraBackground: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in

@@ -771,20 +771,45 @@ function render() {
     const check = button('check', () => checkItem(item));
     check.disabled = pending.has(item);
     if (canCheck(item)) actions.append(check);
-    actions.append(button('remove', () => {
+    const remove = () => {
       items = items.filter(other => other !== item);
       errors.delete(item);
       save();
       render();
-    }));
+    };
+    actions.append(button('remove', remove));
     details.append(actions);
     row.append(details);
+    if (page === 'home' && appList === 'installed') addRemoveSwipe(row, remove);
     return row;
   }));
   if (editor && selection) {
     editor.focus({ preventScroll: true });
     editor.setSelectionRange(...selection);
   }
+}
+
+function addRemoveSwipe(row, remove) {
+  const action = button('remove', remove);
+  action.className = 'swipe-remove';
+  action.hidden = true;
+  row.prepend(action);
+  let start;
+  row.addEventListener('touchstart', event => {
+    start = event.touches.length === 1 && !event.target.closest('button, input, select, a, summary, label')
+      ? event.touches[0] : null;
+  }, { passive: true });
+  row.addEventListener('touchcancel', () => { start = null; });
+  row.addEventListener('touchend', event => {
+    if (!start) return;
+    const end = event.changedTouches[0];
+    const dx = end.clientX - start.clientX;
+    const dy = end.clientY - start.clientY;
+    start = null;
+    if (Math.abs(dx) < 48 || Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
+    for (const revealed of byId('list').querySelectorAll('.swipe-remove')) revealed.hidden = true;
+    if (dx < 0) action.hidden = false;
+  }, { passive: true });
 }
 
 async function checkItem(item, alert = true, refresh = false, catalogRequests = new Map()) {

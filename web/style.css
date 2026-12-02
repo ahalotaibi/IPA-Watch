@@ -125,3 +125,7 @@ main { margin-bottom: 0; padding-bottom: calc(var(--bottom-nav-space) + 1rem); }
 #inventory-results .inventory-app-row { display: flex; align-items: center; gap: .65rem; }
 #inventory-results .inventory-app-row > input { margin-inline-start: auto; }
 #inventory-results .inventory-app-row small { display: block; }
+
+#list > li:has(.swipe-remove) { touch-action: pan-y; }
+.swipe-remove { margin-inline: auto 0; color: white; background: #b72b38; }
+.swipe-remove:not([hidden]) { display: block; }
