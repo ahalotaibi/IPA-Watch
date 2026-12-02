@@ -1245,6 +1245,22 @@ byId('add').onsubmit = async event => {
   checkItem(item);
 };
 
+const bottomBar = document.querySelector('.bottom-nav');
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--bottom-nav-height', bottomBar.offsetHeight + 'px');
+  }).observe(bottomBar);
+}
+function isTextControl(target) {
+  return target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement && ['text', 'url', 'search', 'number', 'password'].includes(target.type));
+}
+byId('add-panel').addEventListener('focusin', event => {
+  if (isTextControl(event.target) && matchMedia('(max-width: 650px)').matches) bottomBar.style.visibility = 'hidden';
+});
+byId('add-panel').addEventListener('focusout', event => {
+  if (!isTextControl(event.relatedTarget)) bottomBar.style.removeProperty('visibility');
+});
 render();
 const destination = new URL(location.href).searchParams.get('update');
 if (destination) openUpdate(destination);
