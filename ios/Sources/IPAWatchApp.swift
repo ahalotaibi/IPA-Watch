@@ -416,14 +416,23 @@ final class WatchStore: ObservableObject {
         importing = true
         defer { importing = false }
         if !isIPA {
+            notice = nil
+            importCount = nil
+            importFailed = 0
             do {
                 let url = urls[0]
                 let data = try await Task.detached {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                          size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
-                    return try Data(contentsOf: url)
+                    let limit = 8 * 1024 * 1024
+                    let file = try FileHandle(forReadingFrom: url)
+                    defer { try? file.close() }
+                    var data = Data()
+                    while let chunk = try file.read(upToCount: min(64 * 1024, limit + 1 - data.count)), !chunk.isEmpty {
+                        data.append(chunk)
+                        guard data.count <= limit else { throw ImportError.invalidSource }
+                    }
+                    return data
                 }.value
                 if isInventory {
                     inventoryPreview = try InstalledAppRecord.read(data)

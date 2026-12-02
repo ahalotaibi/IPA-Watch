@@ -11,14 +11,13 @@ struct WatchView: View {
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
-        case importFiles(ImportMode), shareIPA(URL), sourcePreview, inventoryPreview, discovery(String), manualSource(String)
+        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
 
         var id: String {
             switch self {
             case .importFiles(let mode): return "import:" + mode.rawValue
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
-            case .inventoryPreview: return "inventory-preview"
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
             }
@@ -74,7 +73,9 @@ struct WatchView: View {
         VStack(spacing: 0) {
             Group {
                 switch page {
-                case .add: addPage
+                case .add:
+                    if store.inventoryPreview != nil { installedAppsPreview }
+                    else { addPage }
                 case .apps, .updates: appsPage
                 case .settings: settingsPage
                 }
@@ -127,10 +128,7 @@ struct WatchView: View {
             if case .failure = result { store.notice = "backup-invalid" }
         }
         .sheet(item: $presentation, onDismiss: {
-            if store.inventoryPreview != nil, presentation == nil {
-                selectedInventoryApps.removeAll()
-                presentation = .inventoryPreview
-            } else if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
+            if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
             else if scenePhase == .active { presentPendingInstallIfPossible() }
         }) { item in
             switch item {
@@ -148,10 +146,15 @@ struct WatchView: View {
                                 if let url = urls.first { await store.restore(url) }
                                 return
                             }
-                            await store.importFiles(urls, isIPA: mode == .ipa, isInventory: mode == .inventory)
+                            if mode == .inventory {
+                                selectedInventoryApps.removeAll()
+                                await store.importFiles(urls, isIPA: false, isInventory: true)
+                                return
+                            }
+                            await store.importFiles(urls, isIPA: mode == .ipa)
                             if (store.importCount ?? 0) > 0 {
                                 originFilter = nil
-                                appList = mode == .inventory ? .installed : .available
+                                appList = .available
                                 page = .apps
                             }
                         }
@@ -198,8 +201,6 @@ struct WatchView: View {
                         }
                     }
                 }
-            case .inventoryPreview:
-                installedAppsPreview
             case .discovery(let id):
                 discoverySheet(id)
             case .manualSource(let id):
@@ -913,22 +914,22 @@ struct WatchView: View {
                         }
                     }.buttonStyle(.borderless)
                 }
-                Section {
+            }
+            .navigationTitle("scan-installed")
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Button("cancel-source") { store.dismissInventoryPreview() }
+                    Spacer()
                     Button("track-selected-inventory") {
                         store.importSelectedInventory(selectedInventoryApps)
-                        presentation = nil
                         appList = .installed
                         page = .apps
                     }.disabled(selectedInventoryApps.isEmpty)
-                    Button("cancel-source") {
-                        store.dismissInventoryPreview()
-                        presentation = nil
-                    }
                 }
+                .padding()
+                .background(.regularMaterial)
             }
-            .navigationTitle("scan-installed")
         }
-        .onDisappear { store.dismissInventoryPreview() }
     }
 
     private func openDiscovery(_ id: String) {
