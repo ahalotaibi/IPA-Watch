@@ -457,6 +457,8 @@ struct WatchView: View {
                 .accessibilityIdentifier("ipa-watch-notification-permission")
             Text(LocalizedStringKey(store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
                 .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
+                .accessibilityIdentifier("ipa-watch-system-badge")
             Button("test-notification") { Task { await store.testNotification() } }
                 .accessibilityIdentifier("ipa-watch-test-notification")
                 .disabled(store.notificationActionInProgress)
@@ -503,7 +505,9 @@ struct WatchView: View {
             case .updates: return app.hasUpdate
             }
         }
-        let ordered = apps.filter { $0.id == focusedUpdate } + apps.filter { $0.id != focusedUpdate }
+        let ordered = apps.filter { $0.id == focusedUpdate } +
+            apps.filter { $0.id != focusedUpdate && $0.hasUpdate } +
+            apps.filter { $0.id != focusedUpdate && !$0.hasUpdate }
         return Section {
             if page == .apps {
                 Picker("app-list", selection: $appList) {
@@ -545,6 +549,9 @@ struct WatchView: View {
                 }
             }
             if let release = app.release, app.hasUpdate {
+                let versions = app.releaseVersions(release)
+                let label = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
+                if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
                 let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
                 if let asset = assets.first(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
                     downloadButton(asset, appID: app.id, version: release.tag, simple: true)

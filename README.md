@@ -129,3 +129,16 @@ APNs credentials. GitHub Pages hosts static files and cannot operate that
 service. This release uses local checks and notifications with no subscription.
 It does not upload users' inventory, tokens or installed-version history,
 and does not promise immediate alerts while the app is closed.
+
+### Library and appearance
+
+Home separates available catalog entries from installed and explicitly tracked
+apps. Updates lists confirmed comparisons. Use Add to paste a repository, source,
+website, or IPA link, or to choose an IPA or source file. Pick the entries you want
+from the source preview before importing. Settings stores your preferred installer
+and one of four animated palettes, including grayscale Black. Reduce Motion takes
+precedence over the palette animation.
+
+Backups include the current platform's app records, source URLs and cached
+metadata. Restore adds missing entries and keeps records already on the device.
+Backups do not include GitHub credentials or notification permissions.

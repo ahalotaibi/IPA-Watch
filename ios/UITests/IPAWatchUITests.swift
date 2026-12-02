@@ -2,7 +2,7 @@ import XCTest
 
 final class IPAWatchUITests: XCTestCase {
     func testForegroundTestNotificationThroughIOS() {
-        let app = launch()
+        let app = launch(badgeFixture: true)
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
@@ -15,6 +15,22 @@ final class IPAWatchUITests: XCTestCase {
         else if app.alerts.buttons["Allow"].exists { app.alerts.buttons["Allow"].tap() }
         let delivered = app.staticTexts["Test notification delivered while IPA Watch was open."]
         XCTAssertTrue(delivered.waitForExistence(timeout: 20), "The iOS foreground delivery callback did not fire.")
+
+        let badge = app.descendants(matching: .any)["ipa-watch-system-badge"].firstMatch
+        waitForValue("1", on: badge)
+        let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
+        XCTAssertTrue(updates.waitForExistence(timeout: 10))
+        waitForValue("1", on: updates)
+        updates.tap()
+        let mark = app.buttons["ipa-watch-confirm-installation"]
+        XCTAssertTrue(mark.waitForExistence(timeout: 10))
+        mark.tap()
+        let confirm = app.alerts.buttons["Mark as Installed"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        waitForValue("", on: updates)
+        settings.tap()
+        waitForValue("0", on: badge)
     }
 
     func testIPAImportOpensNativeDocumentPicker() {
@@ -33,10 +49,17 @@ final class IPAWatchUITests: XCTestCase {
         close.tap()
     }
 
-    private func launch() -> XCUIApplication {
+    private func waitForValue(_ value: String, on element: XCUIElement) {
+        let matches = NSPredicate { _, _ in element.exists && (element.value as? String ?? "") == value }
+        expectation(for: matches, evaluatedWith: nil)
+        waitForExpectations(timeout: 12)
+    }
+
+    private func launch(badgeFixture: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if badgeFixture { app.launchArguments.append("--test-badge") }
         app.launch()
         return app
     }

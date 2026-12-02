@@ -280,10 +280,6 @@ function appHeader(item) {
   const title = element('h3', name);
   title.dir = 'auto';
   text.append(title);
-  const origin = appOrigin(item);
-  const type = element('span', originLabels[language][origin]);
-  type.className = 'app-source';
-  type.dataset.source = origin;
   const version = [item.installed, item.installedTweak].filter(Boolean).join(' / ');
   if (version) text.append(element('small', version));
   header.append(image, text);
@@ -392,7 +388,8 @@ function render() {
     (importResult.failed ? ' · ' + t('importFailed') + ' (' + importResult.failed + ')' : '') : notice ? t(notice) : '';
   const shown = items.filter(item =>
     (appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language))) &&
-    (appList === 'updates' ? hasUpdate(item) : (isInstalled(item) || monitors(item)) === (appList === 'installed')));
+    (appList === 'updates' ? hasUpdate(item) : (isInstalled(item) || monitors(item)) === (appList === 'installed')))
+    .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
   byId('empty').textContent = shown.length ? '' : originFilter !== 'all' ? originLabels[language].empty :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll || !items.some(item => monitors(item) && !pending.has(item));
@@ -681,10 +678,10 @@ async function checkItem(item, alert = true) {
         item.bundleId = site.bundleId ?? item.bundleId;
         item.websiteAsset = site.asset ?? null;
         item.websiteChecked = site.checked;
-        item.latest = site.version ? {
+        if (site.version) item.latest = {
           tag: site.version, url: item.sourceURL, checked: site.checked,
           assets: site.asset ? [site.asset] : []
-        } : null;
+        };
       }
       result = {};
     } else if (item.provider === 'source') {

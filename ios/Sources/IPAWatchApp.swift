@@ -5,7 +5,24 @@ import UserNotifications
 
 @main
 struct IPAWatchApp: App {
-    @StateObject private var store = WatchStore()
+    @StateObject private var store = WatchStore(defaults: Self.launchDefaults())
+
+    private static func launchDefaults() -> UserDefaults {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--test-badge"),
+           let defaults = UserDefaults(suiteName: "org.ipawatch.test-badge"),
+           let url = URL(string: "https://example.com/update") {
+            defaults.set(false, forKey: "ipa-watch-periodic")
+            defaults.set(false, forKey: "ipa-watch-notifications")
+            let app = TrackedApp(repo: "", installed: "1.0", latest: Release(tag: "2.0", url: url, assets: []),
+                                 channel: .stable, key: "ipa:test-badge", provider: .ipa, name: "Badge Test")
+            defaults.set(try? JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
+            return defaults
+        }
+        #endif
+        return .standard
+    }
+
     @UIApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -84,7 +101,7 @@ final class WatchStore: ObservableObject {
     private var notificationTask: Task<Void, Never>?
     private var queuedAlerts = Set<String>()
     private var notificationSyncNeeded = false
-    private var lastBadge: Int?
+    @Published private(set) var lastBadge: Int?
     private var backgroundSubmissionPending = false
 
     var updateCount: Int { apps.filter(\.hasUpdate).count }
@@ -539,8 +556,9 @@ final class WatchStore: ObservableObject {
             apps[index].bundleId = site.bundleID ?? apps[index].bundleId
             apps[index].websiteAsset = site.asset
             apps[index].websiteChecked = site.checked
-            apps[index].latest = site.version.map {
-                Release(tag: $0, url: sourceURL, assets: site.asset.map { [$0] } ?? [], checked: site.checked)
+            if let version = site.version {
+                apps[index].latest = Release(tag: version, url: sourceURL,
+                                             assets: site.asset.map { [$0] } ?? [], checked: site.checked)
             }
         }
         if let release = result.release {
