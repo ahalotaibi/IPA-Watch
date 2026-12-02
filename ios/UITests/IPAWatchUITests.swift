@@ -22,12 +22,10 @@ final class IPAWatchUITests: XCTestCase {
         let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        let imports = app.buttons["Import apps"]
-        XCTAssertTrue(imports.waitForExistence(timeout: 10))
-        imports.tap()
         let picker = app.buttons["ipa-watch-import-ipa"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         if !picker.isHittable { app.swipeUp() }
+        XCTAssertTrue(picker.isHittable)
         picker.tap()
         let close = app.buttons["ipa-watch-close-document-picker"]
         XCTAssertTrue(close.waitForExistence(timeout: 12), "The native Files picker did not open.")

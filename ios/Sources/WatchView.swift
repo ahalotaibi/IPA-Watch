@@ -306,10 +306,11 @@ struct WatchView: View {
                     field = nil
                     presentation = .importFiles(.inventory)
                 }
-                Button("ipa-import") { selectFile(isIPA: true) }
-                    .accessibilityIdentifier("ipa-watch-import-ipa")
             }
             .disabled(store.importing)
+            Button("ipa-import") { selectFile(isIPA: true) }
+                .accessibilityIdentifier("ipa-watch-import-ipa")
+                .disabled(store.importing)
             if store.importing {
                 ProgressView("importing")
             } else if let count = store.importCount {
@@ -317,7 +318,7 @@ struct WatchView: View {
                 if store.importFailed > 0 {
                     Text("\(store.importFailed) files could not be read").foregroundStyle(.secondary)
                 }
-            } else if store.notice == "source-invalid" || store.notice == "source-unavailable" {
+            } else if store.notice == "source-invalid" || store.notice == "source-unavailable" || store.notice == "inventory-invalid" {
                 Text(LocalizedStringKey(store.notice ?? "")).foregroundStyle(.secondary)
             }
         }
@@ -656,31 +657,46 @@ private struct AuroraBackground: View {
     static let card = Color(red: 0.09, green: 0.12, blue: 0.21)
     static let bar = Color(red: 0.06, green: 0.08, blue: 0.15)
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
-        ZStack {
-            Color(red: 0.025, green: 0.042, blue: 0.09)
-            RadialGradient(colors: [Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65), .clear],
-                           center: .topTrailing, startRadius: 15, endRadius: 420)
-            RadialGradient(colors: [Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48), .clear],
-                           center: .bottomLeading, startRadius: 12, endRadius: 360)
-            Canvas { context, size in
-                let w = size.width, h = size.height
-                var ribbon = Path()
-                ribbon.move(to: CGPoint(x: -30, y: h * 0.77))
-                ribbon.addCurve(to: CGPoint(x: w + 35, y: h * 0.26),
-                                control1: CGPoint(x: w * 0.43, y: h * 0.99),
-                                control2: CGPoint(x: w * 0.59, y: h * 0.17))
-                let colors = [Color(red: 0.66, green: 0.36, blue: 1).opacity(0.48), Self.accent.opacity(0.22), .clear]
-                let shading = GraphicsContext.Shading.linearGradient(Gradient(colors: colors),
-                                                                      startPoint: .zero, endPoint: CGPoint(x: w, y: h * 0.75))
-                context.drawLayer { layer in
-                    layer.addFilter(.blur(radius: 22))
-                    layer.stroke(ribbon, with: shading, lineWidth: 32)
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in
+            let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: 24) * 2 * Double.pi / 24
+            ZStack {
+                Color(red: 0.025, green: 0.042, blue: 0.09)
+                RadialGradient(colors: [Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65), .clear],
+                               center: UnitPoint(x: 0.86 + 0.12 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
+                               startRadius: 15, endRadius: 420)
+                RadialGradient(colors: [Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48), .clear],
+                               center: UnitPoint(x: 0.14 - 0.10 * sin(phase), y: 0.84 - 0.10 * cos(phase)),
+                               startRadius: 12, endRadius: 360)
+                Canvas { context, size in
+                    let w = size.width, h = size.height
+                    let primary = Color(red: 0.66, green: 0.36, blue: 1)
+                    for index in 0..<2 {
+                        let wave = phase + Double(index) * 1.55
+                        let base = 0.71 + Double(index) * 0.08
+                        var ribbon = Path()
+                        ribbon.move(to: CGPoint(x: -30, y: h * (base + 0.06 * sin(wave))))
+                        ribbon.addCurve(to: CGPoint(x: w + 35, y: h * (base - 0.34 + 0.13 * cos(wave))),
+                                        control1: CGPoint(x: w * 0.32, y: h * (base + 0.23 * cos(wave))),
+                                        control2: CGPoint(x: w * 0.60, y: h * (base - 0.38 + 0.20 * sin(wave))))
+                        let colors = [primary.opacity(0.16), Self.accent.opacity(0.72), primary.opacity(0.31)]
+                        let shading = GraphicsContext.Shading.linearGradient(Gradient(colors: colors),
+                                                                              startPoint: .zero, endPoint: CGPoint(x: w, y: h))
+                        context.drawLayer { layer in
+                            layer.addFilter(.blur(radius: 17))
+                            layer.stroke(ribbon, with: shading, lineWidth: 19)
+                        }
+                        context.stroke(ribbon, with: shading, lineWidth: 1)
+                    }
                 }
-                context.stroke(ribbon, with: shading, lineWidth: 1)
             }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
