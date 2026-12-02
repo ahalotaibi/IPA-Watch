@@ -120,7 +120,8 @@ export class SourceDiscovery {
     } catch { if (/\.json(?:$|[?#])/i.test(url)) return []; }
     try {
       const site = await this.websites.check(url, direct);
-      if (site.version && sameDiscoveryApp(app, site)) return [{ kind: 'website', url, name: site.name,
+      if (site.version && (sameDiscoveryApp(app, site) || new URL(url).hostname === "apps.apple.com" &&
+        (app.bundleId ? app.bundleId.toLowerCase() === site.bundleId?.toLowerCase() : identity(app.name || app.repo?.split("/").at(-1)) === identity(site.name)))) return [{ kind: 'website', url, name: site.name,
         developer: site.developerName ?? app.developerName, iconURL: site.iconURL, direct, reliable: true,
         bundleId: site.bundleId,
         release: { tag: site.version, url, checked: site.checked, assets: site.asset ? [site.asset] : [] } }];

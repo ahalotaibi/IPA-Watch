@@ -207,3 +207,18 @@
 "unlink-source" = "فك ربط مصدر التحديث";
 "unlink-keep-app" = "التطبيق وسجلّه راح يبقون.";
 "source-conflict" = "تعذّر تغيير المصدر. تأكّد من هوية التطبيق وحاول مرة ثانية.";
+
+"Successful checks: %lld" = "عمليات الفحص الناجحة: %lld";
+"Available updates: %lld" = "التحديثات المتاحة: %lld";
+"retry-check" = "أعد الفحص";
+"edit-check-source" = "عدّل المصدر";
+"source-channel" = "يحددها المصدر";
+
+"website-identity-changed" = "الرابط يشير الآن إلى تطبيق مختلف. راجع مصدر التحديث.";
+
+"app-store-reference" = "الإصدار الرسمي للمرجع فقط";
+"app-store-version" = "إصدار App Store الرسمي";
+"app-store-open" = "افتح في App Store";
+"app-store-installation" = "ثبّت هذا التطبيق من App Store";
+"app-store-unavailable" = "تعذّر جلب صفحة التطبيق من متجر هذه المنطقة.";
+"no-release-assets" = "هذا الإصدار لا يحتوي على ملف IPA قابل للتنزيل.";

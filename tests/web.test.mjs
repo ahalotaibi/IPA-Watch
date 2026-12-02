@@ -583,3 +583,55 @@ test('VidGrab compact letter versions order correctly without treating rolling t
   assert.equal(installationStatus(app, { ...stable, build: '28' }), 'buildUnverified');
   assert.equal(installationStatus(app, { tag: 'nightly', channel: 'nightly' }), 'nightlyUnverified');
 });
+
+test('APTV lookup selects the correct listing and keeps a modified IPA separate', async () => {
+  const { installationStatus, replaceUpdateSource } = await import('../web/inventory.mjs');
+  const url = 'https://apps.apple.com/kw/app/aptv/id1630403500';
+  let requests = 0;
+  const apple = new WebsiteClient(async href => {
+    requests++;
+    const request = new URL(href);
+    assert.equal(request.origin + request.pathname, 'https://itunes.apple.com/lookup');
+    assert.equal(request.searchParams.get('country'), 'kw');
+    assert.equal(request.searchParams.get('id'), '1630403500');
+    return Response.json({ results: [
+      { kind: 'software', trackId: 9, version: '99', bundleId: 'com.example.other' },
+      { kind: 'software', trackId: 1630403500, version: '1.5.14', bundleId: 'com.kimen.aptvpro', trackName: 'APTV' }
+    ] });
+  });
+  const metadata = await apple.check(url);
+  assert.equal((await apple.check(url)).version, '1.5.14');
+  assert.equal(requests, 1);
+  const app = { repo: 'kimentanm/aptv', name: 'APTV', bundleId: metadata.bundleId,
+    installed: '1.5.13', importedVersion: '9.4.5', lastNotified: 'old-release' };
+  const release = { tag: metadata.version, url, assets: [] };
+  assert.equal(replaceUpdateSource([app], app, { kind: 'website', url, bundleId: metadata.bundleId, release }), true);
+  assert.equal(app.installed, '1.5.13');
+  assert.equal(app.importedVersion, '9.4.5');
+  assert.equal(app.lastNotified, 'old-release');
+  assert.equal(installationStatus(app, release), 'appStoreReference');
+  assert.equal(installationStatus({ ...app, officialStoreInstallation: true }, release), 'appStoreReference');
+  assert.equal(installationStatus({ ...app, importedVersion: null, officialStoreInstallation: true }, release), 'update');
+});
+
+test('MovieBox Pro import identity prefers the direct link and excludes a distinct variant', async () => {
+  const { installationMatch, recordConfirmedInstallation } = await import('../web/inventory.mjs');
+  const sourceURL = 'https://moviebox.example/MovieBoxPro.ipa';
+  const release = { tag: '2.0', build: '21', url: sourceURL };
+  const linked = { name: 'MovieBox Pro', bundleId: 'com.example.moviebox',
+    provider: 'website', sourceURL, websiteDirect: true, channel: 'beta',
+    installed: '1.0', monitorUpdates: true, notifiedReleases: ['1.0'] };
+  const local = { name: 'MovieBoxPro', bundleId: linked.bundleId, provider: 'ipa', installed: '' };
+  const match = installationMatch([local, linked], linked.bundleId, 'MovieBoxPro');
+  assert.equal(match, linked);
+  assert.equal(installationMatch([linked], linked.bundleId, 'MovieBox Plus'), null);
+  assert.equal(recordConfirmedInstallation(match, release), true);
+  const restarted = JSON.parse(JSON.stringify(match));
+  assert.equal(restarted.installed, '2.0');
+  assert.equal(restarted.installedBuild, '21');
+  assert.equal(restarted.sourceURL, sourceURL);
+  assert.equal(restarted.websiteDirect, true);
+  assert.equal(restarted.channel, 'beta');
+  assert.equal(restarted.monitorUpdates, true);
+  assert.deepEqual(restarted.notifiedReleases, ['1.0']);
+});

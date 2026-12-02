@@ -9,6 +9,12 @@ struct WebsiteRelease {
     var bundleID: String?
     var manifest: URL?
     var checked = Date()
+    var build: String? = nil
+}
+
+func isAppStoreURL(_ url: URL) -> Bool {
+    url.scheme == "https" && url.host?.lowercased() == "apps.apple.com" && url.port == nil &&
+        url.user == nil && url.password == nil
 }
 
 enum WebsiteError: Error { case unavailable, invalid }
@@ -176,6 +182,27 @@ final class WebsiteClient {
 
     private func resolve(_ url: URL, direct: Bool) async throws -> WebsiteRelease {
         guard publicURL(url.absoluteString) != nil else { throw WebsiteError.invalid }
+        if isAppStoreURL(url) {
+            guard let segment = url.pathComponents.first(where: { $0.range(of: #"^id[0-9]{1,18}$"#, options: .regularExpression) != nil })
+            else { throw WebsiteError.invalid }
+            let id = String(segment.dropFirst(2))
+            let first = url.pathComponents.dropFirst().first ?? ""
+            let country = first.range(of: #"^[a-zA-Z]{2}$"#, options: .regularExpression) == nil ? "us" : first
+            var lookup = URLComponents()
+            lookup.scheme = "https"
+            lookup.host = "itunes.apple.com"
+            lookup.path = "/lookup"
+            lookup.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "country", value: country),
+                                 URLQueryItem(name: "entity", value: "software")]
+            guard let endpoint = lookup.url else { throw WebsiteError.invalid }
+            let (data, _) = try await response(endpoint)
+            guard let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let apps = payload["results"] as? [[String: Any]],
+                  let app = apps.first(where: { ($0["trackId"] as? NSNumber)?.stringValue == id && $0["kind"] as? String == "software" }),
+                  let version = declaredVersion(app["version"]), let bundleID = websiteText(app["bundleId"])
+            else { throw WebsiteError.unavailable }
+            return WebsiteRelease(name: websiteText(app["trackName"]), version: version, bundleID: bundleID)
+        }
         var result: WebsiteRelease?
         if direct || isIPAURL(url) {
             result = WebsiteRelease(asset: websiteAsset(url.absoluteString, base: url, label: nil))
@@ -207,8 +234,10 @@ final class WebsiteClient {
             }
         }
         var found = result ?? WebsiteRelease()
-        if found.version == nil, let asset = found.asset, let info = try? await remotePlist(asset.url) {
-            found.version = declaredVersion(info["CFBundleShortVersionString"])
+        if found.version == nil || found.bundleID == nil, let asset = found.asset, let info = try? await remotePlist(asset.url) {
+            let packageVersion = declaredVersion(info["CFBundleShortVersionString"])
+            found.version = found.version ?? packageVersion
+            if found.version == packageVersion { found.build = websiteText(info["CFBundleVersion"]) }
             found.name = found.name ?? websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"])
             found.bundleID = websiteText(info["CFBundleIdentifier"])
         }

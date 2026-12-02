@@ -1,3 +1,4 @@
+import { isAppStoreURL } from './website.mjs';
 import { status, versionParts, isRyukGramRepository } from './core.mjs';
 import { commitHash, sameCommit, rollingVersion } from './nightly.mjs';
 
@@ -32,9 +33,11 @@ export function canTrack(app, apps) {
 
 export function installationMatch(items, bundleId, name) {
   const candidates = items.filter(item => item.bundleId?.toLowerCase() === bundleId.toLowerCase());
-  const named = name ? candidates.filter(item => sourceVariant(item.bundleId, item.name) === sourceVariant(bundleId, name)) : [];
-  return named.find(inMyApps) ?? (named.length === 1 ? named[0] :
-    candidates.length === 1 && (!name || candidates[0].provider !== 'source') ? candidates[0] : null);
+  const identity = value => (value ?? '').normalize('NFC').toLowerCase().replace(/[\s_.-]+/g, '');
+  const named = name ? candidates.filter(item => identity(item.name) === identity(name)) : candidates;
+  const tracked = named.filter(inMyApps);
+  return tracked.find(item => item.provider === 'github' || item.sourceURL) ?? tracked[0] ??
+    named.find(item => item.provider === 'ipa') ?? (named.length === 1 ? named[0] : null);
 }
 
 export function removeCatalog(items, key) {
@@ -166,6 +169,12 @@ export function recordConfirmedInstallation(item, release) {
 }
 
 export function installationStatus(app, release) {
+  if (isAppStoreURL(app.sourceURL)) {
+    if (app.officialStoreInstallation !== true || app.importedVersion || app.importedBundleId || app.installedTweak || app.versionLayout === 'split') {
+      return 'appStoreReference';
+    }
+    return status(app.installed, release.tag);
+  }
   if (release.channel === 'nightly') {
     const rolling = release.rolling;
     if (!rolling) return 'nightlyUnverified';

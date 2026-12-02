@@ -1,3 +1,4 @@
+import { isAppStoreURL } from './website.mjs';
 import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
   sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
@@ -53,6 +54,10 @@ const words = {
     automatic: 'Check periodically while the app is open', notifications: 'Enable notifications',
     notificationsOn: 'Notifications enabled', notificationsOff: 'Notifications are disabled in this browser.',
     githubType: 'GitHub repository', websiteType: 'Official website or IPA',
+    appStoreReference: 'Official version for reference only', appStoreUnavailable: 'Could not retrieve the App Store listing for this region.',
+    officialStoreVersion: 'Official App Store version', openAppStore: 'Open in App Store',
+    officialStoreInstallation: 'I installed this app from the App Store', noReleaseAssets: 'This release has no downloadable app IPA.',
+    websiteIdentityChanged: 'This link now points to a different app. Review the update source.',
     website: 'Website, update JSON, or IPA URL', websiteDirect: 'Treat as a direct IPA download',
     websiteAdd: 'Track website or IPA', websiteInvalid: 'Enter a valid HTTPS website or IPA link.',
     websiteUnavailable: 'Could not read this website. Try its update JSON or IPA link. The browser may block access.',
@@ -102,6 +107,10 @@ const words = {
     automatic: 'افحص دورياً أثناء فتح التطبيق', notifications: 'فعّل التنبيهات',
     notificationsOn: 'التنبيهات مفعّلة', notificationsOff: 'التنبيهات غير مسموحة في هذا المتصفح.',
     githubType: 'مستودع GitHub', websiteType: 'موقع رسمي أو IPA',
+    appStoreReference: 'الإصدار الرسمي للمرجع فقط', appStoreUnavailable: 'تعذّر جلب صفحة التطبيق من متجر هذه المنطقة.',
+    officialStoreVersion: 'إصدار App Store الرسمي', openAppStore: 'افتح في App Store',
+    officialStoreInstallation: 'ثبّت هذا التطبيق من App Store', noReleaseAssets: 'هذا الإصدار لا يحتوي على ملف IPA قابل للتنزيل.',
+    websiteIdentityChanged: 'الرابط يشير الآن إلى تطبيق مختلف. راجع مصدر التحديث.',
     website: 'رابط الموقع أو ملف التحديث JSON أو IPA', websiteDirect: 'تعامل معه كرابط تنزيل IPA مباشر',
     websiteAdd: 'تابع الموقع أو ملف IPA', websiteInvalid: 'أدخل رابط HTTPS صالحاً لموقع أو ملف IPA.',
     websiteUnavailable: 'تعذّرت قراءة الموقع. جرّب رابط ملف التحديث JSON أو IPA. قد يمنع المتصفح الوصول.',
@@ -486,8 +495,7 @@ function render() {
       + (arabic ? ' من ' : ' of ') + batchStatus.total + (arabic ? ' تطبيق' : ' apps')
     : (arabic ? 'تم فحص ' : 'Checked ') + batchStatus.completed + (arabic ? ' تطبيق · ' : ' apps · ')
       + updateCount + (arabic ? ' تحديث' : ' updates');
-  byId('check-errors').textContent = batchStatus?.firstError ? batchStatus.failures +
-    (arabic ? ' فحص يحتاج مراجعة · ' : ' checks need attention · ') + t(batchStatus.firstError) : '';
+  renderCheckResults(arabic, updateCount);
   byId('check-last').textContent = lastSuccess ? t('lastSuccess') + ' · ' + new Date(lastSuccess).toLocaleString(language) : '';
   byId('list').replaceChildren(...shown.map(item => {
     const row = element('li');
@@ -532,16 +540,19 @@ function render() {
     channel.value = item.channel;
     const channelLabel = element('label', t('channel'));
     channelLabel.append(channel);
-    channel.onchange = () => {
-      item.channel = channel.value;
-      item.latest = item.feed = null;
-      item.retry = false;
-      save();
-      checkItem(item);
-    };
+    channel.onchange = () => changeReleaseChannel(item, channel.value);
     const result = element('p');
     result.setAttribute('role', 'status');
     const release = visibleRelease(item);
+    if (isAppStoreURL(item.sourceURL) && !item.importedVersion && !item.importedBundleId && !item.installedTweak && item.versionLayout !== 'split') {
+      const official = element('input');
+      official.type = 'checkbox';
+      official.checked = item.officialStoreInstallation === true;
+      official.onchange = () => { item.officialStoreInstallation = official.checked; save(); render(); void notifyUpdates([item]); };
+      const label = element('label');
+      label.append(official, t('officialStoreInstallation'));
+      details.append(label);
+    }
     const updateStatus = () => {
       const key = release ? installationStatus(item, release) : 'unchecked';
       result.textContent = t(key);
@@ -642,7 +653,7 @@ function render() {
     if (item.importedVersion) {
       const imported = element('div', t('importedVersion') + ' ' + item.importedVersion);
       imported.className = 'actions';
-      imported.append(button('useInstalled', () => {
+      if (!item.installed?.trim() || item.installed.trim() === item.importedVersion) imported.append(button('useInstalled', () => {
         item.installed = item.importedVersion;
         item.installedBuild = item.importedBuild ?? null;
         item.installedCommit = item.importedCommit ?? null;
@@ -674,7 +685,9 @@ function render() {
         return parts ? parts.version + (value ? ' (' + value + ')' : '') : t('versionUnknown');
       };
       const latest = element('p');
-      if (release.channel === 'nightly' && release.rolling) {
+      if (isAppStoreURL(item.sourceURL)) {
+        latest.append(t('officialStoreVersion') + ' ', element('bdi', release.tag));
+      } else if (release.channel === 'nightly' && release.rolling) {
         latest.append(t('latest') + ' ', element('bdi', versionLabel(versionParts(release.rolling.version), release.rolling.build)));
         if (release.rolling.commit) latest.append(' · ', element('bdi', release.rolling.commit.slice(0, 9)));
       } else if (tracksTweak(item, release)) {
@@ -685,7 +698,7 @@ function render() {
         latest.append(t('latest') + ' ', element('bdi', versionParts(release.tag)
           ? versionLabel(versionParts(release.tag), release.build) : release.tag));
       }
-      latest.append(' · ', link(t(item.provider === 'website' ? 'websiteOpen' : 'open'), release.url));
+      latest.append(' · ', link(t(isAppStoreURL(item.sourceURL) ? 'openAppStore' : item.provider === 'website' ? 'websiteOpen' : 'open'), release.url));
       if (hasUpdate(item)) {
         const asset = release.assets?.find(file => isAppIPA(file.name) && publicURL(file.url));
         const encoded = asset ? encodeURIComponent(asset.url) : '';
@@ -707,6 +720,9 @@ function render() {
       }
       if (item.feed) row.append(element('p', t(item.feed.source === 'redirect' ? 'redirect' : 'feed')));
       const assetSource = item.feed?.tag === item.latest?.tag ? item.latest : release;
+      if (item.provider === 'github' && !assetSource?.assets?.some(asset => isAppIPA(asset.name) && publicURL(asset.url))) {
+        details.append(element('p', t('noReleaseAssets')));
+      }
       details.append(assetLinks(assetSource?.assets ?? [], item, release));
     }
     if (item.provider === 'website') {
@@ -715,7 +731,7 @@ function render() {
         row.append(element('p', t('websiteUnknown')));
         if (item.websiteAsset) row.append(assetLinks([item.websiteAsset]));
       }
-      if (item.websiteChecked && !item.websiteAsset) row.append(element('small', t('websiteNoDownload')));
+      if (item.websiteChecked && !item.websiteAsset && !isAppStoreURL(item.sourceURL)) row.append(element('small', t('websiteNoDownload')));
     }
     const alert = pending.has(item) ? 'checking' : errors.get(item);
     if (alert) {
@@ -777,15 +793,18 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     if (item.provider === 'website') {
       let site;
       try { site = await websiteClient.check(item.sourceURL, item.websiteDirect, refresh); }
-      catch { throw new Error('websiteUnavailable'); }
+      catch { throw new Error(isAppStoreURL(item.sourceURL) ? 'appStoreUnavailable' : 'websiteUnavailable'); }
       if (isCurrent()) {
+        if (item.bundleId && site.bundleId && item.bundleId.toLowerCase() !== site.bundleId.toLowerCase()) {
+          throw new Error('websiteIdentityChanged');
+        }
         item.name = site.name ?? item.name;
         item.iconURL = site.iconURL ?? item.iconURL;
         item.bundleId = site.bundleId ?? item.bundleId;
         item.websiteAsset = site.asset ?? null;
         item.websiteChecked = site.checked;
         if (site.version) item.latest = {
-          tag: site.version, url: item.sourceURL, checked: site.checked,
+          tag: site.version, build: site.build, url: item.sourceURL, checked: site.checked,
           assets: site.asset ? [site.asset] : []
         };
       }
@@ -838,10 +857,59 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
   }
 }
 
+function changeReleaseChannel(item, value) {
+  if (pending.has(item) || item.channel === value) return;
+  item.channel = value;
+  item.latest = item.feed = null;
+  item.retry = false;
+  save();
+  void checkItem(item, true, true);
+}
+
+function renderCheckResults(arabic, updateCount) {
+  const checked = batchStatus?.checked.filter(item => items.includes(item) && canCheck(item)) ?? [];
+  const failures = checked.filter(item => errors.has(item));
+  const counts = byId('check-counts');
+  counts.hidden = checkingAll || !checked.length;
+  byId('checks-success').textContent = (arabic ? 'عمليات الفحص الناجحة: ' : 'Successful checks: ') + (checked.length - failures.length);
+  const updates = byId('checks-updates');
+  updates.textContent = (arabic ? 'التحديثات المتاحة: ' : 'Available updates: ') + updateCount;
+  updates.onclick = () => { page = 'updates'; appList = 'updates'; render(); };
+  byId('check-errors').hidden = checkingAll || !failures.length;
+  byId('check-errors-title').textContent = failures.length + (arabic ? ' فحص يحتاج مراجعة' : ' checks need attention');
+  byId('check-errors-list').replaceChildren(...failures.map(item => {
+    const row = element('li');
+    const source = item.sourceURL || (item.provider === 'github' ? 'https://github.com/' + item.repo : '');
+    row.append(appHeader(item), element('p', t(errors.get(item))));
+    if (source) row.append(element('p', source));
+    const label = element('label', t('channel') + ' ');
+    if (item.provider === 'github') {
+      const select = element('select');
+      for (const channel of channels) {
+        const option = element('option', t(channel));
+        option.value = channel;
+        select.append(option);
+      }
+      select.value = item.channel;
+      select.disabled = pending.has(item);
+      select.onchange = () => changeReleaseChannel(item, select.value);
+      label.append(select);
+    } else label.append(arabic ? 'يحددها المصدر' : 'Provided by source');
+    const retry = element('button', arabic ? 'أعد الفحص' : 'Retry');
+    retry.disabled = pending.has(item);
+    retry.onclick = () => checkItem(item, true, true);
+    const edit = discoveryButton(item);
+    edit.textContent = arabic ? 'عدّل المصدر' : 'Edit Source';
+    row.append(label, retry, edit);
+    return row;
+  }));
+}
+
 async function checkBatch(batch, refresh = false) {
   if (checkingAll) return;
   const catalogRequests = new Map();
-  batchStatus = { total: batch.length, completed: 0, failures: 0 };
+  batchStatus = { total: batch.length, completed: 0, checked: [] };
+  byId('check-errors').open = false;
   checkingAll = batch.length > 0;
   render();
   try {
@@ -851,11 +919,7 @@ async function checkBatch(batch, refresh = false) {
       } else {
         await checkItem(item, false, refresh, catalogRequests);
       }
-      const error = errors.get(item);
-      if (error) {
-        batchStatus.failures++;
-        batchStatus.firstError ??= error;
-      }
+      if (items.includes(item) && canCheck(item)) batchStatus.checked.push(item);
       batchStatus.completed++;
       render();
     }
@@ -1101,7 +1165,9 @@ function renderCatalogs(matching) {
       if (section.open) openCatalogs.add(key); else openCatalogs.delete(key);
     };
     const title = group[0].catalogLabel ?? (group[0].sourceURL ? new URL(group[0].sourceURL).host : w('local'));
-    section.append(element('summary', title + ' (' + group.length + ')'));
+    const heading = element('summary', (key === 'local-ipa' ? w('local') : title) + ' (' + group.length + ')');
+    if (key === 'local-ipa') heading.className = 'local-import-heading';
+    section.append(heading);
     const cards = element('ul');
     for (const app of group) {
       const entry = element('li');
@@ -1145,9 +1211,12 @@ function mergeSource(entries) {
   for (const incoming of entries) {
     const identity = sourceVariant(incoming.bundleId, incoming.name);
     const existing = items.find(item => sourceVariant(item.bundleId, item.name) === identity &&
-      (item.provider === 'ipa' || item.provider === 'source' &&
-        (catalogGroup(item) === catalogGroup(incoming) || item.sourceMissing && inMyApps(item))));
-    if (!existing) { items.push(incoming); continue; }
+      item.provider === 'source' && !item.sourceMissing && catalogGroup(item) === catalogGroup(incoming));
+    if (!existing) {
+      while (items.some(item => item.key === incoming.key)) incoming.key += ':catalog';
+      items.push(incoming);
+      continue;
+    }
     existing.name = incoming.name;
     existing.iconURL = incoming.iconURL ?? existing.iconURL;
     existing.provider = 'source';
@@ -1291,14 +1360,16 @@ byId('ipa-file').onchange = async () => {
       const metadata = await inspectIPA(file);
       const existing = installationMatch(items, metadata.bundleId, metadata.name);
       if (existing) {
-        existing.name = metadata.name;
+        delete existing.officialStoreInstallation;
+        existing.importedName = metadata.name;
+        existing.importedBundleId = metadata.bundleId;
         delete existing.inventoryOnly;
         existing.importedVersion = metadata.importedVersion;
         existing.importedBuild = metadata.importedBuild;
         existing.importedCommit = metadata.importedCommit;
         existing.developerName ??= metadata.developerName;
         existing.developerURL ??= metadata.developerURL;
-        if (metadata.icon) existing.icon = metadata.icon;
+        existing.icon ??= metadata.icon;
         if (existing.provider === 'ipa' || existing.sourceMissing) imported.push(existing);
       } else {
         const item = { ...metadata, provider: 'ipa', key: 'ipa:' + sourceVariant(metadata.bundleId, metadata.name), installed: '', channel: 'stable' };

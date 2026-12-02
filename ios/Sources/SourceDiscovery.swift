@@ -173,7 +173,9 @@ final class SourceDiscovery {
             if !matches.isEmpty || url.pathExtension.lowercased() == "json" { return matches }
         }
         guard let site = try? await websites.check(url, direct: direct), let version = site.version,
-              matchesDiscoveryIdentity(app, bundle: site.bundleID, name: site.name) else { return [] }
+              matchesDiscoveryIdentity(app, bundle: site.bundleID, name: site.name) || isAppStoreURL(url) &&
+                (app.bundleId.map { $0.lowercased() == site.bundleID?.lowercased() } ??
+                 (discoveryIdentity(app.displayName) == discoveryIdentity(site.name))) else { return [] }
         let release = Release(tag: version, url: url, assets: site.asset.map { [$0] } ?? [], checked: site.checked)
         return [DiscoveryCandidate(kind: .website, url: url, name: site.name ?? app.displayName,
                                    developer: app.developerName, iconURL: site.iconURL, release: release,

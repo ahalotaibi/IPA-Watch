@@ -567,9 +567,16 @@ struct WatchView: View {
             } else {
                 Text("Checked \(progress.completed) apps · \(store.updateCount) updates")
                     .accessibilityIdentifier("ipa-watch-check-summary")
-                if let error = progress.firstError {
-                    Text("\(progress.failures) checks need attention").foregroundStyle(.secondary)
-                    Text(LocalizedStringKey(error)).foregroundStyle(.secondary)
+                let checked = progress.checkedIDs.compactMap { id in store.apps.first { $0.id == id } }
+                let failed = checked.filter { store.errors[$0.id] != nil }
+                Text("Successful checks: \(checked.count - failed.count)")
+                Button("Available updates: \(store.updateCount)") { page = .updates }
+                    .buttonStyle(.borderless)
+                if !failed.isEmpty {
+                    DisclosureGroup("\(failed.count) checks need attention") {
+                        ForEach(failed) { app in checkFailureRow(app) }
+                    }
+                    .accessibilityIdentifier("ipa-watch-check-errors")
                 }
             }
         }
@@ -577,6 +584,35 @@ struct WatchView: View {
             LabeledContent("check-last-success", value: checked.formatted(date: .abbreviated, time: .shortened))
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func checkFailureRow(_ app: TrackedApp) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                AppIcon(app: app)
+                Text(app.displayName).font(.headline)
+            }
+            if let error = store.errors[app.id] { Text(LocalizedStringKey(error)) }
+            if let source = app.sourceURL?.absoluteString ?? (app.kind == .github ? "https://github.com/" + app.repo : nil) {
+                Text(source).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            if app.kind == .github {
+                Picker("channel", selection: Binding(
+                    get: { app.selectedChannel },
+                    set: { value in Task { await store.changeChannel(app.id, to: value) } }
+                )) { channelOptions }
+                    .disabled(store.pending.contains(app.id))
+            } else {
+                LabeledContent("channel") { Text("source-channel") }
+            }
+            HStack {
+                Button("retry-check") { Task { await store.check(app.id, refresh: true) } }
+                    .disabled(store.pending.contains(app.id) || !app.canCheck)
+                Button("edit-check-source") { openDiscovery(app.id) }
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 6)
     }
 
     private var dashboard: some View {
@@ -646,7 +682,12 @@ struct WatchView: View {
             }
         }
         if !local.isEmpty {
-            DisclosureGroup("local-catalog") { ForEach(local) { app in catalogRow(app) } }
+            DisclosureGroup {
+                ForEach(local) { app in catalogRow(app) }
+            } label: {
+                Label("local-catalog", systemImage: "tray.and.arrow.down")
+                    .font(.title3.weight(.semibold))
+            }
         }
         if groups.isEmpty && local.isEmpty {
             Text("empty-sources").foregroundStyle(.secondary)
@@ -683,7 +724,7 @@ struct WatchView: View {
                         Text(app.installedVersionLabel).font(.caption).foregroundStyle(.secondary)
                     }
                     if let release = app.release {
-                        Text(LocalizedStringKey(app.comparison(with: release).rawValue)).font(.caption).foregroundStyle(.secondary)
+                        Text(LocalizedStringKey(app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -772,13 +813,21 @@ struct WatchView: View {
                     appList = .installed
                 }.buttonStyle(.borderless)
             }
+            if app.isAppStoreSource && app.canConfirmStoreInstallation {
+                Toggle("app-store-installation", isOn: Binding(
+                    get: { app.officialStoreInstallation == true },
+                    set: { store.confirmStoreInstallation(app.id, confirmed: $0) }
+                ))
+            }
             if let version = app.importedVersion {
                 Text("IPA version: \(version)").font(.caption).foregroundStyle(.secondary)
-                Button("use-installed") {
-                    field = nil
-                    store.useImportedVersion(app.id)
-                    appList = .installed
-                }.buttonStyle(.borderless)
+                if app.canUseImportedVersion {
+                    Button("use-installed") {
+                        field = nil
+                        store.useImportedVersion(app.id)
+                        appList = .installed
+                    }.buttonStyle(.borderless)
+                }
             }
             Button(LocalizedStringKey(app.canCheck ? "change-update-source" : "find-source")) {
                 openDiscovery(app.id)
@@ -898,8 +947,10 @@ struct WatchView: View {
 
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
-        Text(LocalizedStringKey(app.comparison(with: release).rawValue)).fontWeight(.semibold)
-        if let rolling = release.rolling {
+        Text(LocalizedStringKey(app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue)).fontWeight(.semibold)
+        if app.isAppStoreSource {
+            LabeledContent("app-store-version", value: release.tag)
+        } else if let rolling = release.rolling {
             Text("Latest release: \(release.versionLabel)")
             if let commit = rolling.commit {
                 Text(String(commit.prefix(9))).font(.caption).foregroundStyle(.secondary)
@@ -914,8 +965,12 @@ struct WatchView: View {
             Text("Latest release: \(release.versionLabel)")
         }
         if publicURL(release.url.absoluteString) != nil {
-            Link(LocalizedStringKey(app.kind == .website ? "website-open" : "open"),
+            Link(LocalizedStringKey(app.isAppStoreSource ? "app-store-open" : app.kind == .website ? "website-open" : "open"),
                  destination: release.url).buttonStyle(.borderless)
+        }
+        if app.kind == .github && !(app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets)
+            .contains(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
+            Text("no-release-assets").font(.caption).foregroundStyle(.secondary)
         }
         if let checked = release.checked {
             Text(checked.formatted(date: .abbreviated, time: .shortened))

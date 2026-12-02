@@ -13,6 +13,22 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(SigningInstaller.lcSign.link(for: ipa))
         XCTAssertNil(SigningInstaller.sideStore.link(for: URL(fileURLWithPath: "/tmp/a.ipa")))
     }
+    func testAppStoreDoesNotCompareImportedAPTVVersion() throws {
+        let url = try XCTUnwrap(URL(string: "https://apps.apple.com/kw/app/aptv/id1630403500"))
+        let release = Release(tag: "1.5.14", url: url, assets: [])
+        var app = TrackedApp(repo: "", installed: "1.5.13", latest: release, provider: .website,
+                             name: "APTV", bundleId: "com.kimen.aptvpro", sourceURL: url, importedVersion: "9.4.5")
+        app.officialStoreInstallation = true
+        XCTAssertFalse(app.canUseImportedVersion)
+        XCTAssertFalse(app.hasUpdate)
+        let restored = try JSONDecoder().decode(TrackedApp.self, from: JSONEncoder().encode(app))
+        XCTAssertEqual(restored.installed, "1.5.13")
+        XCTAssertEqual(restored.importedVersion, "9.4.5")
+        XCTAssertEqual(restored.sourceURL, url)
+        app.importedVersion = nil
+        XCTAssertTrue(app.hasUpdate)
+    }
+
     func testRepository() {
         XCTAssertEqual(repository(" https://github.com/SideStore/SideStore.git/ "), "sidestore/sidestore")
         for invalid in ["a/..", "a/.git", "a/b/releases", "https://elsewhere.example/a/b"] {

@@ -180,6 +180,21 @@ export class WebsiteClient {
   async #check(url, direct) {
     if (!publicURL(url)) throw new Error('websiteInvalid');
     const origin = new URL(url);
+    if (isAppStoreURL(url)) {
+      const match = origin.pathname.match(/(?:^|\/)id(\d{1,18})(?:\/|$)/);
+      if (!match) throw new Error('appStoreUnavailable');
+      const id = match[1];
+      const country = origin.pathname.match(/^\/([a-z]{2})\/app\//i)?.[1] ?? 'us';
+      const lookup = new URL('https://itunes.apple.com/lookup');
+      lookup.search = new URLSearchParams({ id, country, entity: 'software' });
+      const response = await this.#request(lookup.href);
+      if (!response.ok) throw new Error('appStoreUnavailable');
+      const payload = JSON.parse(new TextDecoder().decode(await readBounded(response, metadataLimit)));
+      const entry = Array.isArray(payload.results) && payload.results.find(app => String(app.trackId) === id && app.kind === 'software');
+      if (!entry?.bundleId || !version(entry.version)) throw new Error('appStoreUnavailable');
+      return { name: entry.trackName, bundleId: entry.bundleId, version: version(entry.version),
+        developerName: entry.artistName, checked: new Date().toISOString() };
+    }
     let details = null;
     if (direct || isIPAURL(url)) {
       details = { asset: assetFor(url, url, null) };
@@ -215,12 +230,22 @@ export class WebsiteClient {
       }
     }
     details ??= {};
-    if (!details.version && details.asset) {
+    if ((!details.version || !details.bundleId) && details.asset) {
       try {
         const ipa = await remoteIPAMetadata(details.asset.url, (target, options) => this.#request(target, options));
-        details = { ...details, name: details.name ?? ipa.name, bundleId: ipa.bundleId, version: version(ipa.importedVersion) };
+        const packageVersion = version(ipa.importedVersion);
+        const detectedVersion = details.version ?? packageVersion;
+        details = { ...details, name: details.name ?? ipa.name, bundleId: details.bundleId ?? ipa.bundleId,
+          version: detectedVersion, build: detectedVersion === packageVersion ? ipa.importedBuild : null };
       } catch {}
     }
     return { ...details, checked: new Date().toISOString() };
   }
+}
+
+export function isAppStoreURL(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password && url.hostname === 'apps.apple.com';
+  } catch { return false; }
 }

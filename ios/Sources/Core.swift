@@ -25,6 +25,9 @@ struct TrackedApp: Identifiable, Codable {
     var installedCommit: String? = nil
     var installedRollingFingerprint: String? = nil
     var importedCommit: String? = nil
+    var officialStoreInstallation: Bool? = nil
+    var importedName: String? = nil
+    var importedBundleId: String? = nil
     var downloadedRolling: NightlyBuild? = nil
     var installedTweak: String? = nil
     var installedTweakBuild: String? = nil
@@ -49,6 +52,16 @@ struct TrackedApp: Identifiable, Codable {
     var selectedChannel: ReleaseChannel { channel ?? .stable }
     var kind: AppProvider { provider ?? .github }
     var release: Release? { feed ?? latest }
+    var isAppStoreSource: Bool { sourceURL.map(isAppStoreURL) == true }
+    var canUseImportedVersion: Bool {
+        guard let importedVersion else { return false }
+        let confirmed = installed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return confirmed.isEmpty || confirmed == importedVersion
+    }
+    var canConfirmStoreInstallation: Bool {
+        importedVersion == nil && importedBundleId == nil && !tracksTweak
+    }
+    var comparesOfficialVersion: Bool { officialStoreInstallation == true && canConfirmStoreInstallation }
     var canCheck: Bool { kind == .github || sourceURL != nil }
     var inMyApps: Bool {
         isInstalled || trackedExplicit == true || monitorUpdates == true || kind == .github || kind == .website
@@ -85,6 +98,9 @@ struct TrackedApp: Identifiable, Codable {
     }
     var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || installedTweak?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     func comparison(with release: Release) -> VersionStatus {
+        if isAppStoreSource {
+            return comparesOfficialVersion ? compareVersionParts(VersionParts(installed), VersionParts(release.tag), nil, nil) : .unknown
+        }
         if release.channel == .nightly { return rollingComparison(self, release.rolling) }
         let parts = releaseVersions(release)
         let legacyTweak = isRyukGramRepository && versionLayout == nil

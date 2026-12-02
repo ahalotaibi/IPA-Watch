@@ -94,8 +94,7 @@ final class WatchStore: ObservableObject {
     struct CheckProgress {
         let total: Int
         var completed = 0
-        var failures = 0
-        var firstError: String?
+        var checkedIDs: [String] = []
         var active = true
     }
 
@@ -269,7 +268,8 @@ final class WatchStore: ObservableObject {
     }
 
     func useImportedVersion(_ id: String) {
-        guard let app = apps.first(where: { $0.id == id }), let version = app.importedVersion else { return }
+        guard let app = apps.first(where: { $0.id == id }), app.canUseImportedVersion,
+              let version = app.importedVersion else { return }
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
         apps[index].installed = version
         apps[index].installedBuild = app.importedBuild
@@ -656,11 +656,12 @@ final class WatchStore: ObservableObject {
         for entry in entries {
             let sameVariant = apps.firstIndex {
                 $0.kind == .source && $0.catalogVariant == entry.catalogVariant &&
-                    ($0.catalogGroup == entry.catalogGroup || $0.sourceMissing == true && $0.inMyApps)
+                    $0.sourceMissing != true && $0.catalogGroup == entry.catalogGroup
             }
-            let knownOffline = apps.firstIndex { $0.kind == .ipa && $0.catalogVariant == entry.catalogVariant }
-            guard let index = sameVariant ?? knownOffline else {
-                apps.append(entry)
+            guard let index = sameVariant else {
+                var incoming = entry
+                while apps.contains(where: { $0.id == incoming.id }) { incoming.key = incoming.id + ":catalog" }
+                apps.append(incoming)
                 continue
             }
             apps[index].name = entry.name
@@ -677,11 +678,10 @@ final class WatchStore: ObservableObject {
 
     private func installationMatch(bundleID: String, name: String?) -> Int? {
         let candidates = apps.indices.filter { apps[$0].bundleId?.lowercased() == bundleID.lowercased() }
-        let named = name.map { label in candidates.filter { apps[$0].catalogVariant == sourceVariant(bundleID, label) } } ?? []
-        if let tracked = named.first(where: { apps[$0].inMyApps }) { return tracked }
-        if named.count == 1 { return named.first }
-        if candidates.count == 1, name == nil || apps[candidates[0]].kind != .source { return candidates.first }
-        return nil
+        let named = name.map { label in candidates.filter { discoveryIdentity(apps[$0].name) == discoveryIdentity(label) } } ?? candidates
+        let tracked = named.filter { apps[$0].inMyApps }
+        return tracked.first { apps[$0].canCheck } ?? tracked.first ??
+            named.first { apps[$0].kind == .ipa } ?? (named.count == 1 ? named.first : nil)
     }
 
     func trackApp(_ id: String) {
@@ -710,12 +710,14 @@ final class WatchStore: ObservableObject {
 
     private func mergeIPA(_ metadata: IPAMetadata) -> String {
         if let index = installationMatch(bundleID: metadata.bundleId, name: metadata.name) {
-            apps[index].name = metadata.name
+            apps[index].officialStoreInstallation = nil
+            apps[index].importedName = metadata.name
+            apps[index].importedBundleId = metadata.bundleId
             apps[index].inventoryOnly = nil
             apps[index].importedVersion = metadata.version
             apps[index].importedBuild = metadata.build
             apps[index].importedCommit = metadata.commit
-            apps[index].iconData = metadata.icon ?? apps[index].iconData
+            apps[index].iconData = apps[index].iconData ?? metadata.icon
             apps[index].developerName = apps[index].developerName ?? metadata.developerName
             apps[index].developerURL = apps[index].developerURL ?? metadata.developerURL
             return apps[index].id
@@ -736,6 +738,13 @@ final class WatchStore: ObservableObject {
         save()
         if alerting { syncNotifications(alerting: apps.filter(\.hasUpdate).map(\.id)) }
         Task { await scheduleBackground() }
+    }
+
+    func confirmStoreInstallation(_ id: String, confirmed: Bool) {
+        guard let index = apps.firstIndex(where: { $0.id == id }), apps[index].canConfirmStoreInstallation else { return }
+        apps[index].officialStoreInstallation = confirmed
+        save()
+        syncNotifications(alerting: [id])
     }
 
     func changeChannel(_ id: String, to channel: ReleaseChannel) async {
@@ -821,6 +830,10 @@ final class WatchStore: ObservableObject {
             apps[index].iconURL = sourceMetadata.iconURL
         }
         if let site = websiteMetadata, let sourceURL = app.sourceURL {
+            if let known = apps[index].bundleId, let incoming = site.bundleID, known.lowercased() != incoming.lowercased() {
+                errors[id] = "website-identity-changed"
+                return
+            }
             apps[index].name = site.name ?? apps[index].name
             apps[index].iconURL = site.iconURL ?? apps[index].iconURL
             apps[index].bundleId = site.bundleID ?? apps[index].bundleId
@@ -828,7 +841,7 @@ final class WatchStore: ObservableObject {
             apps[index].websiteChecked = site.checked
             if let version = site.version {
                 apps[index].latest = Release(tag: version, url: sourceURL,
-                                             assets: site.asset.map { [$0] } ?? [], checked: site.checked)
+                                             assets: site.asset.map { [$0] } ?? [], checked: site.checked, build: site.build)
             }
         }
         if let release = result.release {
@@ -847,7 +860,7 @@ final class WatchStore: ObservableObject {
             lastSuccessfulCheck = checked
             defaults.set(checked, forKey: "ipa-watch-last-success")
         }
-        errors[id] = websiteUnavailable ? "website-unavailable" :
+        errors[id] = websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
             websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue
         apps[index].retry = result.warning == .limited
         save()
@@ -918,10 +931,7 @@ final class WatchStore: ObservableObject {
             } else {
                 await check(id, refresh: refresh)
             }
-            if let error = errors[id] {
-                progress.failures += 1
-                if progress.firstError == nil { progress.firstError = error }
-            }
+            if apps.contains(where: { $0.id == id && $0.canCheck }) { progress.checkedIDs.append(id) }
             progress.completed += 1
             checkProgress = progress
         }

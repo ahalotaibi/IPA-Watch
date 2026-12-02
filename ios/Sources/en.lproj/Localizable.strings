@@ -205,3 +205,18 @@
 "unlink-source" = "Unlink update source";
 "unlink-keep-app" = "The app and its history will be kept.";
 "source-conflict" = "Could not replace the source. Confirm the app identity and try again.";
+
+"Successful checks: %lld" = "Successful checks: %lld";
+"Available updates: %lld" = "Available updates: %lld";
+"retry-check" = "Retry";
+"edit-check-source" = "Edit Source";
+"source-channel" = "Provided by source";
+
+"website-identity-changed" = "This link now points to a different app. Review the update source.";
+
+"app-store-reference" = "Official version for reference only";
+"app-store-version" = "Official App Store version";
+"app-store-open" = "Open in App Store";
+"app-store-installation" = "I installed this app from the App Store";
+"app-store-unavailable" = "Could not retrieve the App Store listing for this region.";
+"no-release-assets" = "This release has no downloadable app IPA.";
