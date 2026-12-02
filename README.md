@@ -201,7 +201,7 @@ SideStore uses a device pairing and LocalDevVPN for its own workflows. IPA Watch
 
 ### Optional Windows USB scan
 
-1. Install Python 3 and libimobiledevice’s [ideviceinstaller 1.2 or later](https://github.com/libimobiledevice/ideviceinstaller/releases). Make sure Windows recognizes the iPhone and that ideviceinstaller is on your PATH.
+1. Install Python 3 and libimobiledevice’s [ideviceinstaller](https://github.com/libimobiledevice/ideviceinstaller/releases) (1.1.1 or newer). Make sure Windows recognizes the iPhone and that ideviceinstaller is on your PATH.
 2. Connect and unlock your own iPhone and approve **Trust** on the phone when prompted.
 3. From the project directory, run `py tools/scan_installed.py`. Use `--tool` to pass the full path to ideviceinstaller if needed. Use `--output` to choose a fresh filename for a later scan.
 4. Transfer the JSON to your device if needed. In IPA Watch choose **Add → Scan Installed Apps**, open the JSON, then select which entries to track. The inventory and selection stay local. Update-source searches run for selected apps that lack an update source.

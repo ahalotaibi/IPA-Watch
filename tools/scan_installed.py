@@ -39,7 +39,7 @@ def export_apps(apps):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tool", default="ideviceinstaller", help="Path to ideviceinstaller 1.2 or later")
+    parser.add_argument("--tool", default="ideviceinstaller", help="Path to ideviceinstaller")
     parser.add_argument("--udid", help="Select a device when more than one iPhone or iPad is connected")
     parser.add_argument("--output", type=Path, default=Path("IPA-Watch-installed-apps.json"))
     args = parser.parse_args()
@@ -47,11 +47,14 @@ def main():
     command = [args.tool]
     if args.udid:
         command += ["--udid", args.udid]
-    command += ["list", "--user", "--xml"]
-    for attribute in ATTRIBUTES:
-        command += ["-a", attribute]
-
     try:
+        help_text = subprocess.run([args.tool, "--help"], capture_output=True, timeout=10)
+        if b"--list-apps" in help_text.stdout + help_text.stderr:
+            command += ["--list-apps", "-o", "list_user", "-o", "xml"]
+        else:
+            command += ["list", "--user", "--xml"]
+            for attribute in ATTRIBUTES:
+                command += ["-a", attribute]
         scan = subprocess.run(command, capture_output=True, check=True, timeout=45)
         document = export_apps(plistlib.loads(scan.stdout))
         with args.output.open("x", encoding="utf-8") as destination:
@@ -62,7 +65,7 @@ def main():
     except FileExistsError:
         parser.exit(1, "The output file already exists. Choose a different --output path.\n")
     except (subprocess.SubprocessError, plistlib.InvalidFileException):
-        parser.exit(1, "Unable to read the device. Connect and unlock it, accept the Trust prompt, and use ideviceinstaller 1.2 or later.\n")
+        parser.exit(1, "Unable to read the device. Connect and unlock it, accept the Trust prompt, and confirm ideviceinstaller can read the phone.\n")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(f"Exported {len(document['installedApps'])} apps to {args.output}")
