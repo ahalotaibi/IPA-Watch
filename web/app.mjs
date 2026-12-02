@@ -5,7 +5,7 @@ import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { inspectIPA } from './ipa.mjs';
-import { SourceDiscovery } from './discovery.mjs';
+import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
 import { commitHash } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
 
@@ -1148,7 +1148,7 @@ function renderDiscovery() {
   }));
 }
 
-function discover(item) {
+function discover(item, autoLink = false) {
   const key = appKey(item);
   if (discoveryState.get(key)?.loading) return;
   discoveryState.set(key, { loading: true, results: [] });
@@ -1157,6 +1157,10 @@ function discover(item) {
     let results = [];
     try { results = await discovery.find(item, items); } catch {}
     discoveryState.set(key, { loading: false, results });
+    if (autoLink && items.includes(item) && !canCheck(item) && !item.sourceMissing && item.monitorUpdates !== false) {
+      const source = verifiedAutomaticSource(item, results);
+      if (source && replaceUpdateSource(items, item, source)) { save(); render(); }
+    }
     if (discoveryApp === item) renderDiscovery();
   });
 }
@@ -1472,7 +1476,7 @@ byId('inventory-confirm').onclick = () => {
   finishImport(count, 0, 'installed');
   for (const entry of selected) {
     const app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null);
-    if (app && !canCheck(app)) void discover(app);
+    if (app && !canCheck(app) && !app.sourceMissing && app.monitorUpdates !== false) discover(app, true);
   }
 };
 
@@ -1577,7 +1581,12 @@ byId('token-remove').onclick = () => {
   render();
 };
 byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; save(); render(); };
-byId('refresh').onclick = () => checkBatch(items.filter(monitors), true);
+byId('refresh').onclick = () => {
+  void checkBatch(items.filter(monitors), true);
+  for (const app of items) {
+    if (app.inventoryOnly && !canCheck(app) && !app.sourceMissing && app.monitorUpdates !== false) discover(app, true);
+  }
+};
 byId('test-token').onclick = async () => {
   if (!client.hasToken || testingToken) return;
   testingToken = true;

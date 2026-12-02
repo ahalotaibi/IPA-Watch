@@ -35,6 +35,14 @@ export function supportedRepository(app, candidate) {
     !!owner && (owner === developer || vendor.length >= 4 && owner === vendor);
 }
 
+export function verifiedAutomaticSource(app, candidates) {
+  const id = app.bundleId?.toLowerCase();
+  if (!id) return null;
+  const verified = candidates.filter(candidate => candidate.reliable && candidate.release &&
+    candidate.bundleId?.toLowerCase() === id && new URL(candidate.url).hostname !== 'apps.apple.com');
+  return verified.length === 1 ? verified[0] : null;
+}
+
 export class SourceDiscovery {
   #cache = new Map();
   #pending = new Map();
@@ -189,7 +197,8 @@ export class SourceDiscovery {
       }
       if (supportedRepository(app, repo) && (release || !manual && authoritative?.repo === canonical) || packageMatched) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
         developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release,
-        reliable: authoritative?.repo === canonical });
+        reliable: authoritative?.repo === canonical,
+        bundleId: authoritative?.repo === canonical ? app.bundleId : undefined });
       if (!manual && publicURL(repo.homepage)) result.push(...await this.#inspectURL(app, repo.homepage));
     }
     return [...new Map(result.map(candidate => [candidate.url, candidate])).values()];

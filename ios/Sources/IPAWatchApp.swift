@@ -465,11 +465,18 @@ final class WatchStore: ObservableObject {
         }
     }
 
-    func findUpdateSource(_ id: String, input: String = "") async {
+    func findUpdateSource(_ id: String, input: String = "", autoLink: Bool = false) async {
         guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return }
         defer { findingSources.remove(id) }
-        sourceSuggestions[id] = await discovery.find(app, items: apps, input: input, catalogs: sources,
-                                                      websites: websites, releases: client)
+        let results = await discovery.find(app, items: apps, input: input, catalogs: sources,
+                                           websites: websites, releases: client)
+        sourceSuggestions[id] = results
+        if autoLink, let current = apps.first(where: { $0.id == id }),
+           !current.canCheck, current.sourceMissing != true, current.monitorUpdates != false,
+           let candidate = verifiedAutomaticSource(current, candidates: results),
+           replaceUpdateSource(candidate, for: id) {
+            syncNotifications(alerting: [id])
+        }
     }
 
     func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> [DiscoveryCandidate] {
@@ -623,7 +630,7 @@ final class WatchStore: ObservableObject {
         save()
         if !needsSource.isEmpty {
             Task {
-                for id in needsSource { await findUpdateSource(id) }
+                for id in needsSource { await findUpdateSource(id, autoLink: true) }
             }
         }
         return entries.count
@@ -907,6 +914,11 @@ final class WatchStore: ObservableObject {
     }
 
     func checkAll() async {
+        let unlinked = apps.filter { $0.inventoryOnly == true && !$0.canCheck &&
+            $0.sourceMissing != true && $0.monitorUpdates != false }.map(\.id)
+        Task {
+            for id in unlinked { await findUpdateSource(id, autoLink: true) }
+        }
         await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true)
     }
 

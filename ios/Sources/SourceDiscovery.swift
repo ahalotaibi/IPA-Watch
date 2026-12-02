@@ -15,6 +15,14 @@ struct DiscoveryCandidate: Identifiable {
     var id: URL { url }
 }
 
+func verifiedAutomaticSource(_ app: TrackedApp, candidates: [DiscoveryCandidate]) -> DiscoveryCandidate? {
+    guard let id = app.bundleId?.lowercased() else { return nil }
+    let matches = candidates.filter {
+        $0.reliable && $0.release != nil && $0.bundleID?.lowercased() == id && !isAppStoreURL($0.url)
+    }
+    return matches.count == 1 ? matches.first : nil
+}
+
 func discoveryIdentity(_ name: String?) -> String {
     (name ?? "").precomposedStringWithCanonicalMapping.lowercased()
         .replacingOccurrences(of: #"[\s_.-]+"#, with: "", options: .regularExpression)
@@ -270,7 +278,8 @@ final class SourceDiscovery {
             if supported && (release.release != nil || release.feed != nil || (manual.isEmpty && known?.repo == repo)) || packageMatched {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
-                    release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo))
+                    release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo,
+                    bundleID: known?.repo == repo ? app.bundleId : nil))
             }
             if manual.isEmpty, let homepage = candidate.homepage.flatMap({ publicURL($0) }) {
                 results += await inspect(homepage, app: app, catalogs: catalogs, websites: websites)

@@ -658,3 +658,15 @@ test('source discovery verifies the published IPA when GitHub maintainer informa
     if (expected) assert.equal(found[0].reliable, false);
   }
 });
+
+test('automatic source linking requires one verified release for the installed identity', async () => {
+  const { verifiedAutomaticSource } = await import('../web/discovery.mjs');
+  const app = { bundleId: 'com.ry0.ryP0' };
+  const source = { url: 'https://github.com/Sami-Wali/ryP0', bundleId: 'com.ry0.ryp0', reliable: true, release: { tag: '2.3.2' } };
+  assert.equal(verifiedAutomaticSource(app, [source]), source);
+  for (const proposed of [{ ...source, reliable: false }, { ...source, release: null },
+    { ...source, bundleId: 'com.example.different' }, { ...source, url: 'https://apps.apple.com/us/app/other/id1' }]) {
+    assert.equal(verifiedAutomaticSource(app, [proposed]), null);
+  }
+  assert.equal(verifiedAutomaticSource(app, [source, { ...source, url: 'https://example.com/source.json' }]), null);
+});
