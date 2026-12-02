@@ -542,6 +542,9 @@ test('Stremio 2.1.3 (28) replaces its repo in place after validating the publish
   const [candidate] = await client.find(original, [], url);
   assert.equal(candidate.bundleId, 'com.stremio.pal');
   assert.deepEqual(candidate.release.assets, []);
+  const browser = new SourceDiscovery({ catalogs: { read: async () => catalog }, websites: {}, releases: {},
+    fetcher: async () => { throw new TypeError('CORS'); } });
+  assert.equal((await browser.find(original, [], url))[0].release.build, '28');
   const apps = [original, ...catalog];
   assert.equal(replaceUpdateSource(apps, original, candidate), true);
   assert.equal(apps.length, 1);

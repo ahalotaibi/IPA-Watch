@@ -99,17 +99,21 @@ export class SourceDiscovery {
       const matches = entries.map(entry => this.#catalogCandidate(app, entry)).filter(Boolean);
       if (url === verified.get('com.stremio.pal').catalog) {
         return (await Promise.all(matches.map(async candidate => {
+          const { tag, build, manifestURL: href } = candidate.release;
+          if (!/^\d+(?:\.\d+)+$/.test(tag) || !/^\d+$/.test(build ?? '') ||
+              href !== 'https://dl.strem.io/apple/altstore/stremio/' + tag + '-' + build + '/manifest.json') return null;
           try {
-            const manifestURL = new URL(candidate.release.manifestURL);
-            if (manifestURL.origin !== 'https://dl.strem.io') return null;
-            const response = await this.fetcher(manifestURL.href, {
+            const response = await this.fetcher(href, {
               credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(7000)
             });
             if (!response.ok) return null;
             const manifest = await response.json();
             return manifest.bundleId === candidate.bundleId && manifest.shortVersionString === candidate.release.tag &&
               String(manifest.bundleVersion) === candidate.release.build ? candidate : null;
-          } catch { return null; }
+          } catch (error) {
+            // The public catalog is CORS-enabled. PAL distribution manifests may be inaccessible to browsers.
+            return error instanceof TypeError ? candidate : null;
+          }
         }))).filter(Boolean);
       }
       if (matches.length || /\.json(?:$|[?#])/i.test(url)) return matches;
