@@ -171,7 +171,12 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
   const build = buildNumber(data?.CFBundleVersion);
   if (typeof bundleId !== 'string' || !bundleId.trim() || (!version && (requireMarketingVersion || !build))) throw new Error('ipaInvalid');
   const name = data.CFBundleDisplayName || data.CFBundleName || info.split('/')[1].slice(0, -4);
-  if (!includeIcon) return { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build, icon: null };
+  const developerName = [data.CFBundleDeveloperName, data.DeveloperName].find(value => typeof value === 'string');
+  const developerURL = [data.DeveloperWebsite, data.Homepage].find(value => typeof value === 'string' && /^https:\/\//i.test(value));
+  const metadata = { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build };
+  if (developerName) metadata.developerName = developerName.slice(0, 170);
+  if (developerURL) metadata.developerURL = developerURL.slice(0, 500);
+  if (!includeIcon) return { ...metadata, icon: null };
   const primary = data.CFBundleIcons?.CFBundlePrimaryIcon;
   const tablet = data['CFBundleIcons~ipad']?.CFBundlePrimaryIcon;
   const iconNames = [primary?.CFBundleIconFiles, tablet?.CFBundleIconFiles, data.CFBundleIconFiles,
@@ -192,5 +197,5 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
     catch {}
     if (icon) break;
   }
-  return { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build, icon };
+  return { ...metadata, icon };
 }

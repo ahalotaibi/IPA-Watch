@@ -246,3 +246,14 @@ extension CoreTests {
         XCTAssertEqual(store.apps[0].sourceMissing, true)
     }
 }
+
+extension CoreTests {
+    func testDiscoveryRequiresMatchingBundleAndAppName() {
+        let app = TrackedApp(repo: "", installed: "", latest: nil, provider: .ipa, name: "VidGrab",
+                             bundleId: "com.t4mag0.vidgrab", developerName: "T4MAG0")
+        XCTAssertTrue(matchesDiscoveryIdentity(app, bundle: "com.t4mag0.vidgrab", name: "VidGrab", developer: "T4MAG0"))
+        XCTAssertFalse(matchesDiscoveryIdentity(app, bundle: "com.t4mag0.vidgrab", name: "VidGrab Plus"))
+        XCTAssertFalse(matchesDiscoveryIdentity(app, bundle: "com.t4mag0.vidgrab", name: "VidGrab", developer: "Another publisher"))
+        XCTAssertFalse(matchesDiscoveryIdentity(app, bundle: "com.other.vidgrab", name: "VidGrab"))
+    }
+}

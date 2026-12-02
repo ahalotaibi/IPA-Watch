@@ -189,3 +189,13 @@
 "already-tracked" = "هذا التطبيق متابَع بالفعل.";
 
 "add-all-catalog" = "إضافة الكتالوج بالكامل";
+
+"find-source" = "ابحث عن مصدر تحديث";
+"finding-source" = "جاري البحث عن مصدر تحديث…";
+"no-discovery-match" = "ما حصلنا مصدر تحديث موثوق.";
+"manual-source-url" = "رابط مصدر أو مستودع GitHub";
+"discovery-identity-match" = "مطابق لاسم التطبيق وبيانات الناشر";
+"review-discovery" = "تأكّد من هوية التطبيق";
+"use-discovery" = "استخدم هذا المصدر";
+"confirm-discovery" = "أكّد أن هذا المصدر ينشر تحديثات لنفس التطبيق.";
+"latest-version" = "أحدث إصدار";

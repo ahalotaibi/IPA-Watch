@@ -111,6 +111,8 @@ final class WatchStore: ObservableObject {
     @Published private(set) var notificationActionInProgress = false
     @Published private(set) var testNotificationStatus: String?
     @Published private(set) var sourcePreview: [TrackedApp]?
+    @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
+    @Published private(set) var findingSources = Set<String>()
     @Published private(set) var importing = false
     @Published private(set) var importCount: Int?
     @Published private(set) var importFailed = 0
@@ -121,6 +123,7 @@ final class WatchStore: ObservableObject {
     private let defaults: UserDefaults
     private let notificationDelivery: NotificationDelivery
     private let client: ReleaseClient
+    private let discovery: SourceDiscovery
     private let sources = SourceClient()
     private let websites = WebsiteClient()
     private var anonymousReset: Date?
@@ -140,6 +143,7 @@ final class WatchStore: ObservableObject {
          releaseClient: ReleaseClient? = nil) {
         self.defaults = defaults
         self.client = releaseClient ?? ReleaseClient()
+        self.discovery = SourceDiscovery(defaults: defaults)
         self.notificationDelivery = notificationDelivery ?? SystemNotificationDelivery()
         if let data = defaults.data(forKey: storageKey) {
             do { apps = try JSONDecoder().decode([TrackedApp].self, from: data) }
@@ -387,14 +391,54 @@ final class WatchStore: ObservableObject {
         }
         var count = 0
         var failures = 0
+        var imported = Set<String>()
         for url in urls {
             do {
                 let metadata = try await Task.detached { try IPAMetadata.read(url) }.value
-                mergeIPA(metadata)
+                let id = mergeIPA(metadata)
+                if let app = apps.first(where: { $0.id == id }), app.kind == .ipa || app.sourceMissing == true {
+                    imported.insert(id)
+                }
                 count += 1
             } catch { failures += 1 }
         }
         finishImport(count, failures: failures)
+        Task {
+            for id in imported.sorted() { await findUpdateSource(id) }
+        }
+    }
+
+    func findUpdateSource(_ id: String, input: String = "") async {
+        guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return }
+        defer { findingSources.remove(id) }
+        sourceSuggestions[id] = await discovery.find(app, items: apps, input: input, catalogs: sources,
+                                                      websites: websites, releases: client)
+    }
+
+    func useUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
+        guard sourceSuggestions[id]?.contains(where: { $0.id == candidate.id }) == true,
+              let original = apps.firstIndex(where: { $0.id == id }) else { return false }
+        let linkedID: String
+        if candidate.kind == .github {
+            guard let repo = candidate.repo, let linked = attachRepository(repo, to: id) else { return false }
+            linkedID = linked
+        } else {
+            linkedID = id
+            apps[original].provider = candidate.kind
+            apps[original].sourceURL = candidate.url
+            apps[original].websiteDirect = candidate.direct
+            apps[original].catalogID = candidate.entry?.catalogID
+            apps[original].catalogLabel = candidate.entry?.catalogLabel
+        }
+        guard let index = apps.firstIndex(where: { $0.id == linkedID }) else { return false }
+        apps[index].sourceMissing = nil
+        apps[index].latest = candidate.release ?? apps[index].latest
+        apps[index].iconURL = apps[index].iconURL ?? candidate.iconURL
+        apps[index].developerName = apps[index].developerName ?? candidate.developer
+        apps[index].trackedExplicit = true
+        save()
+        Task { await scheduleBackground() }
+        return true
     }
 
     func editBuild(_ id: String, build: String) {
@@ -543,19 +587,23 @@ final class WatchStore: ObservableObject {
         Task { await scheduleBackground() }
     }
 
-    private func mergeIPA(_ metadata: IPAMetadata) {
+    private func mergeIPA(_ metadata: IPAMetadata) -> String {
         if let index = installationMatch(bundleID: metadata.bundleId, name: metadata.name) {
             apps[index].name = metadata.name
             apps[index].inventoryOnly = nil
             apps[index].importedVersion = metadata.version
             apps[index].importedBuild = metadata.build
             apps[index].iconData = metadata.icon ?? apps[index].iconData
-        } else {
-            apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
-                                   key: "ipa:" + sourceVariant(metadata.bundleId, metadata.name), provider: .ipa,
-                                   name: metadata.name, bundleId: metadata.bundleId,
-                                   iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build))
+            apps[index].developerName = apps[index].developerName ?? metadata.developerName
+            apps[index].developerURL = apps[index].developerURL ?? metadata.developerURL
+            return apps[index].id
         }
+        let id = "ipa:" + sourceVariant(metadata.bundleId, metadata.name)
+        apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
+                               key: id, provider: .ipa, name: metadata.name, bundleId: metadata.bundleId,
+                               developerName: metadata.developerName, developerURL: metadata.developerURL,
+                               iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build))
+        return id
     }
 
     private func finishImport(_ count: Int, failures: Int = 0, alerting: Bool = false) {

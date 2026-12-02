@@ -154,3 +154,16 @@ warnings, the known update count, and the most recent successful check.
 
 Test Token sends the saved token only to GitHub's rate-limit endpoint and
 displays its core quota and reset time. It does not display the token.
+
+### Find an update source
+
+Import an IPA and open **Find Update Source** from the imported app. IPA Watch
+checks imported catalogs and documented publisher metadata, then looks for a
+matching public GitHub repository when appropriate. It keeps bundle identity
+and app names separate so a modified app does not inherit the original app's
+source. Developer fields are used when present in the IPA. Every link requires
+confirmation. If an official site or catalog cannot establish the app identity,
+IPA Watch leaves the source unset. You can check a manual URL in the same view.
+
+Public GitHub lookup results are cached locally. Only public metadata is
+requested for discovery; IPA files and GitHub tokens are not sent to search.

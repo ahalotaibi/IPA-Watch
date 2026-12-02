@@ -4,20 +4,21 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), tweak(String), tweakBuild(String), attach(String) }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), tweak(String), tweakBuild(String) }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source, inventory, backup
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
-        case importFiles(ImportMode), shareIPA(URL), sourcePreview
+        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String)
 
         var id: String {
             switch self {
             case .importFiles(let mode): return "import:" + mode.rawValue
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
+            case .discovery(let id): return "discovery:" + id
             }
         }
     }
@@ -53,8 +54,8 @@ struct WatchView: View {
     @State private var focusedUpdate: String?
     @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
-    @State private var attachID: String?
-    @State private var attachedRepo = ""
+    @State private var discoveryInput = ""
+    @State private var focusDiscovery: DiscoveryCandidate?
     @State private var downloading = Set<URL>()
     @State private var installConfirmation: InstallConfirmation?
 
@@ -179,6 +180,8 @@ struct WatchView: View {
                         }
                     }
                 }
+            case .discovery(let id):
+                discoverySheet(id)
             case .shareIPA(let file):
                 ActivitySheet(file: file)
                     .presentationDetents([.medium, .large])
@@ -647,6 +650,9 @@ struct WatchView: View {
                 if let release = app.release { Text(release.versionLabel).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
+            if app.kind == .ipa || app.sourceMissing == true {
+                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+            }
             if app.inMyApps {
                 Text("tracked-app").font(.caption).foregroundStyle(.secondary)
             } else {
@@ -761,8 +767,8 @@ struct WatchView: View {
                     appList = .installed
                 }.buttonStyle(.borderless)
             }
-            if app.kind == .ipa {
-                attachControls(app)
+            if app.kind == .ipa || app.sourceMissing == true {
+                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
             } else if app.kind == .source && app.sourceURL == nil {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
             }
@@ -804,25 +810,66 @@ struct WatchView: View {
     }
 
     @ViewBuilder
-    private func attachControls(_ app: TrackedApp) -> some View {
-        if attachID == app.id {
-            TextField("repo", text: $attachedRepo)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .focused($field, equals: .attach(app.id))
-                .submitLabel(.done)
-                .onSubmit { attach(app) }
-            Button("link-repo") { attach(app) }.buttonStyle(.borderless)
-            if let notice = store.notice {
-                Text(LocalizedStringKey(notice)).font(.caption).foregroundStyle(.secondary)
+    private func openDiscovery(_ id: String) {
+        field = nil
+        discoveryInput = ""
+        focusDiscovery = nil
+        presentation = .discovery(id)
+        if store.sourceSuggestions[id] == nil { Task { await store.findUpdateSource(id) } }
+    }
+
+    private func discoverySheet(_ id: String) -> some View {
+        NavigationStack {
+            List {
+                if store.findingSources.contains(id) {
+                    ProgressView("finding-source")
+                } else if store.sourceSuggestions[id]?.isEmpty == true {
+                    Text("no-discovery-match")
+                }
+                ForEach(store.sourceSuggestions[id] ?? []) { candidate in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            if let icon = candidate.iconURL ?? store.apps.first(where: { $0.id == id })?.iconURL {
+                                AsyncImage(url: icon) { image in image.resizable().scaledToFit() } placeholder: {
+                                    Image(systemName: "app")
+                                }.frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 10))
+                            } else if let app = store.apps.first(where: { $0.id == id }) {
+                                AppIcon(app: app)
+                            }
+                            VStack(alignment: .leading) {
+                                Text(candidate.name).font(.headline)
+                                if let developer = candidate.developer { Text(developer).font(.caption) }
+                            }
+                        }
+                        LabeledContent("latest-version", value: candidate.release?.versionLabel ?? String(localized: "unknown-version"))
+                        Link(candidate.url.absoluteString, destination: candidate.url).font(.caption)
+                        Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
+                            .font(.caption).foregroundStyle(.secondary)
+                        Button("use-discovery") { focusDiscovery = candidate }.buttonStyle(.borderless)
+                    }
+                }
+                Section {
+                    TextField("manual-source-url", text: $discoveryInput)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    Button("find-source") { Task { await store.findUpdateSource(id, input: discoveryInput) } }
+                        .disabled(discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.findingSources.contains(id))
+                }
             }
-        } else {
-            Button("link-repo") {
-                attachedRepo = ""
-                attachID = app.id
-                field = .attach(app.id)
-            }.buttonStyle(.borderless)
+            .navigationTitle("find-source")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("done") { presentation = nil } } }
+            .confirmationDialog("confirm-discovery", isPresented: Binding(
+                get: { focusDiscovery != nil }, set: { if !$0 { focusDiscovery = nil } }
+            ), titleVisibility: .visible, presenting: focusDiscovery) { candidate in
+                Button("use-discovery") {
+                    if store.useUpdateSource(candidate, for: id) {
+                        appList = .installed
+                        page = .apps
+                        presentation = nil
+                    }
+                }
+            } message: { candidate in
+                Text(candidate.url.absoluteString)
+            }
         }
     }
 
@@ -941,13 +988,6 @@ struct WatchView: View {
         Task { await store.check(id) }
     }
 
-    private func attach(_ app: TrackedApp) {
-        if let linked = store.attachRepository(attachedRepo, to: app.id) {
-            field = nil
-            attachID = nil
-            Task { await store.check(linked) }
-        }
-    }
 
     private func install(_ asset: Release.Asset, appID: String, version: String?, using installer: SigningInstaller) async {
         guard downloading.insert(asset.url).inserted else { return }

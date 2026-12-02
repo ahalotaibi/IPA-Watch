@@ -68,7 +68,9 @@ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -
         let iconURL = (app["iconURL"] as? String).flatMap { publicURL($0, base: url) }
         return TrackedApp(repo: "", installed: "", latest: releases.first, channel: .stable,
                           key: "source:" + catalogID + "|" + sourceVariant(bundleId, name), provider: .source,
-                          name: name, bundleId: bundleId, iconURL: iconURL, sourceURL: url,
+                          name: name, bundleId: bundleId, developerName: app["developerName"] as? String,
+                          developerURL: (app["website"] as? String).flatMap { publicURL($0, base: url) },
+                          iconURL: iconURL, sourceURL: url,
                           catalogID: catalogID, catalogLabel: catalogName)
     }
 }
@@ -104,6 +106,8 @@ struct IPAMetadata {
     let version: String?
     let build: String?
     let icon: Data?
+    var developerName: String? = nil
+    var developerURL: URL? = nil
 
     static func read(_ url: URL) throws -> IPAMetadata {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -148,7 +152,12 @@ struct IPAMetadata {
             guard let data = try? extract(archive, entry, limit: 4 * 1024 * 1024) else { return nil }
             return thumbnail(data)
         }.first
-        return IPAMetadata(name: name, bundleId: bundle, version: version?.isEmpty == false ? version : nil, build: build, icon: icon)
+        let developer = (plist["CFBundleDeveloperName"] as? String ?? plist["DeveloperName"] as? String)
+            .map { String($0.prefix(170)) }
+        let website = (plist["DeveloperWebsite"] as? String ?? plist["Homepage"] as? String)
+            .flatMap { publicURL(String($0.prefix(500))) }
+        return IPAMetadata(name: name, bundleId: bundle, version: version?.isEmpty == false ? version : nil,
+                           build: build, icon: icon, developerName: developer, developerURL: website)
     }
 
     private static func iconStem(_ name: String) -> String {

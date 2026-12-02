@@ -187,3 +187,13 @@
 "already-tracked" = "This app is already tracked.";
 
 "add-all-catalog" = "Add entire catalog";
+
+"find-source" = "Find Update Source";
+"finding-source" = "Looking for an update source…";
+"no-discovery-match" = "No reliable update source found.";
+"manual-source-url" = "Source URL or GitHub repository";
+"discovery-identity-match" = "Matches the app name and publisher metadata";
+"review-discovery" = "Identity needs review";
+"use-discovery" = "Use this source";
+"confirm-discovery" = "Confirm this source publishes updates for this exact app.";
+"latest-version" = "Latest version";

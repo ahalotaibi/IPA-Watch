@@ -95,6 +95,8 @@ export function normalizeSource(source, sourceURL, filename) {
     items.set(identity, {
       key: 'source:' + catalogID + '|' + identity, provider: 'source', bundleId, name: app.name.trim(),
       catalogID, catalogLabel,
+      developerName: typeof app.developerName === 'string' ? app.developerName : null,
+      developerURL: publicURL(app.website, sourceURL),
       iconURL: publicURL(app.iconURL, sourceURL), sourceURL, installed: '', latest: release, channel: 'stable'
     });
   }

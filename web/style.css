@@ -107,3 +107,7 @@ html { scroll-padding-bottom: var(--bottom-nav-space); }
 main { margin-bottom: 0; padding-bottom: calc(var(--bottom-nav-space) + 1rem); }
 .bottom-nav { padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right)); }
 #add-panel button, #add-panel input[type="file"] { min-height: 44px; }
+
+#discovery-dialog { width: min(94vw, 34rem); max-height: 85dvh; overflow: auto; color: var(--text); background: var(--surface); }
+#discovery-dialog::backdrop { background: #0009; }
+#discovery-results a { overflow-wrap: anywhere; }

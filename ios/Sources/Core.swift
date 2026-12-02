@@ -12,6 +12,8 @@ struct TrackedApp: Identifiable, Codable {
     var provider: AppProvider? = nil
     var name: String? = nil
     var bundleId: String? = nil
+    var developerName: String? = nil
+    var developerURL: URL? = nil
     var iconURL: URL? = nil
     var iconData: Data? = nil
     var sourceURL: URL? = nil

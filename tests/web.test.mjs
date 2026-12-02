@@ -432,3 +432,38 @@ test('catalogs distinguish variants and keep tracked entries when removed', asyn
   assert.equal(kept[0].sourceURL, undefined);
   assert.equal(inMyApps(kept[0]), true);
 });
+
+test('source discovery finds the VidGrab publisher, retains iSH, and rejects bundle-only matches', async () => {
+  const { SourceDiscovery, sameDiscoveryApp, supportedRepository } = await import('../web/discovery.mjs');
+  const official = 'https://iamjhe08.github.io/repo/vidgrab-source.json';
+  const app = { name: 'VidGrab', bundleId: 'com.t4mag0.vidgrab', developerName: 'T4MAG0' };
+  const catalog = normalizeSource({ name: 'VidGrab', apps: [{
+    ...app, bundleIdentifier: app.bundleId, version: '1.3.6c', developerName: 'T4MAG0',
+    iconURL: 'https://iamjhe08.github.io/repo/icons/com.t4mag0.vidgrab-512.png',
+    downloadURL: 'https://github.com/iamjhe08/VidGrab/releases/download/1.3.6c/VidGrab-1.3.6c.ipa'
+  }] }, official);
+  let searches = 0;
+  const discovery = new SourceDiscovery({
+    catalogs: { read: async url => url === official ? catalog : [] },
+    websites: { check: async () => ({ bundleId: app.bundleId, name: 'Unrelated', version: '99' }) },
+    releases: { check: async repo => ({ release: { tag: repo === 'ish-app/ish' ? 'builds/494' : '1.3.6c' } }) },
+    fetcher: async () => { searches++; return new Response(JSON.stringify({ items: [] })); }
+  });
+  const matches = await discovery.find(app, []);
+  assert.equal(matches[0].url, official);
+  assert.equal(matches[0].developer, 'T4MAG0');
+  assert.equal(matches[0].release.tag, '1.3.6c');
+  assert.equal(matches[1].repo, 'iamjhe08/vidgrab');
+  assert.equal(searches, 0);
+  const [ish] = await discovery.find({ name: 'iSH', bundleId: 'app.ish.iSH' }, []);
+  assert.equal(ish.repo, 'ish-app/ish');
+  assert.equal(sameDiscoveryApp(app, { ...app, name: 'VidGrab Plus' }), false);
+  assert.equal(sameDiscoveryApp(app, { ...app, developerName: 'Other publisher' }), false);
+  const unrelated = { name: 'VidGrab', full_name: 'whoever/vidgrab', html_url: 'https://github.com/whoever/vidgrab' };
+  assert.equal(supportedRepository(app, unrelated), false);
+  const modified = { ...app, name: 'VidGrab Plus' };
+  assert.deepEqual(await discovery.find(modified, catalog), []);
+  assert.deepEqual(await discovery.find(modified, catalog), []);
+  assert.equal(searches, 1);
+  assert.deepEqual(await discovery.find(app, [], 'https://example.com/metadata.json'), []);
+});
