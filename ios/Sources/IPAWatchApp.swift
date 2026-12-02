@@ -462,12 +462,20 @@ final class WatchStore: ObservableObject {
                                                       websites: websites, releases: client)
     }
 
+    func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> [DiscoveryCandidate] {
+        guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              var app = apps.first(where: { $0.id == id }) else { return [] }
+        app.channel = channel
+        return await discovery.find(app, items: apps, input: input, catalogs: sources,
+                                    websites: websites, releases: client)
+    }
+
     func useUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
         guard sourceSuggestions[id]?.contains(where: { $0.id == candidate.id }) == true else { return false }
         return replaceUpdateSource(candidate, for: id)
     }
 
-    func replaceUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
+    func replaceUpdateSource(_ candidate: DiscoveryCandidate, for id: String, channel: ReleaseChannel? = nil) -> Bool {
         guard let index = apps.firstIndex(where: { $0.id == id }),
               [AppProvider.github, .source, .website].contains(candidate.kind) else { return false }
         var app = apps[index]
@@ -503,6 +511,7 @@ final class WatchStore: ObservableObject {
         }
         app.key = id
         app.provider = candidate.kind
+        if candidate.kind == .github, let channel { app.channel = channel }
         app.repo = candidate.repo ?? ""
         if app.isRyukGramRepository { app.versionLayout = "split" }
         app.name = app.name ?? candidate.name

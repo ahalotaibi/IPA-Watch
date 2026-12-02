@@ -220,3 +220,14 @@
 "app-store-installation" = "I installed this app from the App Store";
 "app-store-unavailable" = "Could not retrieve the App Store listing for this region.";
 "no-release-assets" = "This release has no downloadable app IPA.";
+
+"update-source-heading" = "Update Source";
+"edit-source" = "Edit Source";
+"enter-source-manually" = "Enter Source Manually";
+"validate-source" = "Validate Source";
+"validating-source" = "Validating source…";
+"manual-source-failed" = "The link did not return a matching release. Check the URL and app variant.";
+"save-source" = "Save";
+"cancel-source" = "Cancel";
+
+"github-release-channel" = "GitHub release channel";

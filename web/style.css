@@ -109,10 +109,13 @@ main { margin-bottom: 0; padding-bottom: calc(var(--bottom-nav-space) + 1rem); }
 .bottom-nav { padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right)); }
 #add-panel button, #add-panel input[type="file"] { min-height: 44px; }
 
-#discovery-dialog { width: min(94vw, 34rem); max-height: 85dvh; overflow: auto; color: var(--text); background: var(--surface); }
-#discovery-dialog::backdrop { background: #0009; }
+#discovery-dialog, #manual-source-dialog { width: min(94vw, 34rem); max-height: 85dvh; overflow: auto; color: var(--text); background: var(--surface); }
+#discovery-dialog::backdrop, #manual-source-dialog::backdrop { background: #0009; }
 #discovery-results a { overflow-wrap: anywhere; }
 
 #check-errors-list { padding-inline-start: 0; }
 #check-errors-list > li { overflow-wrap: anywhere; }
 #check-errors-list button { margin-inline-end: .4rem; }
+
+.source-actions { display: grid; justify-items: start; gap: .35rem; }
+#manual-source-results { overflow-wrap: anywhere; }

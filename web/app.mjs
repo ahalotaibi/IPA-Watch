@@ -133,7 +133,7 @@ const sourceClient = new SourceClient();
 const websiteClient = new WebsiteClient();
 const discovery = new SourceDiscovery({ catalogs: sourceClient, websites: websiteClient, releases: client, storage: localStorage });
 const discoveryState = new Map();
-let discoveryApp = null;
+let discoveryApp = null, manualSourceDraft = null;
 let discoveryQueue = Promise.resolve();
 const tokenAllowed = window.isSecureContext && window.location.protocol === 'https:';
 let anonymousReset = 0;
@@ -195,6 +195,8 @@ const libraryWords = {
   en: { findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
     noReliableSource: 'No source could be verified. Try the app’s official website, catalog, App Store link, or direct IPA link.', manualSource: 'Enter a source URL or GitHub repository',
     reviewSource: 'Identity needs review', catalogMatch: 'Matches the app name and publisher metadata',
+    manualEntry: 'Enter Source Manually', sourceHeading: 'Update Source', githubReleaseChannel: 'GitHub release channel', validateSource: 'Validate Source', validatingSource: 'Validating source…',
+    manualSourceFailed: 'This link did not return a matching release. Check the URL and app variant.', saveSource: 'Save',
     changeSource: 'Change Update Source', unlinkSource: 'Unlink update source', unlinkConfirm: 'Unlink this source and keep the app?',
     sourceConflict: 'Could not replace the source. Confirm the app identity and try again.',
     useSource: 'Use this source', confirmSource: 'Confirm this source publishes updates for this exact app.',
@@ -209,6 +211,8 @@ const libraryWords = {
   ar: { findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
     noReliableSource: 'ما قدرنا نتحقق من المصدر. جرّب رابط الموقع الرسمي أو الكتالوج أو App Store أو رابط IPA مباشر.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
     reviewSource: 'تأكّد من هوية التطبيق', catalogMatch: 'مطابق لاسم التطبيق وبيانات الناشر',
+    manualEntry: 'أدخل المصدر يدويًا', sourceHeading: 'مصدر التحديث', githubReleaseChannel: 'قناة إصدار GitHub', validateSource: 'تحقّق من المصدر', validatingSource: 'جاري التحقق من المصدر…',
+    manualSourceFailed: 'الرابط ما رجّع إصدار يطابق التطبيق. تأكّد من الرابط ونسخة التطبيق.', saveSource: 'حفظ',
     changeSource: 'غيّر مصدر التحديث', unlinkSource: 'فك ربط مصدر التحديث', unlinkConfirm: 'تفك الربط وتحتفظ بالتطبيق؟',
     sourceConflict: 'تعذّر تغيير المصدر. تأكّد من هوية التطبيق وحاول مرة ثانية.',
     useSource: 'استخدم هذا المصدر', confirmSource: 'أكّد أن هذا المصدر ينشر تحديثات لنفس التطبيق.',
@@ -664,7 +668,7 @@ function render() {
       }));
       details.append(imported);
     }
-    details.append(discoveryButton(item));
+    details.append(updateSourceActions(item));
     if (canCheck(item)) {
       const unlink = element('button', w('unlinkSource'));
       unlink.onclick = () => {
@@ -898,7 +902,8 @@ function renderCheckResults(arabic, updateCount) {
     const retry = element('button', arabic ? 'أعد الفحص' : 'Retry');
     retry.disabled = pending.has(item);
     retry.onclick = () => checkItem(item, true, true);
-    const edit = discoveryButton(item);
+    const edit = element('button');
+    edit.onclick = () => openManualSource(item, true);
     edit.textContent = arabic ? 'عدّل المصدر' : 'Edit Source';
     row.append(label, retry, edit);
     return row;
@@ -1074,8 +1079,24 @@ byId('share-file-action').onclick = async () => {
   catch (error) { if (error.name !== 'AbortError') { notice = 'shareUnavailable'; importResult = null; render(); } }
 };
 
+function updateSourceActions(item) {
+  const actions = element('div');
+  actions.className = 'source-actions';
+  actions.append(element('strong', w('sourceHeading')));
+  if (canCheck(item)) {
+    actions.append(element('span', item.provider === 'github' ? originLabels[language].github : item.sourceURL));
+    const edit = element('button', language === 'ar' ? 'عدّل المصدر' : 'Edit Source');
+    edit.onclick = () => openManualSource(item, true);
+    actions.append(edit);
+  }
+  const manual = element('button', w('manualEntry'));
+  manual.onclick = () => openManualSource(item);
+  actions.append(discoveryButton(item), manual);
+  return actions;
+}
+
 function discoveryButton(item) {
-  const control = element('button', w(canCheck(item) ? 'changeSource' : 'findSource'));
+  const control = element('button', w('findSource'));
   control.onclick = () => {
     discoveryApp = item;
     renderDiscovery();
@@ -1091,11 +1112,9 @@ function renderDiscovery() {
   const state = discoveryState.get(appKey(discoveryApp));
   byId('discovery-title').textContent = w(canCheck(discoveryApp) ? 'changeSource' : 'findSource') + ' · ' + appName(discoveryApp);
   byId('discovery-close').textContent = w('cancel');
-  byId('discovery-url').placeholder = w('manualSource');
-  byId('discovery-submit').textContent = w('findSource');
+  byId('discovery-manual').textContent = w('manualEntry');
   byId('discovery-status').textContent = state?.conflict ? w('sourceConflict') : state?.loading ? w('findingSource') :
     state && !state.results.length ? w('noReliableSource') : '';
-  byId('discovery-submit').disabled = state?.loading === true;
   byId('discovery-results').replaceChildren(...(state?.results ?? []).map(candidate => {
     const row = element('li');
     row.append(appHeader({ name: candidate.name, iconURL: candidate.iconURL, icon: discoveryApp.icon }));
@@ -1125,24 +1144,114 @@ function renderDiscovery() {
   }));
 }
 
-function discover(item, manual = '') {
+function discover(item) {
   const key = appKey(item);
   if (discoveryState.get(key)?.loading) return;
   discoveryState.set(key, { loading: true, results: [] });
   renderDiscovery();
   discoveryQueue = discoveryQueue.catch(() => {}).then(async () => {
     let results = [];
-    try { results = await discovery.find(item, items, manual); } catch {}
+    try { results = await discovery.find(item, items); } catch {}
     discoveryState.set(key, { loading: false, results });
     if (discoveryApp === item) renderDiscovery();
   });
 }
 
 byId('discovery-close').onclick = () => byId('discovery-dialog').close();
-byId('discovery-form').onsubmit = event => {
-  event.preventDefault();
-  if (discoveryApp) void discover(discoveryApp, byId('discovery-url').value);
+byId('discovery-manual').onclick = () => {
+  if (!discoveryApp) return;
+  const item = discoveryApp;
+  byId('discovery-dialog').close();
+  openManualSource(item);
 };
+
+function openManualSource(item, prefill = false) {
+  manualSourceDraft = { item, request: 0, results: null, channel: item.channel ?? 'stable' };
+  byId('manual-source-url').value = prefill ? item.sourceURL || item.repo || '' : '';
+  renderManualSource();
+  byId('manual-source-dialog').showModal();
+}
+
+function renderManualSource() {
+  const draft = manualSourceDraft;
+  if (!draft) return;
+  byId('manual-source-title').textContent = w('manualEntry') + ' · ' + appName(draft.item);
+  byId('manual-source-label').textContent = w('manualSource');
+  byId('manual-source-channel-label').textContent = w('githubReleaseChannel');
+  const channel = byId('manual-source-channel');
+  channel.replaceChildren(...channels.map(value => {
+    const option = element('option', t(value));
+    option.value = value;
+    return option;
+  }));
+  channel.value = draft.channel;
+  byId('manual-source-validate').textContent = w('validateSource');
+  byId('manual-source-validate').disabled = draft.loading || !byId('manual-source-url').value.trim();
+  byId('manual-source-save').textContent = w('saveSource');
+  byId('manual-source-save').disabled = draft.loading || !draft.selected;
+  byId('manual-source-cancel').textContent = w('cancel');
+  byId('manual-source-status').textContent = draft.conflict ? w('sourceConflict') : draft.loading ? w('validatingSource') :
+    draft.results?.length === 0 ? w('manualSourceFailed') : '';
+  byId('manual-source-results').replaceChildren(...(draft.results ?? []).map(candidate => {
+    const row = element('li');
+    const radio = element('input');
+    radio.type = 'radio';
+    radio.name = 'validated-source';
+    radio.checked = draft.selected === candidate;
+    radio.onchange = () => { draft.selected = candidate; byId('manual-source-save').disabled = false; };
+    const label = element('label');
+    label.append(radio, candidate.name + ' · ' + (candidate.release?.tag ?? w('unknownVersion')));
+    row.append(label, element('p', candidate.url));
+    if (!candidate.reliable) row.append(element('p', w('reviewSource')));
+    return row;
+  }));
+}
+
+function resetManualSourceValidation() {
+  const draft = manualSourceDraft;
+  if (!draft) return;
+  draft.request++;
+  Object.assign(draft, { loading: false, results: null, selected: null, conflict: false });
+  renderManualSource();
+}
+byId('manual-source-url').oninput = resetManualSourceValidation;
+byId('manual-source-channel').onchange = event => {
+  if (!manualSourceDraft) return;
+  manualSourceDraft.channel = event.target.value;
+  resetManualSourceValidation();
+};
+byId('manual-source-form').onsubmit = async event => {
+  event.preventDefault();
+  const draft = manualSourceDraft;
+  const input = byId('manual-source-url').value.trim();
+  if (!draft || !input || draft.loading) return;
+  const request = ++draft.request;
+  Object.assign(draft, { loading: true, results: null, selected: null, conflict: false });
+  renderManualSource();
+  let results = [];
+  try { results = await discovery.find({ ...draft.item, channel: draft.channel }, items, input); } catch {}
+  if (draft !== manualSourceDraft || request !== draft.request) return;
+  Object.assign(draft, { loading: false, results, selected: results.length === 1 ? results[0] : null });
+  renderManualSource();
+};
+byId('manual-source-save').onclick = () => {
+  const draft = manualSourceDraft;
+  if (!draft?.selected || draft.loading) return;
+  if (!replaceUpdateSource(items, draft.item, draft.selected)) {
+    draft.conflict = true;
+    renderManualSource();
+    return;
+  }
+  if (draft.selected.kind === 'github') draft.item.channel = draft.channel;
+  errors.delete(draft.item);
+  byId('manual-source-dialog').close();
+  page = 'home';
+  appList = 'installed';
+  save();
+  render();
+};
+byId('manual-source-cancel').onclick = () => byId('manual-source-dialog').close();
+byId('manual-source-dialog').onclose = () => { manualSourceDraft = null; };
 
 function renderCatalogs(matching) {
   const container = byId('catalogs');
@@ -1188,7 +1297,7 @@ function renderCatalogs(matching) {
         if (canCheck(app)) void checkItem(app);
       };
       entry.append(control);
-      if (app.provider === 'ipa' || app.sourceMissing) entry.append(discoveryButton(app));
+      if (app.provider === 'ipa' || app.sourceMissing) entry.append(updateSourceActions(app));
       cards.append(entry);
     }
     section.append(cards);

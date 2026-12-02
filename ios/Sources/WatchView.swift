@@ -11,7 +11,7 @@ struct WatchView: View {
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
-        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String)
+        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
 
         var id: String {
             switch self {
@@ -19,6 +19,7 @@ struct WatchView: View {
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
             case .discovery(let id): return "discovery:" + id
+            case .manualSource(let id): return "manual-source:" + id
             }
         }
     }
@@ -56,6 +57,11 @@ struct WatchView: View {
     @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
     @State private var discoveryInput = ""
+    @State private var manualChannel: ReleaseChannel = .stable
+    @State private var manualRequest = UUID()
+    @State private var manualResults: [DiscoveryCandidate]?
+    @State private var validatingManualSource = false
+    @State private var selectedManualSource: URL?
     @State private var focusDiscovery: DiscoveryCandidate?
     @State private var pendingUnlink: String?
     @State private var sourceConflict = false
@@ -189,6 +195,8 @@ struct WatchView: View {
                 }
             case .discovery(let id):
                 discoverySheet(id)
+            case .manualSource(let id):
+                manualSourceSheet(id)
             case .shareIPA(let file):
                 ActivitySheet(file: file)
                     .presentationDetents([.medium, .large])
@@ -608,7 +616,7 @@ struct WatchView: View {
             HStack {
                 Button("retry-check") { Task { await store.check(app.id, refresh: true) } }
                     .disabled(store.pending.contains(app.id) || !app.canCheck)
-                Button("edit-check-source") { openDiscovery(app.id) }
+                Button("edit-check-source") { openManualSource(app.id, prefill: true) }
             }
             .buttonStyle(.borderless)
         }
@@ -704,7 +712,10 @@ struct WatchView: View {
             }
             Spacer()
             if app.kind == .ipa || app.sourceMissing == true {
-                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+                VStack(alignment: .leading) {
+                    Button("find-source") { openDiscovery(app.id) }
+                    Button("enter-source-manually") { openManualSource(app.id) }
+                }.buttonStyle(.borderless)
             }
             if app.inMyApps {
                 Text("tracked-app").font(.caption).foregroundStyle(.secondary)
@@ -829,9 +840,13 @@ struct WatchView: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            Button(LocalizedStringKey(app.canCheck ? "change-update-source" : "find-source")) {
-                openDiscovery(app.id)
-            }.buttonStyle(.borderless)
+            Text("update-source-heading").font(.headline)
+            if app.canCheck {
+                Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
+                Button("edit-source") { openManualSource(app.id, prefill: true) }.buttonStyle(.borderless)
+            }
+            Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+            Button("enter-source-manually") { openManualSource(app.id) }.buttonStyle(.borderless)
             if app.canCheck { Button("unlink-source", role: .destructive) { pendingUnlink = app.id }.buttonStyle(.borderless) }
             if app.kind == .source && app.sourceURL == nil {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
@@ -914,10 +929,7 @@ struct WatchView: View {
                     }
                 }
                 Section {
-                    TextField("manual-source-url", text: $discoveryInput)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    Button("find-source") { Task { await store.findUpdateSource(id, input: discoveryInput) } }
-                        .disabled(discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.findingSources.contains(id))
+                    Button("enter-source-manually") { openManualSource(id) }
                 }
             }
             .navigationTitle(LocalizedStringKey(store.apps.first(where: { $0.id == id })?.canCheck == true ?
@@ -937,6 +949,83 @@ struct WatchView: View {
                 }
             } message: { candidate in
                 Text(candidate.url.absoluteString)
+            }
+        }
+    }
+
+    private func openManualSource(_ id: String, prefill: Bool = false) {
+        field = nil
+        let app = store.apps.first { $0.id == id }
+        manualChannel = app?.selectedChannel ?? .stable
+        discoveryInput = prefill ? (app?.sourceURL?.absoluteString ?? app?.repo ?? "") : ""
+        resetManualValidation()
+        presentation = .manualSource(id)
+    }
+
+    private func resetManualValidation() {
+        manualRequest = UUID()
+        manualResults = nil
+        selectedManualSource = nil
+        validatingManualSource = false
+        sourceConflict = false
+    }
+
+    private func validateManualSource(_ id: String) {
+        resetManualValidation()
+        validatingManualSource = true
+        let request = manualRequest
+        let input = discoveryInput
+        let channel = manualChannel
+        Task {
+            let results = await store.validateUpdateSource(id, input: input, channel: channel)
+            guard manualRequest == request, presentation?.id == "manual-source:" + id else { return }
+            manualResults = results
+            selectedManualSource = results.count == 1 ? results.first?.url : nil
+            validatingManualSource = false
+        }
+    }
+
+    private func manualSourceSheet(_ id: String) -> some View {
+        NavigationStack {
+            Form {
+                TextField("manual-source-url", text: $discoveryInput)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .onChange(of: discoveryInput) { _, _ in resetManualValidation() }
+                Picker("github-release-channel", selection: $manualChannel) { channelOptions }
+                    .onChange(of: manualChannel) { _, _ in resetManualValidation() }
+                Button("validate-source") { validateManualSource(id) }
+                    .disabled(validatingManualSource || discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if validatingManualSource { ProgressView("validating-source") }
+                if sourceConflict { Text("source-conflict") }
+                if let manualResults {
+                    if manualResults.isEmpty { Text("manual-source-failed") }
+                    ForEach(manualResults) { candidate in
+                        Button { selectedManualSource = candidate.url } label: {
+                            VStack(alignment: .leading) {
+                                Label(candidate.name, systemImage: selectedManualSource == candidate.url ? "checkmark.circle.fill" : "circle")
+                                Text(candidate.url.absoluteString).font(.caption)
+                                if let release = candidate.release { Text(release.versionLabel).font(.caption) }
+                                if !candidate.reliable { Text("review-discovery").font(.caption) }
+                            }
+                        }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            .navigationTitle("enter-source-manually")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel-source") { resetManualValidation(); presentation = nil }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("save-source") {
+                        guard let candidate = manualResults?.first(where: { $0.url == selectedManualSource }) else { return }
+                        if store.replaceUpdateSource(candidate, for: id, channel: manualChannel) {
+                            appList = .installed
+                            page = .apps
+                            presentation = nil
+                        } else { sourceConflict = true }
+                    }.disabled(selectedManualSource == nil || validatingManualSource)
+                }
             }
         }
     }

@@ -116,8 +116,20 @@
 <h2 id="discovery-title"></h2>
 <p id="discovery-status" role="status"></p>
 <ul id="discovery-results"></ul>
-<form id="discovery-form"><input id="discovery-url" dir="ltr" required aria-label="URL"><button id="discovery-submit"></button></form>
+<button id="discovery-manual" type="button"></button>
 <button id="discovery-close" type="button"></button>
+</dialog>
+<dialog id="manual-source-dialog" aria-labelledby="manual-source-title">
+<h2 id="manual-source-title"></h2>
+<form id="manual-source-form">
+<label><span id="manual-source-label"></span><input id="manual-source-url" dir="ltr" required inputmode="url" autocomplete="off"></label>
+<label><span id="manual-source-channel-label"></span><select id="manual-source-channel"></select></label>
+<div class="actions"><button id="manual-source-validate" type="submit"></button>
+<button id="manual-source-save" type="button" disabled></button>
+<button id="manual-source-cancel" type="button"></button></div>
+</form>
+<p id="manual-source-status" role="status"></p>
+<ul id="manual-source-results"></ul>
 </dialog>
 <nav class="bottom-nav" aria-label="IPA Watch">
 <a id="bottom-add" href="#add-type"></a>

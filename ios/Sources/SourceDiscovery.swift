@@ -40,6 +40,10 @@ final class SourceDiscovery {
     private static let published = [
         "com.t4mag0.vidgrab": Known(name: "vidgrab", repo: "iamjhe08/vidgrab",
                                   catalog: "https://iamjhe08.github.io/repo/vidgrab-source.json"),
+        "com.husk.app": Known(name: "husk", catalog: "https://itslevii.dev/repo.json"),
+        "com.carcanvas.wq": Known(name: "carcanvas", catalog: "https://linkpass888.github.io/Sideload/source.json"),
+        "com.ry0.ryp0": Known(name: "ryp0", repo: "sami-wali/ryp0"),
+        "com.kuschqin.madeira.steamui": Known(name: "ideck", repo: "kuscholar/ideck"),
         "app.ish.ish": Known(name: "ish", repo: "ish-app/ish"),
         "com.stremio.pal": Known(name: "stremio", catalog: stremio)
     ]
@@ -197,7 +201,11 @@ final class SourceDiscovery {
     func find(_ app: TrackedApp, items: [TrackedApp], input: String = "", catalogs: SourceClient,
               websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
         let manual = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let manualRepo = repository(manual)
+        let releaseURL = manual.replacingOccurrences(
+            of: #"^https://github\.com/([^/]+/[^/]+)/releases(?:/tag/[^/?#]+)?/?(?:[?#].*)?$"#,
+            with: "$1", options: [.regularExpression, .caseInsensitive]
+        )
+        let manualRepo = repository(releaseURL)
         let developerRepo = manual.isEmpty && app.developerURL?.host?.lowercased() == "github.com"
             ? app.developerURL.flatMap { repository($0.absoluteString) } : nil
         let name = discoveryIdentity(app.displayName)
@@ -244,9 +252,10 @@ final class SourceDiscovery {
             eligible.filter { !supports($0, for: app, known: known) }
         for candidate in prioritized.prefix(2) {
             guard let repo = repository(candidate.fullName) else { continue }
-            let cached = releaseCache[repo]
-            let release = await releases.check(repo, cached: cached?.release, feed: cached?.feed, channel: .stable)
-            releaseCache[repo] = release
+            let key = repo + ":" + app.selectedChannel.rawValue
+            let cached = releaseCache[key]
+            let release = await releases.check(repo, cached: cached?.release, feed: cached?.feed, channel: app.selectedChannel)
+            releaseCache[key] = release
             let supported = supports(candidate, for: app, known: known)
             var packageMatched = false
             if !supported, let found = release.release ?? release.feed {
@@ -258,7 +267,7 @@ final class SourceDiscovery {
                     }
                 }
             }
-            if supported && (release.release != nil || release.feed != nil || known != nil) || packageMatched {
+            if supported && (release.release != nil || release.feed != nil || (manual.isEmpty && known?.repo == repo)) || packageMatched {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
                     release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo))

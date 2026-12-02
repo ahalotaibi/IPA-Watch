@@ -222,3 +222,14 @@
 "app-store-installation" = "ثبّت هذا التطبيق من App Store";
 "app-store-unavailable" = "تعذّر جلب صفحة التطبيق من متجر هذه المنطقة.";
 "no-release-assets" = "هذا الإصدار لا يحتوي على ملف IPA قابل للتنزيل.";
+
+"update-source-heading" = "مصدر التحديث";
+"edit-source" = "عدّل المصدر";
+"enter-source-manually" = "أدخل المصدر يدويًا";
+"validate-source" = "تحقّق من المصدر";
+"validating-source" = "جاري التحقق من المصدر…";
+"manual-source-failed" = "الرابط ما رجّع إصدار يطابق التطبيق. تأكّد من الرابط ونسخة التطبيق.";
+"save-source" = "حفظ";
+"cancel-source" = "إلغاء";
+
+"github-release-channel" = "قناة إصدار GitHub";

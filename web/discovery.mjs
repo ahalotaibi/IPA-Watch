@@ -4,6 +4,10 @@ import { isAppIPA, publicURL } from './imports.mjs';
 const verified = new Map([
   ['com.t4mag0.vidgrab', { name: 'vidgrab', repo: 'iamjhe08/vidgrab',
     catalog: 'https://iamjhe08.github.io/repo/vidgrab-source.json' }],
+  ['com.husk.app', { name: 'husk', catalog: 'https://itslevii.dev/repo.json' }],
+  ['com.carcanvas.wq', { name: 'carcanvas', catalog: 'https://linkpass888.github.io/Sideload/source.json' }],
+  ['com.ry0.ryp0', { name: 'ryp0', repo: 'sami-wali/ryp0' }],
+  ['com.kuschqin.madeira.steamui', { name: 'ideck', repo: 'kuscholar/ideck' }],
   ['app.ish.ish', { name: 'ish', repo: 'ish-app/ish' }],
   ['com.stremio.pal', { name: 'stremio', catalog: 'https://dl.strem.io/apple/altstore/source.json' }]
 ]);
@@ -135,7 +139,7 @@ export class SourceDiscovery {
     const known = verified.get(app.bundleId?.toLowerCase()) ??
       (!app.bundleId && identity(appName) === 'stremio' ? verified.get('com.stremio.pal') : null);
     const authoritative = known?.name === identity(appName) ? known : null;
-    const manualRepo = manual && repository(manual.trim());
+    const manualRepo = manual && (repository(manual.trim()) ?? repository(publicURL(manual.trim())?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases(?:\/tag\/[^/?#]+)?\/?(?:[?#].*)?$/i)?.[1] ?? ''));
     const developerRepo = !manual && /^https:\/\/(?:www\.)?github\.com\//i.test(app.developerURL ?? '') && repository(app.developerURL);
     const manualURL = manual && publicURL(manual.trim());
     if (manual && !manualRepo) return manualURL ? this.#inspectURL(app, manualURL) : [];
@@ -167,9 +171,11 @@ export class SourceDiscovery {
       const canonical = repository(repo.full_name);
       let release;
       try {
-        const cached = this.#releaseCache.get(canonical);
-        const update = await this.releases.check(canonical, cached?.release, cached?.feed);
-        this.#releaseCache.set(canonical, update);
+        const channel = app.channel ?? 'stable';
+        const key = canonical + ':' + channel;
+        const cached = this.#releaseCache.get(key);
+        const update = await this.releases.check(canonical, cached?.release, cached?.feed, channel);
+        this.#releaseCache.set(key, update);
         release = update.release ?? update.feed;
       } catch {}
       let packageMatched = false;
@@ -181,7 +187,7 @@ export class SourceDiscovery {
           } catch {}
         }
       }
-      if (supportedRepository(app, repo) && (release || authoritative) || packageMatched) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
+      if (supportedRepository(app, repo) && (release || !manual && authoritative?.repo === canonical) || packageMatched) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
         developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release,
         reliable: authoritative?.repo === canonical });
       if (!manual && publicURL(repo.homepage)) result.push(...await this.#inspectURL(app, repo.homepage));
