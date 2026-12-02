@@ -48,19 +48,40 @@ final class IPAWatchUITests: XCTestCase {
         waitForValue("0", on: badge)
     }
 
-    func testIPAImportOpensNativeDocumentPicker() {
-        let app = launch()
+    func testEnglishAddScrollAndIPAImportWithKeyboardClosed() {
+        assertAddImport(language: "en", keyboard: false)
+    }
+
+    func testArabicAddScrollAndIPAImportAfterTyping() {
+        assertAddImport(language: "ar", keyboard: true)
+    }
+
+    private func assertAddImport(language: String, keyboard: Bool) {
+        let app = launch(language: language)
         let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
+        let screen = app.scrollViews["ipa-watch-add-scroll"]
+        XCTAssertTrue(screen.waitForExistence(timeout: 10))
+        if keyboard {
+            let link = app.textFields["ipa-watch-add-link"]
+            XCTAssertTrue(link.waitForExistence(timeout: 10))
+            link.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            link.typeText("https://")
+        }
         let picker = app.buttons["ipa-watch-import-ipa"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
-        if !picker.isHittable { app.swipeUp() }
+        for _ in 0..<5 {
+            if picker.isHittable && picker.frame.maxY <= screen.frame.maxY - 2 { break }
+            screen.swipeUp()
+        }
         XCTAssertTrue(picker.isHittable)
+        XCTAssertLessThanOrEqual(picker.frame.maxY, screen.frame.maxY)
+        for id in ["ipa-watch-import-source", "ipa-watch-import-inventory"] {
+            XCTAssertTrue(app.buttons[id].isHittable)
+        }
         picker.tap()
-        let close = app.buttons["ipa-watch-close-document-picker"]
-        XCTAssertTrue(close.waitForExistence(timeout: 12), "The native Files picker did not open.")
-        XCTAssertTrue(app.staticTexts["Choose IPA files"].exists)
+        XCTAssertTrue(app.buttons["ipa-watch-close-document-picker"].waitForExistence(timeout: 12))
     }
 
     private func waitForValue(_ value: String, on element: XCUIElement) {
@@ -69,10 +90,10 @@ final class IPAWatchUITests: XCTestCase {
         waitForExpectations(timeout: 12)
     }
 
-    private func launch(badgeFixture: Bool = false) -> XCUIApplication {
+    private func launch(badgeFixture: Bool = false, language: String = "en") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(" + language + ")", "-AppleLocale", language == "ar" ? "ar_KW" : "en_US"]
         if badgeFixture { app.launchArguments.append("--test-badge") }
         app.launch()
         return app

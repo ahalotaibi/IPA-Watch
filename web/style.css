@@ -100,3 +100,14 @@ li p { margin: .65rem 0; }
 }
 .bottom-nav { position: fixed; inset-inline: 0; z-index: 2; }
 main { margin-bottom: 6rem; }
+
+:root { --bottom-nav-space: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
+html { scroll-padding-bottom: var(--bottom-nav-space); }
+main { margin-bottom: 0; padding-bottom: calc(var(--bottom-nav-space) + 1rem); }
+.bottom-nav { padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right)); }
+#add-panel button, #add-panel input[type="file"] { min-height: 44px; }
+@media (pointer: coarse) and (max-width: 650px) {
+  body:has(#add-panel :is(input:not([type="file"], [type="checkbox"]), textarea):focus) .bottom-nav {
+    visibility: hidden;
+  }
+}

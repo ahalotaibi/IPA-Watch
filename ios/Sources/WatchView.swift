@@ -58,14 +58,14 @@ struct WatchView: View {
     @State private var installConfirmation: InstallConfirmation?
 
     var body: some View {
-        Group {
-            switch page {
-            case .add: addPage
-            case .apps, .updates: appsPage
-            case .settings: settingsPage
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
+            Group {
+                switch page {
+                case .add: addPage
+                case .apps, .updates: appsPage
+                case .settings: settingsPage
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
             if field == nil {
                 HStack(spacing: 12) {
                     pageButton(.apps, title: "home-tab", icon: "house", identifier: "ipa-watch-apps-tab")
@@ -77,7 +77,10 @@ struct WatchView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
-                .background(aurora ? palette.bar : Color(uiColor: .systemBackground))
+                .background {
+                    (aurora ? palette.bar : Color(uiColor: .systemBackground)).ignoresSafeArea(edges: .bottom)
+                }
+                .accessibilityIdentifier("ipa-watch-tab-bar")
             }
         }
         .tint(aurora ? palette.accent : .accentColor)
@@ -251,13 +254,20 @@ struct WatchView: View {
 
     private var addPage: some View {
         NavigationStack {
-            List {
-                addSection.listRowBackground(cardBackground)
-                importSection.listRowBackground(cardBackground)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    addCard { addSection }
+                    addCard { importSection }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(aurora ? .hidden : .visible)
+            .accessibilityIdentifier("ipa-watch-add-scroll")
             .background { if aurora { AuroraBackground(palette: palette) } }
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -266,6 +276,14 @@ struct WatchView: View {
                 }
             }
         }
+    }
+
+    private func addCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14, content: content)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(cardBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 18))
     }
 
     private var settingsPage: some View {
@@ -326,7 +344,8 @@ struct WatchView: View {
     }
 
     private var addSection: some View {
-        Section {
+        Group {
+            Text("intro").font(.subheadline).foregroundStyle(.secondary)
             Picker("add-type", selection: $websiteMode) {
                 Text("github-type").tag(false)
                 Text("website-type").tag(true)
@@ -347,6 +366,7 @@ struct WatchView: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .focused($field, equals: .repository)
+                    .accessibilityIdentifier("ipa-watch-add-link")
                     .submitLabel(.next)
                     .onSubmit { field = .version }
             }
@@ -366,13 +386,11 @@ struct WatchView: View {
             if let notice = store.notice {
                 Text(LocalizedStringKey(notice)).foregroundStyle(.secondary)
             }
-        } header: {
-            Text("intro")
         }
     }
 
     private var importSection: some View {
-        Section {
+        Group {
             DisclosureGroup("imports") {
                 Text("bulk").font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $bulk)
@@ -396,16 +414,14 @@ struct WatchView: View {
                     .submitLabel(.go)
                     .onSubmit(importURL)
                 Button("source-add", action: importURL)
-                Button("source-file") { selectFile(isIPA: false) }
-                Button("inventory-import") {
-                    field = nil
-                    presentation = .importFiles(.inventory)
-                }
             }
             .disabled(store.importing)
-            Button("ipa-import") { selectFile(isIPA: true) }
-                .accessibilityIdentifier("ipa-watch-import-ipa")
-                .disabled(store.importing)
+            importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
+            importButton("inventory-import", icon: "checklist", id: "ipa-watch-import-inventory") {
+                field = nil
+                presentation = .importFiles(.inventory)
+            }
+            importButton("ipa-import", icon: "doc.zipper", id: "ipa-watch-import-ipa") { selectFile(isIPA: true) }
             if store.importing {
                 ProgressView("importing")
             } else if let count = store.importCount {
@@ -417,6 +433,19 @@ struct WatchView: View {
                 Text(LocalizedStringKey(store.notice ?? "")).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func importButton(_ title: LocalizedStringKey, icon: String, id: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+        .accessibilityIdentifier(id)
+        .disabled(store.importing)
     }
 
     private var settingsSection: some View {
