@@ -1,8 +1,8 @@
 import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
-  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog } from './inventory.mjs';
+  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog, replaceUpdateSource, unlinkUpdateSource } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
-import { appKey, appName, bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource, publicURL, SourceClient } from './imports.mjs';
+import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery } from './discovery.mjs';
 import { commitHash } from './nightly.mjs';
@@ -186,6 +186,8 @@ const libraryWords = {
   en: { findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
     noReliableSource: 'No reliable update source found.', manualSource: 'Enter a source URL or GitHub repository',
     reviewSource: 'Identity needs review', catalogMatch: 'Matches the app name and publisher metadata',
+    changeSource: 'Change Update Source', unlinkSource: 'Unlink update source', unlinkConfirm: 'Unlink this source and keep the app?',
+    sourceConflict: 'Could not replace the source. Confirm the app identity and try again.',
     useSource: 'Use this source', confirmSource: 'Confirm this source publishes updates for this exact app.',
     unknownVersion: 'Version unavailable', home: 'Home', tracked: 'My Apps', sources: 'Sources', local: 'Local imports', trackApp: 'Track App',
     trackedApp: 'Tracked', removeCatalog: 'Remove source', keepTracked: 'Apps in My Apps will be kept.',
@@ -198,6 +200,8 @@ const libraryWords = {
   ar: { findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
     noReliableSource: 'ما حصلنا مصدر تحديث موثوق.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
     reviewSource: 'تأكّد من هوية التطبيق', catalogMatch: 'مطابق لاسم التطبيق وبيانات الناشر',
+    changeSource: 'غيّر مصدر التحديث', unlinkSource: 'فك ربط مصدر التحديث', unlinkConfirm: 'تفك الربط وتحتفظ بالتطبيق؟',
+    sourceConflict: 'تعذّر تغيير المصدر. تأكّد من هوية التطبيق وحاول مرة ثانية.',
     useSource: 'استخدم هذا المصدر', confirmSource: 'أكّد أن هذا المصدر ينشر تحديثات لنفس التطبيق.',
     unknownVersion: 'الإصدار غير متاح', home: 'الرئيسية', tracked: 'تطبيقاتي', sources: 'المصادر', local: 'الملفات المستوردة', trackApp: 'تابع التطبيق',
     trackedApp: 'متابَع', removeCatalog: 'إزالة المصدر', keepTracked: 'التطبيقات في «تطبيقاتي» راح تبقى.',
@@ -613,8 +617,18 @@ function render() {
       }));
       details.append(imported);
     }
-    if (item.provider === 'ipa' || item.sourceMissing) {
-      details.append(discoveryButton(item));
+    details.append(discoveryButton(item));
+    if (canCheck(item)) {
+      const unlink = element('button', w('unlinkSource'));
+      unlink.onclick = () => {
+        if (!window.confirm(w('unlinkConfirm'))) return;
+        unlinkUpdateSource(item);
+        errors.delete(item);
+        discoveryState.delete(appKey(item));
+        save();
+        render();
+      };
+      details.append(unlink);
     }
     if (item.provider === 'source' && !item.sourceURL) details.append(element('small', t('sourceFile')));
     if (release) row.append(result);
@@ -741,6 +755,9 @@ function render() {
 async function checkItem(item, alert = true, refresh = false, catalogRequests = new Map()) {
   if (pending.has(item) || !items.includes(item) || !canCheck(item)) return;
   pending.add(item);
+  const source = [item.provider, item.repo, item.sourceURL, item.channel];
+  const isCurrent = () => items.includes(item) && item.provider === source[0] && item.repo === source[1] &&
+    item.sourceURL === source[2] && item.channel === source[3];
   item.retry = false;
   errors.delete(item);
   render();
@@ -750,7 +767,7 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       let site;
       try { site = await websiteClient.check(item.sourceURL, item.websiteDirect, refresh); }
       catch { throw new Error('websiteUnavailable'); }
-      if (items.includes(item)) {
+      if (isCurrent()) {
         item.name = site.name ?? item.name;
         item.iconURL = site.iconURL ?? item.iconURL;
         item.bundleId = site.bundleId ?? item.bundleId;
@@ -767,10 +784,12 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     } else if (item.provider === 'source') {
       if (!catalogRequests.has(item.sourceURL)) catalogRequests.set(item.sourceURL, sourceClient.read(item.sourceURL, refresh));
       const imported = (await catalogRequests.get(item.sourceURL)).find(entry =>
-        sourceVariant(entry.bundleId, entry.name) === sourceVariant(item.bundleId, item.name));
+        sourceVariant(entry.bundleId, entry.name) === sourceVariant(item.bundleId, item.sourceEntryName ?? item.name));
       if (!imported?.latest) throw new Error('missing');
-      item.name = imported.name;
-      item.iconURL = imported.iconURL;
+      if (isCurrent()) {
+        item.name = imported.name;
+        item.iconURL ??= imported.iconURL;
+      }
       result = { release: imported.latest };
     } else {
       result = await client.check(item.repo, item.latest, item.feed, item.channel, refresh);
@@ -778,7 +797,7 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
         result.release = await client.verifyRolling(item.repo, result.release, item.installedCommit);
       }
     }
-    if (items.includes(item)) {
+    if (isCurrent()) {
       if (result.release) {
         item.latest = result.release;
         item.feed = null;
@@ -795,7 +814,7 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       }
     }
   } catch (error) {
-    if (items.includes(item)) {
+    if (isCurrent()) {
       errors.set(item, Object.hasOwn(words[language], error.message) ? error.message : 'failed');
       item.retry = error.message === 'limited';
     }
@@ -804,7 +823,7 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     save();
     pending.delete(item);
     render();
-    if (alert && items.includes(item)) void notifyUpdates([item]);
+    if (alert && isCurrent()) void notifyUpdates([item]);
   }
 }
 
@@ -981,7 +1000,7 @@ byId('share-file-action').onclick = async () => {
 };
 
 function discoveryButton(item) {
-  const control = element('button', w('findSource'));
+  const control = element('button', w(canCheck(item) ? 'changeSource' : 'findSource'));
   control.onclick = () => {
     discoveryApp = item;
     renderDiscovery();
@@ -995,11 +1014,11 @@ function discoveryButton(item) {
 function renderDiscovery() {
   if (!discoveryApp) return;
   const state = discoveryState.get(appKey(discoveryApp));
-  byId('discovery-title').textContent = w('findSource') + ' · ' + appName(discoveryApp);
+  byId('discovery-title').textContent = w(canCheck(discoveryApp) ? 'changeSource' : 'findSource') + ' · ' + appName(discoveryApp);
   byId('discovery-close').textContent = w('cancel');
   byId('discovery-url').placeholder = w('manualSource');
   byId('discovery-submit').textContent = w('findSource');
-  byId('discovery-status').textContent = state?.loading ? w('findingSource') :
+  byId('discovery-status').textContent = state?.conflict ? w('sourceConflict') : state?.loading ? w('findingSource') :
     state && !state.results.length ? w('noReliableSource') : '';
   byId('discovery-submit').disabled = state?.loading === true;
   byId('discovery-results').replaceChildren(...(state?.results ?? []).map(candidate => {
@@ -1013,22 +1032,13 @@ function renderDiscovery() {
     use.onclick = () => {
       const item = discoveryApp;
       if (!items.includes(item) || !window.confirm(w('confirmSource'))) return;
-      let linked = item;
-      if (candidate.kind === 'github') {
-        linked = linkImportedRepository(items, item, candidate.repo);
-        if (!linked) return;
-      } else {
-        item.provider = candidate.kind;
-        item.sourceURL = candidate.url;
-        item.websiteDirect = candidate.direct;
-        item.catalogID = candidate.entry?.catalogID;
-        item.catalogLabel = candidate.entry?.catalogLabel;
+      if (!replaceUpdateSource(items, item, candidate)) {
+        const state = discoveryState.get(appKey(item));
+        if (state) state.conflict = true;
+        renderDiscovery();
+        return;
       }
-      delete linked.sourceMissing;
-      linked.latest = candidate.release ?? linked.latest;
-      linked.iconURL ??= candidate.iconURL;
-      linked.developerName ??= candidate.developer;
-      linked.trackedExplicit = true;
+      errors.delete(item);
       byId('discovery-dialog').close();
       page = 'home';
       appList = 'installed';

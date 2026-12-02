@@ -202,3 +202,8 @@
 
 "nightlyUnverified" = "تعذّر التحقق من مقارنة Nightly";
 "installed-commit" = "رمز الكومِت المثبّت (اختياري)";
+
+"change-update-source" = "غيّر مصدر التحديث";
+"unlink-source" = "فك ربط مصدر التحديث";
+"unlink-keep-app" = "التطبيق وسجلّه راح يبقون.";
+"source-conflict" = "تعذّر تغيير المصدر. تأكّد من هوية التطبيق وحاول مرة ثانية.";

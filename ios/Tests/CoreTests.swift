@@ -281,3 +281,37 @@ extension CoreTests {
         XCTAssertEqual(app.comparison(with: Release(tag: "nightly", url: url, assets: [], channel: .nightly, rolling: nightly)), .current)
     }
 }
+
+extension CoreTests {
+    @MainActor
+    func testStremioSourceReplacementPreservesTheTrackedRecord() throws {
+        let source = try XCTUnwrap(URL(string: "https://dl.strem.io/apple/altstore/source.json"))
+        let data = Data(#"{"apps":[{"name":"Stremio","bundleIdentifier":"com.stremio.pal","developerName":"Stremio","versions":[{"version":"2.1.3","buildVersion":"28","downloadURL":"https://dl.strem.io/apple/altstore/stremio/2.1.3-28/manifest.json"}]}]}"#.utf8)
+        let catalog = try XCTUnwrap(sourceApps(data, url: source).first)
+        let release = try XCTUnwrap(catalog.latest)
+        XCTAssertTrue(release.assets.isEmpty)
+        XCTAssertEqual(release.manifestURL?.lastPathComponent, "manifest.json")
+        let icon = Data([1, 2, 3])
+        let original = TrackedApp(repo: "example/stremio", installed: "2.1.3", latest: nil, name: "Stremio",
+                                  iconData: icon, lastNotified: "2.1.2", notifiedReleases: ["2.1.2"], installedBuild: "28")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ipawatch.stremio." + UUID().uuidString))
+        defaults.set(try JSONEncoder().encode([original, catalog]), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults)
+        let candidate = DiscoveryCandidate(kind: .source, url: source, name: "Stremio", developer: "Stremio",
+                                           iconURL: nil, release: release, entry: catalog,
+                                           reliable: true, bundleID: "com.stremio.pal")
+        XCTAssertTrue(store.replaceUpdateSource(candidate, for: original.id))
+        let edited = try XCTUnwrap(store.apps.first)
+        XCTAssertEqual(store.apps.count, 1)
+        XCTAssertEqual(edited.id, original.id)
+        XCTAssertEqual(edited.installed, "2.1.3")
+        XCTAssertEqual(edited.installedBuild, "28")
+        XCTAssertEqual(edited.iconData, icon)
+        XCTAssertEqual(edited.notifiedReleases, ["2.1.2"])
+        XCTAssertEqual(edited.sourceURL, source)
+        XCTAssertEqual(edited.comparison(with: release), .current)
+        store.unlinkUpdateSource(edited.id)
+        XCTAssertEqual(store.apps.first?.installedBuild, "28")
+        XCTAssertEqual(store.apps.first?.sourceMissing, true)
+    }
+}

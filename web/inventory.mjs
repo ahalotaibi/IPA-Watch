@@ -49,6 +49,69 @@ export function removeCatalog(items, key) {
   });
 }
 
+export function replaceUpdateSource(items, item, candidate) {
+  if (!items.includes(item) || !candidate || !['github', 'source', 'website'].includes(candidate.kind)) return false;
+  if (candidate.bundleId && item.bundleId && candidate.bundleId.toLowerCase() !== item.bundleId.toLowerCase()) return false;
+  const key = item.key ?? item.repo;
+  const bundleId = item.bundleId || candidate.bundleId;
+  const identity = sourceVariant(bundleId, item.name || candidate.name);
+  const duplicate = items.find(other => other !== item && (
+    (candidate.kind === 'source' && (candidate.entry?.key === other.key ||
+      other.sourceURL === candidate.url && sourceVariant(other.bundleId, other.name) === identity)) ||
+    (candidate.kind === 'github' && candidate.repo === other.repo)
+  ));
+  if (duplicate?.bundleId && identity && sourceVariant(duplicate.bundleId, duplicate.name || candidate.name) !== identity) return false;
+  if (duplicate) {
+    if (!item.installed?.trim() && duplicate.installed?.trim()) {
+      item.installed = duplicate.installed;
+      item.installedBuild = duplicate.installedBuild;
+      item.installedCommit = duplicate.installedCommit;
+      item.installedRollingFingerprint = duplicate.installedRollingFingerprint;
+    }
+    item.installedTweak ||= duplicate.installedTweak;
+    item.installedTweakBuild ||= duplicate.installedTweakBuild;
+    item.installationConfirmed ||= duplicate.installationConfirmed;
+    item.icon ??= duplicate.icon;
+    item.notifiedReleases = [...new Set([...(item.notifiedReleases ?? []), item.lastNotified,
+      ...(duplicate.notifiedReleases ?? []), duplicate.lastNotified].filter(Boolean))];
+    items.splice(items.indexOf(duplicate), 1);
+  }
+  item.key = key;
+  item.provider = candidate.kind;
+  item.repo = candidate.repo || '';
+  if (isRyukGramRepository(item.repo)) item.versionLayout = 'split';
+  item.bundleId = bundleId;
+  item.name ??= candidate.name;
+  item.sourceURL = candidate.kind === 'github' ? undefined : candidate.url;
+  item.websiteDirect = candidate.direct;
+  item.catalogID = candidate.entry?.catalogID;
+  item.catalogLabel = candidate.entry?.catalogLabel;
+  item.sourceEntryName = candidate.entry?.name;
+  item.latest = candidate.release ?? null;
+  item.feed = null;
+  item.retry = false;
+  item.iconURL ??= candidate.iconURL;
+  item.developerName ??= candidate.developer;
+  item.trackedExplicit = true;
+  delete item.pendingRolling;
+  delete item.websiteAsset;
+  delete item.websiteChecked;
+  delete item.sourceMissing;
+  return true;
+}
+
+export function unlinkUpdateSource(item) {
+  item.key ??= item.repo;
+  item.provider = 'ipa';
+  item.repo = '';
+  item.trackedExplicit = true;
+  item.sourceMissing = true;
+  item.latest = item.feed = null;
+  item.retry = false;
+  for (const key of ['sourceURL', 'sourceEntryName', 'catalogID', 'catalogLabel', 'websiteDirect',
+    'websiteAsset', 'websiteChecked', 'pendingRolling']) delete item[key];
+}
+
 export function normalizeInstalled(app) {
   const parsed = versionParts(app.installed);
   if (parsed) {

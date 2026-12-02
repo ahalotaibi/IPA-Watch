@@ -40,6 +40,7 @@ struct TrackedApp: Identifiable, Codable {
     var trackedExplicit: Bool? = nil
     var catalogID: String? = nil
     var catalogLabel: String? = nil
+    var sourceEntryName: String? = nil
     var sourceMissing: Bool? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
@@ -193,6 +194,7 @@ struct Release: Codable {
     var tweakVersion: String? = nil
     var tweakBuild: String? = nil
     var rolling: NightlyBuild? = nil
+    var manifestURL: URL? = nil
     var versionLabel: String {
         if let rolling {
             let version = rolling.version ?? String(localized: "unknown-version")
@@ -206,7 +208,7 @@ struct Release: Codable {
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild, rolling
+        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild, rolling, manifestURL
     }
 }
 

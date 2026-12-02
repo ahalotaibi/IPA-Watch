@@ -200,3 +200,8 @@
 
 "nightlyUnverified" = "Nightly comparison cannot be verified";
 "installed-commit" = "Installed commit (optional)";
+
+"change-update-source" = "Change Update Source";
+"unlink-source" = "Unlink update source";
+"unlink-keep-app" = "The app and its history will be kept.";
+"source-conflict" = "Could not replace the source. Confirm the app identity and try again.";

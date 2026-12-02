@@ -520,3 +520,40 @@ test('a rolling tag and changing asset identity cannot replace build ordering', 
   assert.equal(installationStatus(installed, { channel: 'nightly', rolling: { ...replacement, version: null, build: null } }), 'nightlyUnverified');
   assert.equal(installationStatus(installed, { channel: 'nightly', rolling: { ...replacement, build: '20' } }), 'update');
 });
+
+test('Stremio 2.1.3 (28) replaces its repo in place after validating the publisher manifest', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const { installationStatus, replaceUpdateSource, unlinkUpdateSource } = await import('../web/inventory.mjs');
+  const url = 'https://dl.strem.io/apple/altstore/source.json';
+  const manifestURL = 'https://dl.strem.io/apple/altstore/stremio/2.1.3-28/manifest.json';
+  const original = { repo: 'example/stremio', provider: 'github', name: 'Stremio', installed: '2.1.3',
+    installedBuild: '28', icon: 'icon-data', notifiedReleases: ['2.1.2'], lastNotified: '2.1.2' };
+  const catalog = normalizeSource({ apps: [{ name: 'Stremio', bundleIdentifier: 'com.stremio.pal',
+    developerName: 'Stremio', versions: [{ version: '2.1.3', buildVersion: '28', downloadURL: manifestURL }] }] }, url);
+  let manifestBuild = '27';
+  const client = new SourceDiscovery({ catalogs: { read: async () => catalog }, websites: {}, releases: {},
+    fetcher: async address => {
+      assert.equal(address, manifestURL);
+      return new Response(JSON.stringify({ bundleId: 'com.stremio.pal', shortVersionString: '2.1.3', bundleVersion: manifestBuild }));
+    }
+  });
+  assert.deepEqual(await client.find(original, [], url), []);
+  manifestBuild = '28';
+  const [candidate] = await client.find(original, [], url);
+  assert.equal(candidate.bundleId, 'com.stremio.pal');
+  assert.deepEqual(candidate.release.assets, []);
+  const apps = [original, ...catalog];
+  assert.equal(replaceUpdateSource(apps, original, candidate), true);
+  assert.equal(apps.length, 1);
+  assert.equal(apps[0], original);
+  assert.equal(original.key, 'example/stremio');
+  assert.equal(original.repo, '');
+  assert.equal(original.sourceURL, url);
+  assert.equal(installationStatus(original, original.latest), 'current');
+  assert.equal(original.icon, 'icon-data');
+  assert.deepEqual(original.notifiedReleases, ['2.1.2']);
+  unlinkUpdateSource(original);
+  assert.equal(original.sourceMissing, true);
+  assert.equal(original.latest, null);
+  assert.equal(original.installedBuild, '28');
+});

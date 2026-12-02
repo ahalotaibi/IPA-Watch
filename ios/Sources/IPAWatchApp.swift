@@ -429,29 +429,95 @@ final class WatchStore: ObservableObject {
     }
 
     func useUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
-        guard sourceSuggestions[id]?.contains(where: { $0.id == candidate.id }) == true,
-              let original = apps.firstIndex(where: { $0.id == id }) else { return false }
-        let linkedID: String
-        if candidate.kind == .github {
-            guard let repo = candidate.repo, let linked = attachRepository(repo, to: id) else { return false }
-            linkedID = linked
-        } else {
-            linkedID = id
-            apps[original].provider = candidate.kind
-            apps[original].sourceURL = candidate.url
-            apps[original].websiteDirect = candidate.direct
-            apps[original].catalogID = candidate.entry?.catalogID
-            apps[original].catalogLabel = candidate.entry?.catalogLabel
+        guard sourceSuggestions[id]?.contains(where: { $0.id == candidate.id }) == true else { return false }
+        return replaceUpdateSource(candidate, for: id)
+    }
+
+    func replaceUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
+        guard let index = apps.firstIndex(where: { $0.id == id }),
+              [AppProvider.github, .source, .website].contains(candidate.kind) else { return false }
+        var app = apps[index]
+        if let original = app.bundleId, let incoming = candidate.bundleID,
+           original.lowercased() != incoming.lowercased() { return false }
+        app.bundleId = app.bundleId ?? candidate.bundleID
+        let identity = app.bundleId.map { sourceVariant($0, app.name ?? candidate.name) }
+        let duplicate = apps.firstIndex { other in
+            guard other.id != id else { return false }
+            switch candidate.kind {
+            case .source: return other.id == candidate.entry?.id ||
+                other.sourceURL == candidate.url && other.catalogVariant == identity
+            case .github: return other.repo == candidate.repo
+            default: return false
+            }
         }
-        guard let index = apps.firstIndex(where: { $0.id == linkedID }) else { return false }
-        apps[index].sourceMissing = nil
-        apps[index].latest = candidate.release ?? apps[index].latest
-        apps[index].iconURL = apps[index].iconURL ?? candidate.iconURL
-        apps[index].developerName = apps[index].developerName ?? candidate.developer
-        apps[index].trackedExplicit = true
+        if let duplicate {
+            let prior = apps[duplicate]
+            if let variant = prior.catalogVariant, let identity, variant != identity { return false }
+            if app.installed.isEmpty && !prior.installed.isEmpty {
+                app.installed = prior.installed
+                app.installedBuild = prior.installedBuild
+                app.installedCommit = prior.installedCommit
+                app.installedRollingFingerprint = prior.installedRollingFingerprint
+            }
+            app.installedTweak = app.installedTweak ?? prior.installedTweak
+            app.installedTweakBuild = app.installedTweakBuild ?? prior.installedTweakBuild
+            app.installationConfirmed = app.installationConfirmed ?? prior.installationConfirmed
+            app.iconData = app.iconData ?? prior.iconData
+            let history = (app.notifiedReleases ?? []) + (prior.notifiedReleases ?? []) +
+                [app.lastNotified, prior.lastNotified].compactMap { $0 }
+            app.notifiedReleases = Array(Set(history)).sorted()
+        }
+        app.key = id
+        app.provider = candidate.kind
+        app.repo = candidate.repo ?? ""
+        if app.isRyukGramRepository { app.versionLayout = "split" }
+        app.name = app.name ?? candidate.name
+        app.sourceURL = candidate.kind == .github ? nil : candidate.url
+        app.websiteDirect = candidate.direct
+        app.catalogID = candidate.entry?.catalogID
+        app.catalogLabel = candidate.entry?.catalogLabel
+        app.sourceEntryName = candidate.entry?.name
+        app.sourceMissing = nil
+        app.latest = candidate.release
+        app.feed = nil
+        app.retry = false
+        app.iconURL = app.iconURL ?? candidate.iconURL
+        app.developerName = app.developerName ?? candidate.developer
+        app.trackedExplicit = true
+        app.downloadedVersion = nil
+        app.downloadedRolling = nil
+        app.websiteAsset = nil
+        app.websiteChecked = nil
+        apps[index] = app
+        if let duplicate { apps.remove(at: duplicate) }
+        errors[id] = nil
         save()
         Task { await scheduleBackground() }
         return true
+    }
+
+    func unlinkUpdateSource(_ id: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        apps[index].key = id
+        apps[index].repo = ""
+        apps[index].provider = .ipa
+        apps[index].trackedExplicit = true
+        apps[index].sourceMissing = true
+        apps[index].sourceURL = nil
+        apps[index].sourceEntryName = nil
+        apps[index].catalogID = nil
+        apps[index].catalogLabel = nil
+        apps[index].latest = nil
+        apps[index].feed = nil
+        apps[index].retry = false
+        apps[index].downloadedVersion = nil
+        apps[index].downloadedRolling = nil
+        apps[index].websiteAsset = nil
+        apps[index].websiteChecked = nil
+        sourceSuggestions[id] = nil
+        errors[id] = nil
+        save()
+        Task { await scheduleBackground() }
     }
 
     func editCommit(_ id: String, value: String) {
@@ -690,7 +756,10 @@ final class WatchStore: ObservableObject {
             result = ReleaseResult()
         } else if let url = app.sourceURL, app.kind == .source {
             do {
-                sourceMetadata = try await sources.read(url, refresh: refresh && !checkedSourceURLs.contains(url)).first { $0.catalogVariant == app.catalogVariant }
+                sourceMetadata = try await sources.read(url, refresh: refresh && !checkedSourceURLs.contains(url)).first {
+                    guard let bundle = app.bundleId else { return false }
+                    return $0.catalogVariant == sourceVariant(bundle, app.sourceEntryName ?? app.displayName)
+                }
                 if checkingAll { checkedSourceURLs.insert(url) }
                 if let entry = sourceMetadata, let release = entry.latest { result = ReleaseResult(release: release) }
                 else { result = ReleaseResult(warning: .missing) }
@@ -711,7 +780,8 @@ final class WatchStore: ObservableObject {
             anonymousReset = blockedUntil
             defaults.set(anonymousReset, forKey: resetKey)
         }
-        guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = apps.firstIndex(where: { $0.id == id }), apps[index].kind == app.kind,
+              apps[index].sourceURL == app.sourceURL, apps[index].repo == app.repo else { return }
         if let sourceMetadata {
             apps[index].name = sourceMetadata.name
             apps[index].iconURL = sourceMetadata.iconURL

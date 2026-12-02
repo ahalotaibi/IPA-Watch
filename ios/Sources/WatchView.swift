@@ -56,6 +56,8 @@ struct WatchView: View {
     @State private var presentation: Presentation?
     @State private var discoveryInput = ""
     @State private var focusDiscovery: DiscoveryCandidate?
+    @State private var pendingUnlink: String?
+    @State private var sourceConflict = false
     @State private var downloading = Set<URL>()
     @State private var installConfirmation: InstallConfirmation?
 
@@ -195,6 +197,11 @@ struct WatchView: View {
         } message: { _ in
             Text("keep-tracked-apps")
         }
+        .confirmationDialog("unlink-source", isPresented: Binding(
+            get: { pendingUnlink != nil }, set: { if !$0 { pendingUnlink = nil } }
+        ), titleVisibility: .visible, presenting: pendingUnlink) { id in
+            Button("unlink-source", role: .destructive) { store.unlinkUpdateSource(id) }
+        } message: { _ in Text("unlink-keep-app") }
         .alert(item: $installConfirmation) { item in
             Alert(title: Text("mark-installed"),
                   message: Text("confirm-installed \(item.version)"),
@@ -768,9 +775,11 @@ struct WatchView: View {
                     appList = .installed
                 }.buttonStyle(.borderless)
             }
-            if app.kind == .ipa || app.sourceMissing == true {
-                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
-            } else if app.kind == .source && app.sourceURL == nil {
+            Button(LocalizedStringKey(app.canCheck ? "change-update-source" : "find-source")) {
+                openDiscovery(app.id)
+            }.buttonStyle(.borderless)
+            if app.canCheck { Button("unlink-source", role: .destructive) { pendingUnlink = app.id }.buttonStyle(.borderless) }
+            if app.kind == .source && app.sourceURL == nil {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
             }
             if let release = app.release {
@@ -814,6 +823,7 @@ struct WatchView: View {
         field = nil
         discoveryInput = ""
         focusDiscovery = nil
+        sourceConflict = false
         presentation = .discovery(id)
         if store.sourceSuggestions[id] == nil { Task { await store.findUpdateSource(id) } }
     }
@@ -821,6 +831,7 @@ struct WatchView: View {
     private func discoverySheet(_ id: String) -> some View {
         NavigationStack {
             List {
+                if sourceConflict { Text("source-conflict").foregroundStyle(.secondary) }
                 if store.findingSources.contains(id) {
                     ProgressView("finding-source")
                 } else if store.sourceSuggestions[id]?.isEmpty == true {
@@ -855,7 +866,8 @@ struct WatchView: View {
                         .disabled(discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.findingSources.contains(id))
                 }
             }
-            .navigationTitle("find-source")
+            .navigationTitle(LocalizedStringKey(store.apps.first(where: { $0.id == id })?.canCheck == true ?
+                "change-update-source" : "find-source"))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("done") { presentation = nil } } }
             .confirmationDialog("confirm-discovery", isPresented: Binding(
                 get: { focusDiscovery != nil }, set: { if !$0 { focusDiscovery = nil } }
@@ -865,6 +877,8 @@ struct WatchView: View {
                         appList = .installed
                         page = .apps
                         presentation = nil
+                    } else {
+                        sourceConflict = true
                     }
                 }
             } message: { candidate in

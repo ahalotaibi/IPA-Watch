@@ -4,7 +4,8 @@ import { publicURL } from './imports.mjs';
 const verified = new Map([
   ['com.t4mag0.vidgrab', { name: 'vidgrab', repo: 'iamjhe08/vidgrab',
     catalog: 'https://iamjhe08.github.io/repo/vidgrab-source.json' }],
-  ['app.ish.ish', { name: 'ish', repo: 'ish-app/ish' }]
+  ['app.ish.ish', { name: 'ish', repo: 'ish-app/ish' }],
+  ['com.stremio.pal', { name: 'stremio', catalog: 'https://dl.strem.io/apple/altstore/source.json' }]
 ]);
 const identity = name => typeof name === 'string' ? name.normalize('NFC').toLowerCase().replace(/[\s_.-]+/g, '') : '';
 
@@ -20,7 +21,7 @@ export function supportedRepository(app, candidate) {
   if (!repo || candidate.private || candidate.archived || !githubURL(candidate.html_url) ||
       repository(candidate.html_url) !== repo || identity(candidate.name) !== identity(app.name)) return false;
   const known = verified.get(app.bundleId?.toLowerCase());
-  if (known?.name === identity(app.name)) return repo === known.repo;
+  if (known?.name === identity(app.name) && known.repo) return repo === known.repo;
   if (candidate.fork) return false;
   const owner = identity(candidate.owner?.login);
   const vendor = identity(app.bundleId?.split('.')?.at(-2));
@@ -81,9 +82,14 @@ export class SourceDiscovery {
   }
 
   #catalogCandidate(app, entry) {
-    if (!sameDiscoveryApp(app, entry) || !entry.latest || !publicURL(entry.sourceURL)) return null;
+    const named = app.name || app.repo?.split('/').at(-1);
+    const knownStremio = (!app.bundleId || app.bundleId.toLowerCase() === 'com.stremio.pal') &&
+      identity(named) === 'stremio' && entry.bundleId === 'com.stremio.pal' &&
+      identity(entry.name) === 'stremio' && entry.sourceURL === verified.get('com.stremio.pal').catalog;
+    if ((!knownStremio && !sameDiscoveryApp({ ...app, name: named }, entry)) ||
+        !entry.latest || !publicURL(entry.sourceURL)) return null;
     return { kind: 'source', url: entry.sourceURL, name: entry.name, developer: entry.developerName,
-      iconURL: entry.iconURL, release: entry.latest, entry, reliable: true };
+      iconURL: entry.iconURL, release: entry.latest, entry, bundleId: entry.bundleId, reliable: true };
   }
 
   async #inspectURL(app, url) {
@@ -91,12 +97,28 @@ export class SourceDiscovery {
     try {
       const entries = direct ? [] : await this.catalogs.read(url);
       const matches = entries.map(entry => this.#catalogCandidate(app, entry)).filter(Boolean);
+      if (url === verified.get('com.stremio.pal').catalog) {
+        return (await Promise.all(matches.map(async candidate => {
+          try {
+            const manifestURL = new URL(candidate.release.manifestURL);
+            if (manifestURL.origin !== 'https://dl.strem.io') return null;
+            const response = await this.fetcher(manifestURL.href, {
+              credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(7000)
+            });
+            if (!response.ok) return null;
+            const manifest = await response.json();
+            return manifest.bundleId === candidate.bundleId && manifest.shortVersionString === candidate.release.tag &&
+              String(manifest.bundleVersion) === candidate.release.build ? candidate : null;
+          } catch { return null; }
+        }))).filter(Boolean);
+      }
       if (matches.length || /\.json(?:$|[?#])/i.test(url)) return matches;
     } catch { if (/\.json(?:$|[?#])/i.test(url)) return []; }
     try {
       const site = await this.websites.check(url, direct);
       if (site.version && sameDiscoveryApp(app, site)) return [{ kind: 'website', url, name: site.name,
         developer: site.developerName ?? app.developerName, iconURL: site.iconURL, direct, reliable: true,
+        bundleId: site.bundleId,
         release: { tag: site.version, url, checked: site.checked, assets: site.asset ? [site.asset] : [] } }];
     } catch {}
     return [];
@@ -104,18 +126,21 @@ export class SourceDiscovery {
 
   async find(app, items, manual = '') {
     const result = [];
-    const known = verified.get(app.bundleId?.toLowerCase());
-    const authoritative = known?.name === identity(app.name) ? known : null;
+    const appName = app.name || app.repo?.split('/').at(-1);
+    const known = verified.get(app.bundleId?.toLowerCase()) ??
+      (!app.bundleId && identity(appName) === 'stremio' ? verified.get('com.stremio.pal') : null);
+    const authoritative = known?.name === identity(appName) ? known : null;
     const manualRepo = manual && repository(manual.trim());
     const manualURL = manual && publicURL(manual.trim());
     if (manual && !manualRepo) return manualURL ? this.#inspectURL(app, manualURL) : [];
     if (!manual) {
-      result.push(...items.map(item => this.#catalogCandidate(app, item)).filter(Boolean));
+      result.push(...items.map(item => this.#catalogCandidate(app, item))
+        .filter(candidate => candidate && candidate.url !== verified.get('com.stremio.pal').catalog));
       const urls = new Set([authoritative?.catalog, publicURL(app.developerURL)].filter(Boolean));
       for (const url of urls) result.push(...await this.#inspectURL(app, url));
     }
     let repositories = [];
-    if (authoritative && (!manualRepo || manualRepo === authoritative.repo)) {
+    if (authoritative?.repo && (!manualRepo || manualRepo === authoritative.repo)) {
       repositories = [{ full_name: authoritative.repo, html_url: 'https://github.com/' + authoritative.repo,
         name: app.name, owner: { login: authoritative.repo.split('/')[0] } }];
     } else {
@@ -135,7 +160,8 @@ export class SourceDiscovery {
         release = update.release ?? update.feed;
       } catch {}
       if (release || authoritative) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
-        developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release, reliable: !!authoritative });
+        developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release,
+        reliable: authoritative?.repo === canonical });
       if (!manual && publicURL(repo.homepage)) result.push(...await this.#inspectURL(app, repo.homepage));
     }
     return [...new Map(result.map(candidate => [candidate.url, candidate])).values()];

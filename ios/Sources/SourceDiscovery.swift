@@ -11,6 +11,7 @@ struct DiscoveryCandidate: Identifiable {
     var entry: TrackedApp? = nil
     var direct = false
     var reliable = false
+    var bundleID: String? = nil
     var id: URL { url }
 }
 
@@ -31,13 +32,16 @@ func matchesDiscoveryIdentity(_ app: TrackedApp, bundle: String?, name: String?,
 final class SourceDiscovery {
     private struct Known {
         let name: String
-        let repo: String
+        var repo: String? = nil
         var catalog: String? = nil
     }
+    private static let stremio = "https://dl.strem.io/apple/altstore/source.json"
+
     private static let published = [
         "com.t4mag0.vidgrab": Known(name: "vidgrab", repo: "iamjhe08/vidgrab",
                                   catalog: "https://iamjhe08.github.io/repo/vidgrab-source.json"),
-        "app.ish.ish": Known(name: "ish", repo: "ish-app/ish")
+        "app.ish.ish": Known(name: "ish", repo: "ish-app/ish"),
+        "com.stremio.pal": Known(name: "stremio", catalog: stremio)
     ]
 
     private struct Repository: Codable {
@@ -133,7 +137,7 @@ final class SourceDiscovery {
               repository(candidate.url.absoluteString) == repo,
               candidate.privateRepo != true, candidate.archived != true,
               discoveryIdentity(candidate.name) == discoveryIdentity(app.name) else { return false }
-        if let known { return repo == known.repo }
+        if let verified = known?.repo { return repo == verified }
         guard candidate.fork != true else { return false }
         guard let bundle = app.bundleId, !bundle.isEmpty else { return false }
         let owner = discoveryIdentity(candidate.owner?.login)
@@ -145,16 +149,27 @@ final class SourceDiscovery {
     }
 
     private func catalogCandidate(_ entry: TrackedApp, for app: TrackedApp) -> DiscoveryCandidate? {
-        guard matchesDiscoveryIdentity(app, bundle: entry.bundleId, name: entry.name, developer: entry.developerName),
-              let release = entry.latest, let url = entry.sourceURL, publicURL(url.absoluteString) != nil else { return nil }
+        let officialStremio = (app.bundleId == nil || app.bundleId?.lowercased() == "com.stremio.pal") &&
+            discoveryIdentity(app.displayName) == "stremio" && entry.bundleId == "com.stremio.pal" &&
+            discoveryIdentity(entry.name) == "stremio" && entry.sourceURL?.absoluteString == Self.stremio
+        guard officialStremio || matchesDiscoveryIdentity(app, bundle: entry.bundleId, name: entry.name,
+                                                           developer: entry.developerName) else { return nil }
+        guard let release = entry.latest, let url = entry.sourceURL, publicURL(url.absoluteString) != nil else { return nil }
         return DiscoveryCandidate(kind: .source, url: url, name: entry.displayName, developer: entry.developerName,
-                                  iconURL: entry.iconURL, release: release, entry: entry, reliable: true)
+                                  iconURL: entry.iconURL, release: release, entry: entry, reliable: true, bundleID: entry.bundleId)
     }
 
     private func inspect(_ url: URL, app: TrackedApp, catalogs: SourceClient, websites: WebsiteClient) async -> [DiscoveryCandidate] {
         let direct = url.pathExtension.lowercased() == "ipa"
         if !direct {
             let matches = (try? await catalogs.read(url))?.compactMap { catalogCandidate($0, for: app) } ?? []
+            if url.absoluteString == Self.stremio {
+                var validated: [DiscoveryCandidate] = []
+                for candidate in matches {
+                    if await validStremioManifest(candidate) { validated.append(candidate) }
+                }
+                return validated
+            }
             if !matches.isEmpty || url.pathExtension.lowercased() == "json" { return matches }
         }
         guard let site = try? await websites.check(url, direct: direct), let version = site.version,
@@ -162,15 +177,29 @@ final class SourceDiscovery {
         let release = Release(tag: version, url: url, assets: site.asset.map { [$0] } ?? [], checked: site.checked)
         return [DiscoveryCandidate(kind: .website, url: url, name: site.name ?? app.displayName,
                                    developer: app.developerName, iconURL: site.iconURL, release: release,
-                                   direct: direct, reliable: true)]
+                                   direct: direct, reliable: true, bundleID: site.bundleID)]
+    }
+
+    private func validStremioManifest(_ candidate: DiscoveryCandidate) async -> Bool {
+        guard let release = candidate.release, let url = release.manifestURL, url.scheme == "https",
+              url.host == "dl.strem.io", url.path.hasPrefix("/apple/altstore/stremio/") else { return false }
+        let request = URLRequest(url: url, timeoutInterval: 8)
+        guard let (data, response) = try? await session.data(for: request), data.count <= 1024 * 1024,
+              let http = response as? HTTPURLResponse, http.statusCode == 200, http.url?.host == url.host,
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return manifest["bundleId"] as? String == candidate.bundleID &&
+            manifest["shortVersionString"] as? String == release.tag &&
+            buildNumber(manifest["bundleVersion"]) == release.build
     }
 
     func find(_ app: TrackedApp, items: [TrackedApp], input: String = "", catalogs: SourceClient,
               websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
         let manual = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let manualRepo = repository(manual)
-        let storedIdentity = Self.published[app.bundleId?.lowercased() ?? ""]
-        let known = storedIdentity?.name == discoveryIdentity(app.name) ? storedIdentity : nil
+        let name = discoveryIdentity(app.displayName)
+        let storedIdentity = Self.published[app.bundleId?.lowercased() ?? ""] ??
+            (app.bundleId == nil && name == "stremio" ? Self.published["com.stremio.pal"] : nil)
+        let known = storedIdentity?.name == name ? storedIdentity : nil
         if !manual.isEmpty && manualRepo == nil {
             guard let url = publicURL(manual) else { return [] }
             return await inspect(url, app: app, catalogs: catalogs, websites: websites)
@@ -178,6 +207,7 @@ final class SourceDiscovery {
         var results: [DiscoveryCandidate] = []
         if manual.isEmpty {
             results += items.compactMap { catalogCandidate($0, for: app) }
+                .filter { $0.url.absoluteString != Self.stremio }
             let catalog = known?.catalog
             var knownURLs = [catalog.flatMap { publicURL($0) }, app.developerURL].compactMap { $0 }
             if let developer = app.developerURL, publicURL(developer.absoluteString) == nil {
@@ -186,10 +216,10 @@ final class SourceDiscovery {
             for url in Set(knownURLs) { results += await inspect(url, app: app, catalogs: catalogs, websites: websites) }
         }
         let repos: [Repository]
-        if let known, manualRepo == nil || manualRepo == known.repo,
-           let url = URL(string: "https://github.com/" + known.repo) {
-            repos = [Repository(name: app.displayName, fullName: known.repo, url: url,
-                                owner: .init(login: String(known.repo.split(separator: "/")[0])))]
+        if let knownRepo = known?.repo, manualRepo == nil || manualRepo == knownRepo,
+           let url = URL(string: "https://github.com/" + knownRepo) {
+            repos = [Repository(name: app.displayName, fullName: knownRepo, url: url,
+                                owner: .init(login: String(knownRepo.split(separator: "/")[0])))]
         } else if let manualRepo {
             repos = await github("repos/" + manualRepo)
         } else if results.isEmpty {
@@ -206,7 +236,7 @@ final class SourceDiscovery {
             if release.release != nil || release.feed != nil || known != nil {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
-                    release: release.release ?? release.feed, repo: repo, reliable: known != nil))
+                    release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo))
             }
             if manual.isEmpty, let homepage = candidate.homepage.flatMap({ publicURL($0) }) {
                 results += await inspect(homepage, app: app, catalogs: catalogs, websites: websites)

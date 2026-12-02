@@ -77,7 +77,8 @@ export function normalizeSource(source, sourceURL, filename) {
       try { filename = decodeURIComponent(new URL(download).pathname.split('/').at(-1)); }
       catch { continue; }
       if (/\.ipa$/i.test(filename) && !isAppIPA(filename)) continue;
-      if (!/\.ipa$/i.test(filename)) filename = app.name.replace(/[^\p{L}\p{N}._ -]/gu, '') + '.ipa';
+      const manifest = /\.(?:json|plist|xml)$/i.test(filename);
+      if (!manifest && !/\.ipa$/i.test(filename)) filename = app.name.replace(/[^\p{L}\p{N}._ -]/gu, '') + '.ipa';
       const landing = publicURL(app.website, sourceURL);
       const officialRyuk = sourceURL && new URL(sourceURL).hostname === 'source.ryuksign.com' &&
         /^RyukGram(?:$|\s*\()/i.test(app.name);
@@ -88,7 +89,7 @@ export function normalizeSource(source, sourceURL, filename) {
         tweakVersion, baseVersion: typeof version.baseVersion === 'string' ? version.baseVersion : null,
         tweakBuild: buildNumber(version.tweakBuildVersion),
         tag: version.version.trim(), url: landing ?? sourceURL ?? download,
-        build: buildNumber(version.buildVersion), checked: new Date().toISOString(), source: 'source', assets: [{ name: filename, url: download }]
+        build: buildNumber(version.buildVersion), ...(manifest ? { manifestURL: download } : {}), checked: new Date().toISOString(), source: 'source', assets: manifest ? [] : [{ name: filename, url: download }]
       };
       break;
     }

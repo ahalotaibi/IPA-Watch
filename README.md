@@ -177,3 +177,11 @@ IDs, timestamps and digests identify when to re-read metadata. They do not
 establish update order on their own. IPA reads are bounded to ZIP metadata and
 Info.plist. For LiveContainer, IPA Watch also reads the publisher’s manifest or
 commit-pinned Info.plist. Divergent histories are shown as unverified.
+
+Use **Change Update Source** in any tracked app’s details to review a new
+catalog, repository, website, or direct IPA source. Switching sources keeps
+the tracked record, installed version and build, app icon, and notification
+history. **Unlink update source** keeps the record and clears the old release
+information. AltStore PAL catalogs such as Stremio can provide version and
+build metadata through an installation manifest. IPA Watch tracks those
+releases without representing a PAL manifest as a direct IPA download.

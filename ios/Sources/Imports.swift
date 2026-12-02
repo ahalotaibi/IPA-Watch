@@ -53,6 +53,7 @@ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -
                   version["hidden"] as? Bool != true else { return nil }
             let filename = download.lastPathComponent
             if filename.lowercased().hasSuffix(".ipa"), !isAppIPA(filename) { return nil }
+            let manifest = ["json", "plist", "xml"].contains(download.pathExtension.lowercased())
             let asset = filename.lowercased().hasSuffix(".ipa") ? filename : name + ".ipa"
             let website = (app["website"] as? String).flatMap { publicURL($0, base: url) }
             let officialRyuk = url?.host == "source.ryuksign.com" &&
@@ -60,10 +61,11 @@ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -
             let notes = version["localizedDescription"] as? String ?? version["versionDescription"] as? String
             let subtitle = tag == (app["version"] as? String) ? app["subtitle"] as? String : nil
             let tweak = version["tweakVersion"] as? String ?? (officialRyuk ? ryukGramTweak(notes) ?? ryukGramTweak(subtitle) : nil)
-            return Release(tag: tag, url: website ?? url ?? download, assets: [Release.Asset(name: asset, url: download)],
+            return Release(tag: tag, url: website ?? url ?? download,
+                           assets: manifest ? [] : [Release.Asset(name: asset, url: download)],
                            checked: Date(), source: "source", build: buildNumber(version["buildVersion"]),
                            baseVersion: version["baseVersion"] as? String, tweakVersion: tweak,
-                           tweakBuild: buildNumber(version["tweakBuildVersion"]))
+                           tweakBuild: buildNumber(version["tweakBuildVersion"]), manifestURL: manifest ? download : nil)
         }
         let iconURL = (app["iconURL"] as? String).flatMap { publicURL($0, base: url) }
         return TrackedApp(repo: "", installed: "", latest: releases.first, channel: .stable,
