@@ -94,6 +94,7 @@ export function replaceUpdateSource(items, item, candidate) {
   item.developerName ??= candidate.developer;
   item.trackedExplicit = true;
   delete item.pendingRolling;
+  delete item.pendingInstallation;
   delete item.websiteAsset;
   delete item.websiteChecked;
   delete item.sourceMissing;
@@ -109,7 +110,7 @@ export function unlinkUpdateSource(item) {
   item.latest = item.feed = null;
   item.retry = false;
   for (const key of ['sourceURL', 'sourceEntryName', 'catalogID', 'catalogLabel', 'websiteDirect',
-    'websiteAsset', 'websiteChecked', 'pendingRolling']) delete item[key];
+     'websiteAsset', 'websiteChecked', 'pendingRolling', 'pendingInstallation']) delete item[key];
 }
 
 export function normalizeInstalled(app) {
@@ -145,6 +146,25 @@ export function releaseVersions(app, release) {
   };
 }
 
+export function recordConfirmedInstallation(item, release) {
+  const { base, tweak } = releaseVersions(item, release);
+  if (!base && !tweak && !release.rolling?.commit && !release.rolling?.fingerprint) return false;
+  if (base) {
+    item.installed = base.version;
+    item.installedBuild = release.rolling?.build ?? release.build ?? base.build;
+  }
+  item.installedCommit = release.rolling?.commit ?? null;
+  item.installedRollingFingerprint = release.rolling?.fingerprint ?? null;
+  if (tweak) {
+    item.installedTweak = tweak.version;
+    item.installedTweakBuild = release.tweakBuild ?? tweak.build;
+  }
+  item.installationConfirmed = true;
+  delete item.pendingRolling;
+  delete item.pendingInstallation;
+  return true;
+}
+
 export function installationStatus(app, release) {
   if (release.channel === 'nightly') {
     const rolling = release.rolling;
@@ -175,6 +195,7 @@ export function installationStatus(app, release) {
     if (result !== 'current') return result;
     const a = buildNumber(installedBuild) ?? left.build;
     const b = buildNumber(latestBuild) ?? right.build;
+    if (!b && /^\d+(?:\.\d+)+[a-z](?:\+.*)?$/i.test(right.version)) return 'current';
     return a && b ? status(a, b) : 'buildUnverified';
   };
   if (base || !repoTweak || (!legacyTweak && app.installed?.trim())) comparisons.push(compare(installed, base, app.installedBuild, release.build));

@@ -51,6 +51,11 @@ protocol NotificationDelivery {
     func setBadgeCount(_ count: Int) async throws
     func postUpdate(_ update: UpdateNotice) async throws
     func postTest() async throws
+    func clearUpdates(for appID: String) async
+}
+
+extension NotificationDelivery {
+    func clearUpdates(for appID: String) async {}
 }
 
 @MainActor
@@ -111,6 +116,17 @@ struct SystemNotificationDelivery: NotificationDelivery {
             try? FileManager.default.removeItem(at: file)
             return nil
         }
+    }
+
+    func clearUpdates(for appID: String) async {
+        let pending = await center.pendingNotificationRequests()
+        let delivered = await center.deliveredNotifications()
+        center.removePendingNotificationRequests(withIdentifiers: pending.filter {
+            $0.content.userInfo["updateAppID"] as? String == appID
+        }.map(\.identifier))
+        center.removeDeliveredNotifications(withIdentifiers: delivered.filter {
+            $0.request.content.userInfo["updateAppID"] as? String == appID
+        }.map { $0.request.identifier })
     }
 
     func postTest() async throws {

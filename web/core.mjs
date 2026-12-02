@@ -7,8 +7,16 @@ export function repository(input) {
 }
 
 function parse(value) {
-  const match = /^v?(\d+(?:\.\d+)*)(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i.exec(value.trim());
-  return match && [match[1].split('.').map(BigInt), match[2]?.split('.')];
+  const match = /^v?(\d+(?:\.\d+)*)(?:([a-z])(\d*))?(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i.exec(value.trim());
+  if (!match) return null;
+  const letter = match[2]?.toLowerCase() ?? '';
+  const preview = match[3] && (letter === 'a' || letter === 'b');
+  return {
+    numbers: match[1].split('.').map(BigInt),
+    revision: preview ? '' : letter,
+    serial: !preview && match[3] ? BigInt(match[3]) : 0n,
+    pre: preview ? [letter === 'a' ? 'alpha' : 'beta', match[3], ...(match[4]?.split('.') ?? [])] : match[4]?.split('.')
+  };
 }
 
 export function status(installed, latest) {
@@ -18,10 +26,11 @@ export function status(installed, latest) {
   if (!left || !right) return 'unknown';
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   let order = 0;
-  for (let i = 0; !order && i < Math.max(left[0].length, right[0].length); i++) {
-    order = compare(left[0][i] ?? 0n, right[0][i] ?? 0n);
+  for (let i = 0; !order && i < Math.max(left.numbers.length, right.numbers.length); i++) {
+    order = compare(left.numbers[i] ?? 0n, right.numbers[i] ?? 0n);
   }
-  const a = left[1], b = right[1];
+  order ||= compare(left.revision, right.revision) || compare(left.serial, right.serial);
+  const a = left.pre, b = right.pre;
   if (!order && Boolean(a) !== Boolean(b)) order = a ? -1 : 1;
   if (!order && a && b) {
     for (let i = 0; !order && i < Math.max(a.length, b.length); i++) {

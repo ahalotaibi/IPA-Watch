@@ -19,7 +19,7 @@ export function matchesChannel(tag, channel, prerelease, title = '') {
     /^v?\d+(?:\.\d+)*-/i.test(version) || /^v?\d+(?:[._]\d+)*[ab]\d*$/i.test(version);
   if (isBeta) return channel === 'beta';
   // Public fallbacks don't provide GitHub's prerelease flag. Accept a clear version tag there.
-  return channel === 'stable' && (prerelease === false || /^v?\d+(?:[._]\d+)*$/i.test(version));
+  return channel === 'stable' && (prerelease === false || /^v?\d+(?:[._]\d+)*(?:[a-z]\d*)?$/i.test(version));
 }
 
 function fresh(release, now, ttl) {

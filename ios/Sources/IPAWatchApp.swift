@@ -280,11 +280,19 @@ final class WatchStore: ObservableObject {
         save()
     }
 
-    func recordVersionForInstallation(_ version: String?, for id: String) {
+    struct PendingInstall: Codable {
+        let appID: String
+        let version: String
+        let label: String
+    }
+
+    func recordVersionForInstallation(_ version: String?, for id: String, snapshot: Release? = nil,
+                                      promptOnReturn: Bool = false) {
         guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        let candidate = snapshot ?? apps[index].release
         apps[index].downloadedVersion = version
         apps[index].downloadedRolling = nil
-        if let release = apps[index].release, release.tag == version {
+        if let release = candidate, release.tag == version {
             let parts = apps[index].releaseVersions(release)
             apps[index].downloadedBase = parts.base?.version
             apps[index].downloadedBuild = release.rolling?.build ?? release.build ?? parts.base?.build
@@ -297,13 +305,31 @@ final class WatchStore: ObservableObject {
             apps[index].downloadedTweak = nil
             apps[index].downloadedTweakBuild = nil
         }
+        if promptOnReturn {
+            let pending = PendingInstall(appID: id, version: version, label: candidate?.versionLabel ?? version)
+            defaults.set(try? JSONEncoder().encode(pending), forKey: "ipa-watch-pending-install")
+        }
         save()
+    }
+
+    func takePendingInstall() -> PendingInstall? {
+        let key = "ipa-watch-pending-install"
+        guard let data = defaults.data(forKey: key) else { return nil }
+        defaults.removeObject(forKey: key)
+        guard let pending = try? JSONDecoder().decode(PendingInstall.self, from: data),
+              let app = apps.first(where: { $0.id == pending.appID }),
+              app.downloadedVersion == pending.version,
+              app.markableVersion == pending.version else { return nil }
+        return pending
     }
 
     func markInstalled(_ id: String, version: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }),
               apps[index].markableVersion == version else { return }
         let release = apps[index].release
+        if let data = defaults.data(forKey: "ipa-watch-pending-install"),
+           let prompt = try? JSONDecoder().decode(PendingInstall.self, from: data),
+           prompt.appID == id { defaults.removeObject(forKey: "ipa-watch-pending-install") }
         let pending = apps[index].downloadedVersion == version
         let rolling = pending ? apps[index].downloadedRolling : release?.rolling
         let parts = release.flatMap { $0.tag == version && !pending ? apps[index].releaseVersions($0) : nil }
@@ -333,6 +359,14 @@ final class WatchStore: ObservableObject {
         apps[index].downloadedTweakBuild = nil
         apps[index].downloadedVersion = nil
         save()
+        if !apps[index].hasUpdate {
+            Task {
+                await syncNotifications().value
+                if apps.first(where: { $0.id == id })?.hasUpdate == false {
+                    await notificationDelivery.clearUpdates(for: id)
+                }
+            }
+        }
     }
 
     func importRepositories(_ input: String) async {

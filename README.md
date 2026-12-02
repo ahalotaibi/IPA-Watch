@@ -185,3 +185,10 @@ history. **Unlink update source** keeps the record and clears the old release
 information. AltStore PAL catalogs such as Stremio can provide version and
 build metadata through an installation manifest. IPA Watch tracks those
 releases without representing a PAL manifest as a direct IPA download.
+
+After handing an update to an installer, IPA Watch records the offered release
+and asks for confirmation when you return. Confirm only after installation
+succeeds. The app uses the offered version and available build metadata, even
+if the upstream Nightly changed while the installer was open. Downloading an
+IPA alone does not change the installed record. Release tags with lettered
+revisions, such as VidGrab 1.3.6c, are compared in release order.

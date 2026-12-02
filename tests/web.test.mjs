@@ -557,3 +557,26 @@ test('Stremio 2.1.3 (28) replaces its repo in place after validating the publish
   assert.equal(original.latest, null);
   assert.equal(original.installedBuild, '28');
 });
+
+test('VidGrab compact letter versions order correctly without treating rolling tags as versions', async () => {
+  const { status } = await import('../web/core.mjs');
+  const { installationStatus, recordConfirmedInstallation } = await import('../web/inventory.mjs');
+  assert.equal(status('1.3.5', '1.3.6c'), 'update');
+  assert.equal(status('1.3.6a', '1.3.6b'), 'update');
+  assert.equal(status('1.3.6b', '1.3.6c'), 'update');
+  assert.equal(status('1.3.6c', '1.3.6b'), 'ahead');
+  assert.equal(status('1.3.6b2', '1.3.6b10'), 'update');
+  assert.equal(status('1.3.6b10', '1.3.6'), 'update');
+  assert.equal(status('1.2-rc.2', '1.2'), 'update');
+  assert.equal(matchesChannel('1.3.6c', 'stable'), true);
+  const app = { installed: '1.3.5', provider: 'github' };
+  const stable = { tag: '1.3.6c', channel: 'stable' };
+  assert.equal(installationStatus(app, stable), 'update');
+  app.pendingInstallation = { release: stable };
+  assert.equal(app.installed, '1.3.5');
+  assert.equal(recordConfirmedInstallation(app, stable), true);
+  assert.equal(app.installed, '1.3.6c');
+  assert.equal(installationStatus(app, stable), 'current');
+  assert.equal(installationStatus(app, { ...stable, build: '28' }), 'buildUnverified');
+  assert.equal(installationStatus(app, { tag: 'nightly', channel: 'nightly' }), 'nightlyUnverified');
+});

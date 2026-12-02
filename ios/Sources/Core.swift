@@ -240,15 +240,27 @@ enum VersionStatus: String {
 private struct Version {
     let numbers: [String]
     let pre: [String]?
+    let revision: String
+    let serial: String
+
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"^v?([0-9]+(?:\.[0-9]+)*)(?:([a-z])([0-9]*))?(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$"#,
+        options: [.caseInsensitive])
 
     init?(_ value: String) {
-        guard value.range(of: #"^[vV]?[0-9]+(?:\.[0-9]+)*(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#,
-                          options: .regularExpression) != nil else { return nil }
-        var core = String(value.split(separator: "+", maxSplits: 1)[0])
-        if core.first?.lowercased() == "v" { core.removeFirst() }
-        let parts = core.split(separator: "-", maxSplits: 1)
-        numbers = parts[0].split(separator: ".").map(String.init)
-        pre = parts.count == 2 ? parts[1].split(separator: ".").map(String.init) : nil
+        guard let match = Self.pattern.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let core = Range(match.range(at: 1), in: value) else { return nil }
+        func field(_ index: Int) -> String {
+            Range(match.range(at: index), in: value).map { String(value[$0]) } ?? ""
+        }
+        numbers = value[core].split(separator: ".").map(String.init)
+        let letter = field(2).lowercased()
+        let number = field(3)
+        let suffix = field(4).split(separator: ".").map(String.init)
+        let preview = !number.isEmpty && (letter == "a" || letter == "b")
+        revision = preview ? "" : letter
+        serial = preview || number.isEmpty ? "0" : number
+        pre = preview ? [letter == "a" ? "alpha" : "beta", number] + suffix : suffix.isEmpty ? nil : suffix
     }
 }
 
@@ -271,6 +283,9 @@ func versionStatus(_ installed: String, _ latest: String) -> VersionStatus {
                                   i < right.numbers.count ? right.numbers[i] : "0")
         if order != .orderedSame { return order == .orderedAscending ? .update : .ahead }
     }
+    if left.revision != right.revision { return left.revision < right.revision ? .update : .ahead }
+    let serial = compareNumber(left.serial, right.serial)
+    if serial != .orderedSame { return serial == .orderedAscending ? .update : .ahead }
     switch (left.pre, right.pre) {
     case (nil, nil): return .current
     case (nil, _?): return .ahead
@@ -329,7 +344,10 @@ private func compareVersionParts(_ left: VersionParts?, _ right: VersionParts?,
     guard let left, let right else { return .unknown }
     let result = versionStatus(left.version, right.version)
     guard result == .current else { return result }
-    guard let a = buildNumber(installedBuild) ?? left.build,
-          let b = buildNumber(latestBuild) ?? right.build else { return .buildUnverified }
+    let expectedBuild = buildNumber(latestBuild) ?? right.build
+    if expectedBuild == nil,
+       right.version.range(of: #"^\d+(?:\.\d+)+[a-z](?:\+.*)?$"#,
+                           options: [.regularExpression, .caseInsensitive]) != nil { return .current }
+    guard let a = buildNumber(installedBuild) ?? left.build, let b = expectedBuild else { return .buildUnverified }
     return versionStatus(a, b)
 }

@@ -1,5 +1,5 @@
 import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
-  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog, replaceUpdateSource, unlinkUpdateSource } from './inventory.mjs';
+  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
@@ -324,16 +324,52 @@ function appHeader(item) {
   return header;
 }
 
-function assetLinks(assets) {
+function rememberInstallation(item, release) {
+  if (!item || !release) return;
+  item.pendingInstallation = { release, started: Date.now(), prompted: false };
+  save();
+}
+
+async function confirmInstallation(item, release) {
+  if (!release || !items.includes(item)) return;
+  const versions = releaseVersions(item, release);
+  const label = [versions.base?.version, versions.tweak?.version].filter(Boolean).join(' / ') || release.tag;
+  if (!window.confirm(appName(item) + ' · ' + label + '\n' + t('confirmInstall'))) return;
+  if (!recordConfirmedInstallation(item, release)) return;
+  save();
+  render();
+  if (hasUpdate(item)) return;
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const delivered = await registration?.getNotifications?.({ tag: 'ipa-watch-update:' + appKey(item) });
+    for (const notification of delivered ?? []) notification.close();
+  } catch {}
+}
+
+function promptReturnedInstaller() {
+  const newest = items.filter(item => item.pendingInstallation && !item.pendingInstallation.prompted)
+    .sort((a, b) => b.pendingInstallation.started - a.pendingInstallation.started)[0];
+  if (!newest) return;
+  const pending = newest.pendingInstallation;
+  pending.prompted = true;
+  save();
+  void confirmInstallation(newest, pending.release);
+}
+
+function assetLinks(assets, item, release) {
   const group = element('div');
   group.className = 'actions';
   for (const asset of assets) {
     if (!isAppIPA(asset.name) || !publicURL(asset.url)) continue;
     const download = link(t('download') + ' ' + asset.name, asset.url);
     download.download = asset.name;
+    download.addEventListener('click', () => rememberInstallation(item, release));
     group.append(download);
     if (navigator.share) group.append(button('share', async () => {
-      try { await navigator.share({ title: asset.name, url: asset.url }); }
+      try {
+        await navigator.share({ title: asset.name, url: asset.url });
+        rememberInstallation(item, release);
+      }
       catch (error) {
         if (error.name !== 'AbortError') { notice = 'shareUnavailable'; render(); }
       }
@@ -660,10 +696,7 @@ function render() {
         if (next) row.append(element('small', next));
         if (url) {
           const action = link(t('noticeUpdate'), url);
-          if (asset && release.rolling) action.addEventListener('click', () => {
-            item.pendingRolling = release;
-            save();
-          });
+          if (asset) action.addEventListener('click', () => rememberInstallation(item, release));
           row.append(action);
         }
       }
@@ -674,7 +707,7 @@ function render() {
       }
       if (item.feed) row.append(element('p', t(item.feed.source === 'redirect' ? 'redirect' : 'feed')));
       const assetSource = item.feed?.tag === item.latest?.tag ? item.latest : release;
-      details.append(assetLinks(assetSource?.assets ?? []));
+      details.append(assetLinks(assetSource?.assets ?? [], item, release));
     }
     if (item.provider === 'website') {
       if (!release) row.append(link(t('websiteOpen'), item.sourceURL));
@@ -707,32 +740,10 @@ function render() {
       monitoring.prepend(toggle);
       actions.append(monitoring);
     }
-    if (hasUpdate(item) || item.pendingRolling) row.append(button('markInstalled', async () => {
-      const release = item.pendingRolling ?? visibleRelease(item);
-      const { base, tweak } = releaseVersions(item, release);
-      if (!window.confirm(t('confirmInstall'))) return;
-      if (base) {
-        item.installed = base.version;
-        item.installedBuild = release.rolling?.build ?? release.build ?? base.build;
-      }
-      if (release.rolling) {
-        item.installedCommit = release.rolling.commit;
-        item.installedRollingFingerprint = release.rolling.fingerprint;
-      }
-      if (tweak) {
-        item.installedTweak = tweak.version;
-        item.installedTweakBuild = release.tweakBuild ?? tweak.build;
-      }
-      item.installationConfirmed = true;
-      delete item.pendingRolling;
-      save();
-      render();
-      try {
-        const registration = await navigator.serviceWorker?.getRegistration();
-        const delivered = await registration?.getNotifications?.({ tag: 'ipa-watch-update:' + appKey(item) });
-        for (const notification of delivered ?? []) notification.close();
-      } catch {}
-    }));
+    if (hasUpdate(item) || item.pendingInstallation || item.pendingRolling) {
+      row.append(button('markInstalled', () => confirmInstallation(item,
+        item.pendingInstallation?.release ?? item.pendingRolling ?? visibleRelease(item))));
+    }
     const check = button('check', () => checkItem(item));
     check.disabled = pending.has(item);
     if (canCheck(item)) actions.append(check);
@@ -1400,9 +1411,18 @@ byId('add-panel').addEventListener('focusout', event => {
 render();
 const destination = new URL(location.href).searchParams.get('update');
 if (destination) openUpdate(destination);
-window.addEventListener('pageshow', () => { render(); void periodicCheck(true); });
+window.addEventListener('pageshow', () => {
+  render();
+  promptReturnedInstaller();
+  void periodicCheck(true);
+});
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { lastBadge = undefined; render(); void periodicCheck(true); }
+  if (!document.hidden) {
+    lastBadge = undefined;
+    render();
+    promptReturnedInstaller();
+    void periodicCheck(true);
+  }
 });
 setInterval(periodicCheck, 60_000);
 if ('serviceWorker' in navigator) {

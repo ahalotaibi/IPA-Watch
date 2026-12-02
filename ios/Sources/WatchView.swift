@@ -25,6 +25,7 @@ struct WatchView: View {
     private struct InstallConfirmation: Identifiable {
         let id: String
         let version: String
+        var label: String? = nil
     }
 
     @ObservedObject var store: WatchStore
@@ -88,7 +89,10 @@ struct WatchView: View {
         }
         .tint(aurora ? palette.accent : .accentColor)
         .preferredColorScheme(aurora ? .dark : nil)
-        .task(id: scenePhase) { store.setActive(scenePhase == .active) }
+        .task(id: scenePhase) {
+            store.setActive(scenePhase == .active)
+            if scenePhase == .active { presentPendingInstallIfPossible() }
+        }
         .onChange(of: page) { _ in field = nil }
         .onReceive(store.$updateDestination) { id in
             guard let id, let app = store.apps.first(where: { $0.id == id }) else { return }
@@ -116,6 +120,7 @@ struct WatchView: View {
         }
         .sheet(item: $presentation, onDismiss: {
             if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
+            else if scenePhase == .active { presentPendingInstallIfPossible() }
         }) { item in
             switch item {
             case .importFiles(let mode):
@@ -204,7 +209,7 @@ struct WatchView: View {
         } message: { _ in Text("unlink-keep-app") }
         .alert(item: $installConfirmation) { item in
             Alert(title: Text("mark-installed"),
-                  message: Text("confirm-installed \(item.version)"),
+                  message: Text("confirm-installed \(item.label ?? item.version)"),
                   primaryButton: .default(Text("mark-installed")) {
                       store.markInstalled(item.id, version: item.version)
                   },
@@ -1008,16 +1013,22 @@ struct WatchView: View {
     }
 
 
+    private func presentPendingInstallIfPossible() {
+        guard presentation == nil, installConfirmation == nil, let pending = store.takePendingInstall() else { return }
+        installConfirmation = InstallConfirmation(id: pending.appID, version: pending.version, label: pending.label)
+    }
+
     private func install(_ asset: Release.Asset, appID: String, version: String?, using installer: SigningInstaller) async {
         guard downloading.insert(asset.url).inserted else { return }
+        let snapshot = store.apps.first { $0.id == appID }?.release
         defer { downloading.remove(asset.url) }
         if let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
-            store.recordVersionForInstallation(version, for: appID)
+            store.recordVersionForInstallation(version, for: appID, snapshot: snapshot, promptOnReturn: true)
             return
         }
         do {
             let file = try await downloadIPA(asset)
-            store.recordVersionForInstallation(version, for: appID)
+            store.recordVersionForInstallation(version, for: appID, snapshot: snapshot, promptOnReturn: true)
             presentation = .shareIPA(file)
         }
         catch { store.notice = "download-failed" }

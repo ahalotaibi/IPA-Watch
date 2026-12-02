@@ -22,7 +22,7 @@ enum ReleaseChannel: String, Codable, CaseIterable, Hashable {
             return self == .beta
         }
         return self == .stable && (prerelease == false ||
-            version.range(of: #"^v?\d+(?:[._]\d+)*$"#, options: [.regularExpression, .caseInsensitive]) != nil)
+            version.range(of: #"^v?\d+(?:[._]\d+)*(?:[a-z]\d*)?$"#, options: [.regularExpression, .caseInsensitive]) != nil)
     }
 }
 
