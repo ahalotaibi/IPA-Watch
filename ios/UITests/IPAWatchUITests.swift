@@ -34,6 +34,7 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(updates.waitForExistence(timeout: 10))
         waitForValue("1", on: updates)
         updates.tap()
+        app.buttons["App details"].firstMatch.tap()
         let mark = app.buttons["ipa-watch-confirm-installation"]
         XCTAssertTrue(mark.waitForExistence(timeout: 10))
         mark.tap()
@@ -44,6 +45,23 @@ final class IPAWatchUITests: XCTestCase {
         settings.tap()
         reveal(badge, in: app)
         waitForValue("0", on: badge)
+    }
+
+    func testCompactCardsEnglish() { assertCompactCards(language: "en") }
+
+    func testCompactCardsArabic() { assertCompactCards(language: "ar") }
+
+    private func assertCompactCards(language: String) {
+        let app = launch(badgeFixture: true, language: language, compactCards: true)
+        let status = app.staticTexts["ipa-watch-app-card-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 12))
+        XCTAssertTrue(status.label.contains("1.0 → 2.0"))
+        XCTAssertTrue(app.frame.contains(status.frame))
+        XCTAssertFalse(app.buttons["ipa-watch-confirm-installation"].isHittable)
+        app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 12))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "ipa-watch-app-card-status").count, 1)
+        XCTAssertTrue(app.frame.contains(status.frame))
     }
 
     func testEnglishAddScrollAndIPAImportWithKeyboardClosed() {
@@ -96,11 +114,12 @@ final class IPAWatchUITests: XCTestCase {
         waitForExpectations(timeout: 12)
     }
 
-    private func launch(badgeFixture: Bool = false, language: String = "en") -> XCUIApplication {
+    private func launch(badgeFixture: Bool = false, language: String = "en", compactCards: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(" + language + ")", "-AppleLocale", language == "ar" ? "ar_KW" : "en_US"]
         if badgeFixture { app.launchArguments.append("--test-badge") }
+        if compactCards { app.launchArguments.append("--test-compact-cards") }
         app.launch()
         return app
     }

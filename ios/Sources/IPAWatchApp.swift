@@ -26,8 +26,9 @@ struct IPAWatchApp: App {
            let url = URL(string: "https://example.com/update") {
             defaults.set(false, forKey: "ipa-watch-periodic")
             defaults.set(true, forKey: "ipa-watch-notifications")
+            let latest = ProcessInfo.processInfo.arguments.contains("--test-compact-cards") ? "2.0" : "1.0"
             let app = TrackedApp(repo: "ipa-watch-fixture/test-app", installed: "1.0",
-                                 latest: Release(tag: "1.0", url: url, assets: [], checked: .now, channel: .stable),
+                                 latest: Release(tag: latest, url: url, assets: [], checked: .now, channel: .stable),
                                  channel: .stable, provider: .github, name: "Badge Test")
             defaults.set(try? JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
             return defaults

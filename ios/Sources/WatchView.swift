@@ -871,6 +871,7 @@ struct WatchView: View {
                 VStack(alignment: .leading) {
                     Text(app.displayName).font(.headline)
                     cardStatus(app)
+                        .accessibilityIdentifier("ipa-watch-app-card-status")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
