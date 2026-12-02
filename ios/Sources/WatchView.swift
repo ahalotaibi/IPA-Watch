@@ -5,18 +5,19 @@ import UserNotifications
 
 struct WatchView: View {
     private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), tweak(String), tweakBuild(String), attach(String) }
-    private enum Page: Hashable { case add, apps, settings }
+    private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
-        case ipa, source, inventory
+        case ipa, source, inventory, backup
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
-        case importFiles(ImportMode), shareIPA(URL)
+        case importFiles(ImportMode), shareIPA(URL), sourcePreview
 
         var id: String {
             switch self {
             case .importFiles(let mode): return "import:" + mode.rawValue
             case .shareIPA(let url): return url.absoluteString
+            case .sourcePreview: return "preview"
             }
         }
     }
@@ -28,7 +29,13 @@ struct WatchView: View {
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var aurora = true
+    @AppStorage("ipa-watch-signer") private var signer = ""
+    @State private var search = ""
+    @State private var selectedSourceApps = Set<String>()
+    @State private var backupDocument: WatchBackup?
+    @State private var exportingBackup = false
     @FocusState private var field: Field?
     @State private var page = Page.apps
     @State private var repo = ""
@@ -54,26 +61,26 @@ struct WatchView: View {
         Group {
             switch page {
             case .add: addPage
-            case .apps: appsPage
+            case .apps, .updates: appsPage
             case .settings: settingsPage
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if field == nil {
                 HStack(spacing: 12) {
-                    pageButton(.add, title: "add-tab", icon: "plus.circle",
-                               identifier: "ipa-watch-add-tab")
-                    pageButton(.apps, title: "all-apps", icon: "square.stack",
-                               identifier: "ipa-watch-apps-tab", count: store.updateCount)
+                    pageButton(.apps, title: "home-tab", icon: "house", identifier: "ipa-watch-apps-tab")
+                    pageButton(.updates, title: "updates", icon: "arrow.down.circle",
+                               identifier: "ipa-watch-updates-tab", count: store.updateCount)
+                    pageButton(.add, title: "add-tab", icon: "plus.circle", identifier: "ipa-watch-add-tab")
                     pageButton(.settings, title: "settings", icon: "gearshape",
                                identifier: "ipa-watch-settings-tab")
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
-                .background(aurora ? AuroraBackground.bar : Color(uiColor: .systemBackground))
+                .background(aurora ? palette.bar : Color(uiColor: .systemBackground))
             }
         }
-        .tint(aurora ? AuroraBackground.accent : .accentColor)
+        .tint(aurora ? palette.accent : .accentColor)
         .preferredColorScheme(aurora ? .dark : nil)
         .task(id: scenePhase) { store.setActive(scenePhase == .active) }
         .onChange(of: page) { _ in field = nil }
@@ -82,13 +89,25 @@ struct WatchView: View {
             focusedUpdate = id
             originFilter = nil
             appList = app.hasUpdate ? .updates : app.isInstalled ? .installed : .available
-            page = .apps
+            search = ""
+            page = app.hasUpdate ? .updates : .apps
             store.clearUpdateDestination()
         }
         .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.testDelivered)) { _ in
             store.confirmTestDelivery()
         }
-        .sheet(item: $presentation) { item in
+        .onReceive(store.$sourcePreview) { entries in
+            guard entries != nil else { return }
+            selectedSourceApps = []
+            presentation = .sourcePreview
+        }
+        .fileExporter(isPresented: $exportingBackup, document: backupDocument, contentType: .json,
+                      defaultFilename: "IPA-Watch-Backup") { result in
+            if case .failure = result { store.notice = "backup-invalid" }
+        }
+        .sheet(item: $presentation, onDismiss: {
+            if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
+        }) { item in
             switch item {
             case .importFiles(let mode):
                 VStack(spacing: 0) {
@@ -104,12 +123,46 @@ struct WatchView: View {
                         presentation = nil
                         guard let urls else { return }
                         Task {
+                            if mode == .backup {
+                                if let url = urls.first { await store.restore(url) }
+                                return
+                            }
                             await store.importFiles(urls, isIPA: mode == .ipa, isInventory: mode == .inventory)
                             if (store.importCount ?? 0) > 0 {
                                 originFilter = nil
                                 appList = mode == .inventory ? .installed : .available
                                 page = .apps
                             }
+                        }
+                    }
+                }
+            case .sourcePreview:
+                NavigationStack {
+                    List(store.sourcePreview ?? []) { app in
+                        Button {
+                            if !selectedSourceApps.insert(app.id).inserted { selectedSourceApps.remove(app.id) }
+                        } label: {
+                            HStack {
+                                AppIcon(app: app)
+                                Text(app.displayName)
+                                Spacer()
+                                if selectedSourceApps.contains(app.id) { Image(systemName: "checkmark.circle.fill") }
+                            }
+                        }
+                    }
+                    .interactiveDismissDisabled()
+                    .navigationTitle("choose-source-apps")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("done") { presentation = nil; store.dismissSourcePreview() }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("import-selected") {
+                                store.importSelectedSource(selectedSourceApps)
+                                presentation = nil
+                                appList = .available
+                                page = .apps
+                            }.disabled(selectedSourceApps.isEmpty)
                         }
                     }
                 }
@@ -156,7 +209,7 @@ struct WatchView: View {
                         in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(page == target ? (aurora ? AuroraBackground.accent : Color.accentColor) : Color.secondary)
+        .foregroundStyle(page == target ? (aurora ? palette.accent : Color.accentColor) : Color.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(count > 0 ? count.formatted() : ""))
@@ -168,10 +221,12 @@ struct WatchView: View {
     private var appsPage: some View {
         NavigationStack {
             List {
+                if page == .apps { dashboard.listRowBackground(cardBackground) }
                 trackedSection.listRowBackground(cardBackground)
             }
+            .searchable(text: $search, prompt: Text("search-apps"))
             .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground() } }
+            .background { if aurora { AuroraBackground(palette: palette) } }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("IPA Watch")
             .toolbar {
@@ -197,7 +252,7 @@ struct WatchView: View {
                 importSection.listRowBackground(cardBackground)
             }
             .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground() } }
+            .background { if aurora { AuroraBackground(palette: palette) } }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("add-tab")
             .toolbar {
@@ -214,13 +269,34 @@ struct WatchView: View {
             List {
                 Section("appearance-settings") {
                     Toggle("aurora-theme", isOn: $aurora)
+                    Picker("theme-color", selection: $palette) {
+                        ForEach(AuroraPalette.allCases, id: \.self) { option in
+                            Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
+                        }
+                    }.disabled(!aurora)
                 }.listRowBackground(cardBackground)
                 notificationSection.listRowBackground(cardBackground)
-                settingsSection.listRowBackground(cardBackground)
+                Section("library-settings") {
+                    Picker("preferred-signer", selection: $signer) {
+                        Text("ask-each-time").tag("")
+                        ForEach(SigningInstaller.allCases, id: \.self) { installer in
+                            Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+                        }
+                    }
+                    Button("backup-export") {
+                        if let data = try? store.backup() {
+                            backupDocument = WatchBackup(data: data)
+                            exportingBackup = true
+                        }
+                    }
+                    Button("backup-restore") { presentation = .importFiles(.backup) }
+                    if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
+                }.listRowBackground(cardBackground)
+                DisclosureGroup("advanced-settings") { settingsSection }.listRowBackground(cardBackground)
                 aboutSection.listRowBackground(cardBackground)
             }
             .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground() } }
+            .background { if aurora { AuroraBackground(palette: palette) } }
             .navigationTitle("settings")
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -231,7 +307,7 @@ struct WatchView: View {
         }
     }
 
-    private var cardBackground: Color? { aurora ? AuroraBackground.card : nil }
+    private var cardBackground: Color? { aurora ? palette.card : nil }
 
     private var aboutSection: some View {
         Section("about-settings") {
@@ -262,7 +338,7 @@ struct WatchView: View {
                     .submitLabel(.next)
                     .onSubmit { field = .version }
             } else {
-                TextField("repo", text: $repo)
+                TextField("smart-link", text: $repo)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -399,34 +475,44 @@ struct WatchView: View {
         }
     }
 
+    private var dashboard: some View {
+        HStack(spacing: 8) {
+            dashboardCount(store.apps.filter(\.isInstalled).count, title: "installed-apps")
+            Button { page = .updates } label: { dashboardCount(store.updateCount, title: "updates") }.buttonStyle(.plain)
+            dashboardCount(store.apps.filter { app in
+                app.isInstalled && app.release.map { app.comparison(with: $0) == .current } == true
+            }.count, title: "current")
+        }
+    }
+
+    private func dashboardCount(_ count: Int, title: LocalizedStringKey) -> some View {
+        VStack {
+            Text(count.formatted()).font(.title.bold())
+            Text(title).font(.caption).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity).padding(.vertical, 8)
+    }
+
     private var trackedSection: some View {
+        let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
         let count = store.updateCount
         let apps = store.apps.filter { app in
-            if let originFilter, app.origin != originFilter { return false }
-            switch appList {
-            case .installed: return app.isInstalled
-            case .available: return !app.isInstalled
+            if !search.isEmpty && !app.displayName.localizedCaseInsensitiveContains(search) { return false }
+            switch list {
+            case .installed: return app.isInstalled || app.monitorsUpdates
+            case .available: return !app.isInstalled && !app.monitorsUpdates
             case .updates: return app.hasUpdate
             }
         }
         let ordered = apps.filter { $0.id == focusedUpdate } + apps.filter { $0.id != focusedUpdate }
         return Section {
-            Picker("app-list", selection: $appList) {
-                Text("installed-apps").tag(AppList.installed)
-                Text("available-apps").tag(AppList.available)
-                Text("Updates (\(count))").tag(AppList.updates)
+            if page == .apps {
+                Picker("app-list", selection: $appList) {
+                    Text("home-tracked").tag(AppList.installed)
+                    Text("available-apps").tag(AppList.available)
+                }.pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
-            Picker("origin-filter", selection: $originFilter) {
-                Text("origin-all").tag(AppOrigin?.none)
-                ForEach(AppOrigin.allCases, id: \.self) { origin in
-                    Label(LocalizedStringKey("origin-" + origin.rawValue), systemImage: origin.icon)
-                        .tag(Optional(origin))
-                }
-            }
-            .pickerStyle(.menu)
             if apps.isEmpty {
-                Text(LocalizedStringKey(originFilter != nil ? "origin-empty" : appList == .updates ? "no-updates" : "empty"))
+                Text(LocalizedStringKey(originFilter != nil ? "origin-empty" : list == .updates ? "no-updates" : "empty"))
                     .foregroundStyle(.secondary)
             }
             ForEach(ordered) { app in
@@ -434,8 +520,8 @@ struct WatchView: View {
             }
         } header: {
             HStack {
-                Text(LocalizedStringKey(appList == .updates ? "updates" : appList == .installed ? "installed-apps" : "available-apps"))
-                if appList == .updates, count > 0 {
+                Text(LocalizedStringKey(list == .updates ? "updates" : list == .installed ? "home-tracked" : "available-apps"))
+                if list == .updates, count > 0 {
                     Text(count.formatted()).font(.caption.bold()).padding(.horizontal, 6)
                         .foregroundStyle(.white).background(.red, in: Capsule())
                         .accessibilityIdentifier("ipa-watch-updates-badge")
@@ -450,13 +536,31 @@ struct WatchView: View {
                 AppIcon(app: app)
                 VStack(alignment: .leading) {
                     Text(app.displayName).font(.headline)
-                    Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.tint)
-                    if let identity = app.kind == .github ? app.repo : app.bundleId, identity != app.displayName {
-                        Text(identity).font(.caption).foregroundStyle(.secondary)
+                    if !app.installedVersionLabel.isEmpty {
+                        Text(app.installedVersionLabel).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let release = app.release {
+                        Text(LocalizedStringKey(app.comparison(with: release).rawValue)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+            }
+            if let release = app.release, app.hasUpdate {
+                let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+                if let asset = assets.first(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
+                    downloadButton(asset, appID: app.id, version: release.tag, simple: true)
+                } else if publicURL(release.url.absoluteString) != nil {
+                    Link("update", destination: release.url).buttonStyle(.borderless)
+                }
+            }
+            if let version = app.markableVersion {
+                Button("mark-installed") { installConfirmation = InstallConfirmation(id: app.id, version: version) }
+                    .accessibilityIdentifier("ipa-watch-confirm-installation")
+                    .buttonStyle(.borderless)
+            }
+            DisclosureGroup("app-details") {
+            Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
+            if let identity = app.kind == .github ? app.repo : app.bundleId, !identity.isEmpty {
+                Text(identity).font(.caption).foregroundStyle(.secondary)
             }
             if app.canCheck {
                 Toggle("monitor-app", isOn: Binding(
@@ -541,13 +645,6 @@ struct WatchView: View {
                     downloadButton(asset, appID: app.id, version: nil)
                 }
             }
-            if let version = app.markableVersion {
-                Button("mark-installed") {
-                    field = nil
-                    installConfirmation = InstallConfirmation(id: app.id, version: version)
-                }
-                .buttonStyle(.borderless)
-            }
             if app.kind == .website, let url = app.sourceURL {
                 if app.release == nil { Link("website-open", destination: url).buttonStyle(.borderless) }
                 if app.websiteChecked != nil, app.websiteAsset == nil {
@@ -572,6 +669,7 @@ struct WatchView: View {
                     .disabled(store.pending.contains(app.id))
             }
             .buttonStyle(.borderless)
+            }
         }
         .padding(.vertical, 5)
     }
@@ -634,7 +732,12 @@ struct WatchView: View {
         }
     }
 
-    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?) -> some View {
+    @ViewBuilder
+    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false) -> some View {
+        if simple, let preferred = SigningInstaller.allCases.first(where: { String(describing: $0) == signer }) {
+            Button("update") { Task { await install(asset, appID: appID, version: version, using: preferred) } }
+                .buttonStyle(.borderless).disabled(downloading.contains(asset.url))
+        } else {
         Menu {
             ForEach(SigningInstaller.allCases, id: \.self) { installer in
                 Button(LocalizedStringKey(installer.titleKey)) {
@@ -644,10 +747,12 @@ struct WatchView: View {
             }
         } label: {
             if downloading.contains(asset.url) { ProgressView() }
+            else if simple { Label("update", systemImage: "arrow.down.circle") }
             else { Label("Install \(asset.name)", systemImage: "square.and.arrow.down") }
         }
         .disabled(downloading.contains(asset.url))
         .accessibilityHint(Text("choose-installer"))
+        }
     }
 
     private var channelOptions: some View {
@@ -659,15 +764,23 @@ struct WatchView: View {
     private func addApp() {
         if let url = publicURL(repo.trimmingCharacters(in: .whitespacesAndNewlines)),
            let host = url.host?.lowercased(), !["github.com", "www.github.com"].contains(host) {
-            website = repo
-            websiteMode = true
-            addWebsite()
+            field = nil
+            let version = installed
+            Task {
+                if let id = await store.recognizeURL(url, installed: version) {
+                    repo = ""
+                    installed = ""
+                    appList = .installed
+                    page = .apps
+                    await store.check(id)
+                }
+            }
             return
         }
         guard let id = store.add(repo, installed: installed, channel: channel) else { return }
         field = nil
         repo = ""
-        appList = installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .available : .installed
+        appList = .installed
         installed = ""
         channel = .stable
         originFilter = nil
@@ -691,7 +804,7 @@ struct WatchView: View {
         field = nil
         repo = ""
         website = ""
-        appList = installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .available : .installed
+        appList = .installed
         installed = ""
         directIPA = false
         originFilter = nil
@@ -723,10 +836,34 @@ struct WatchView: View {
     }
 }
 
+private enum AuroraPalette: String, CaseIterable {
+    case aurora, orange, cyan, black
+
+    var accent: Color {
+        switch self {
+        case .aurora, .cyan: return Color(red: 0.36, green: 0.78, blue: 1)
+        case .orange: return Color(red: 1, green: 0.61, blue: 0.32)
+        case .black: return Color(white: 0.85)
+        }
+    }
+
+    var secondary: Color {
+        switch self {
+        case .aurora: return Color(red: 0.66, green: 0.36, blue: 1)
+        case .orange: return Color(red: 0.90, green: 0.31, blue: 0.13)
+        case .cyan: return Color(red: 0.10, green: 0.66, blue: 0.70)
+        case .black: return Color(white: 0.36)
+        }
+    }
+
+    var highlight: Color { self == .aurora ? Color(red: 0.24, green: 0.90, blue: 0.55) : accent }
+    var base: Color { self == .black ? Color(white: 0.025) : Color(red: 0.025, green: 0.042, blue: 0.09) }
+    var card: Color { self == .black ? Color(white: 0.11) : Color(red: 0.09, green: 0.12, blue: 0.21) }
+    var bar: Color { self == .black ? Color(white: 0.08) : Color(red: 0.06, green: 0.08, blue: 0.15) }
+}
+
 private struct AuroraBackground: View {
-    static let accent = Color(red: 0.36, green: 0.78, blue: 1)
-    static let card = Color(red: 0.09, green: 0.12, blue: 0.21)
-    static let bar = Color(red: 0.06, green: 0.08, blue: 0.15)
+    let palette: AuroraPalette
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -736,16 +873,19 @@ private struct AuroraBackground: View {
             let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: 24) * 2 * Double.pi / 24
             ZStack {
-                Color(red: 0.025, green: 0.042, blue: 0.09)
-                RadialGradient(colors: [Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65), .clear],
+                palette.base
+                RadialGradient(colors: [palette.accent.opacity(0.23), .clear],
                                center: UnitPoint(x: 0.86 + 0.12 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
                                startRadius: 15, endRadius: 420)
-                RadialGradient(colors: [Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48), .clear],
+                RadialGradient(colors: [palette.secondary.opacity(0.32), .clear],
                                center: UnitPoint(x: 0.14 - 0.10 * sin(phase), y: 0.84 - 0.10 * cos(phase)),
                                startRadius: 12, endRadius: 360)
+                RadialGradient(colors: [palette.highlight.opacity(0.20 + 0.14 * sin(phase)), .clear],
+                               center: UnitPoint(x: 0.48 + 0.22 * sin(phase), y: 0.34 + 0.18 * cos(phase)),
+                               startRadius: 8, endRadius: 390)
                 Canvas { context, size in
                     let w = size.width, h = size.height
-                    let primary = Color(red: 0.66, green: 0.36, blue: 1)
+                    let primary = palette.secondary
                     for index in 0..<2 {
                         let wave = phase + Double(index) * 1.55
                         let base = 0.71 + Double(index) * 0.08
@@ -754,7 +894,9 @@ private struct AuroraBackground: View {
                         ribbon.addCurve(to: CGPoint(x: w + 35, y: h * (base - 0.34 + 0.13 * cos(wave))),
                                         control1: CGPoint(x: w * 0.32, y: h * (base + 0.23 * cos(wave))),
                                         control2: CGPoint(x: w * 0.60, y: h * (base - 0.38 + 0.20 * sin(wave))))
-                        let colors = [primary.opacity(0.16), Self.accent.opacity(0.72), primary.opacity(0.31)]
+                        let green = palette.highlight
+                        let colors = [primary.opacity(0.24), palette.accent.opacity(0.75),
+                                      green.opacity(0.35 + 0.16 * sin(wave))]
                         let shading = GraphicsContext.Shading.linearGradient(Gradient(colors: colors),
                                                                               startPoint: .zero, endPoint: CGPoint(x: w, y: h))
                         context.drawLayer { layer in
@@ -831,4 +973,20 @@ private struct ActivitySheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct WatchBackup: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw ImportError.invalidSource }
+        self.data = data
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
 }

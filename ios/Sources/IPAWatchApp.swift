@@ -63,6 +63,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
     @Published private(set) var notificationActionInProgress = false
     @Published private(set) var testNotificationStatus: String?
+    @Published private(set) var sourcePreview: [TrackedApp]?
     @Published private(set) var importing = false
     @Published private(set) var importCount: Int?
     @Published private(set) var importFailed = 0
@@ -285,7 +286,7 @@ final class WatchStore: ObservableObject {
         }
         importing = true
         defer { importing = false }
-        do { finishImport(mergeSource(try await sources.read(url)), alerting: true) }
+        do { sourcePreview = try await sources.read(url) }
         catch { notice = "source-unavailable" }
     }
 
@@ -321,8 +322,11 @@ final class WatchStore: ObservableObject {
                           size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
                     return try Data(contentsOf: url)
                 }.value
-                let count = try isInventory ? mergeInventory(InstalledAppRecord.read(data)) : mergeSource(sourceApps(data))
-                finishImport(count, alerting: true)
+                if isInventory {
+                    finishImport(mergeInventory(try InstalledAppRecord.read(data)), alerting: true)
+                } else {
+                    sourcePreview = try sourceApps(data)
+                }
             } catch {
                 importCount = nil
                 importFailed = 0
@@ -376,6 +380,56 @@ final class WatchStore: ObservableObject {
         }
         save()
         return entries.count
+    }
+
+    func importSelectedSource(_ ids: Set<String>) {
+        guard let sourcePreview else { return }
+        finishImport(mergeSource(sourcePreview.filter { ids.contains($0.id) }), alerting: true)
+        self.sourcePreview = nil
+    }
+
+    func dismissSourcePreview() { sourcePreview = nil }
+
+    func recognizeURL(_ url: URL, installed: String) async -> String? {
+        if url.pathExtension.lowercased() == "ipa" { return addWebsite(url.absoluteString, installed: installed, direct: true) }
+        if url.pathExtension.lowercased() == "json" {
+            await importSourceURL(url.absoluteString)
+            return nil
+        }
+        if let entries = try? await sources.read(url), !entries.isEmpty {
+            sourcePreview = entries
+            return nil
+        }
+        return addWebsite(url.absoluteString, installed: installed, direct: false)
+    }
+
+    func backup() throws -> Data { try JSONEncoder().encode(apps) }
+
+    func restore(_ url: URL) async {
+        do {
+            let incoming = try await Task.detached {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 32_000_000 else {
+                    throw ImportError.invalidSource
+                }
+                return try JSONDecoder().decode([TrackedApp].self, from: Data(contentsOf: url))
+            }.value
+            guard incoming.count <= 5000, incoming.allSatisfy({ !$0.id.isEmpty &&
+                ($0.kind != .github || repository($0.repo) == $0.repo) &&
+                ($0.sourceURL.map { publicURL($0.absoluteString) != nil } ?? true) }) else {
+                throw ImportError.invalidSource
+            }
+            var ids = Set(apps.map(\.id))
+            var count = 0
+            for var app in incoming where ids.insert(app.id).inserted {
+                app.normalizeInstalled()
+                apps.append(app)
+                count += 1
+            }
+            finishImport(count)
+            notice = "backup-restored"
+        } catch { notice = "backup-invalid" }
     }
 
     private func mergeSource(_ entries: [TrackedApp]) -> Int {

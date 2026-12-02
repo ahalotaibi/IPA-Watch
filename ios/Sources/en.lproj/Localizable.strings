@@ -141,3 +141,25 @@
 
 "monitor-app" = "Monitor this app";
 "Installed %@ · Update %@" = "Installed %@ · Update %@";
+
+"home-tab" = "Home";
+"home-tracked" = "Installed & tracked";
+"search-apps" = "Search apps";
+"app-details" = "App details";
+"library-settings" = "Library";
+"preferred-signer" = "Preferred installer";
+"ask-each-time" = "Ask each time";
+"backup-export" = "Export backup";
+"backup-restore" = "Restore backup";
+"backup-restored" = "Apps and sources restored.";
+"backup-invalid" = "This backup could not be read.";
+"choose-source-apps" = "Choose apps to import";
+"import-selected" = "Import selected";
+"smart-link" = "GitHub, source, website or IPA link";
+"advanced-settings" = "Advanced settings";
+
+"theme-color" = "Theme color";
+"palette-aurora" = "Aurora";
+"palette-orange" = "Orange";
+"palette-cyan" = "Cyan";
+"palette-black" = "Black";

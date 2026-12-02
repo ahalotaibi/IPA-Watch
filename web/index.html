@@ -14,7 +14,7 @@
 <body>
 <main>
 <header><h1>IPA Watch</h1><button id="language" type="button" lang="ar">العربية</button></header>
-<p id="intro"></p>
+<div id="add-panel" hidden><p id="intro"></p>
 <div class="actions" id="add-type">
 <button type="button" id="add-github" aria-pressed="true"></button>
 <button type="button" id="add-website" aria-pressed="false"></button>
@@ -54,15 +54,30 @@
 <button id="share-file-action" type="button" hidden></button>
 </div>
 </details>
-<details id="settings-panel">
+<section id="source-preview" hidden aria-labelledby="preview-title">
+<h2 id="preview-title"></h2><div id="preview-apps"></div><button id="preview-import" type="button"></button>
+<button id="preview-cancel" type="button"></button>
+</section>
+</div>
+<details id="settings-panel" hidden open>
 <summary id="settings"></summary>
+<label><span id="signer-label"></span><select id="signer">
+<option value=""></option><option value="sidestore">SideStore</option><option value="feather">Feather</option>
+</select></label>
+<label><span id="palette-label"></span><select id="palette">
+<option value="aurora"></option><option value="orange"></option><option value="cyan"></option><option value="black"></option>
+</select></label>
+<button id="backup-export" type="button"></button>
+<label><span id="backup-label"></span><input type="file" id="backup-file" accept=".json,application/json"></label>
+<p id="backup-status" role="status"></p>
+<details class="advanced"><summary id="advanced-label"></summary>
 <form id="github-settings" autocomplete="off">
 <p id="token-help"></p>
 <label><span id="token-label"></span><input id="token" type="password" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256"></label>
 <button id="token-save" type="submit"></button>
 <button id="token-remove" type="button"></button>
 </form>
-<p id="token-state" role="status"></p>
+<p id="token-state" role="status"></p></details>
 <label class="setting"><input type="checkbox" id="automatic"><span id="automatic-label"></span></label>
 <button id="notifications" type="button" hidden></button>
 <p id="notifications-state" role="status"></p>
@@ -71,13 +86,19 @@
 </details>
 <p id="rate" role="status"></p>
 <section id="apps-section" aria-labelledby="tracked">
+<div id="dashboard" class="dashboard">
+<div><strong id="installed-total"></strong><span id="installed-title"></span></div>
+<button type="button" id="dashboard-updates"><strong id="updates-total"></strong><span id="updates-total-title"></span></button>
+<div><strong id="current-total"></strong><span id="current-title"></span></div>
+</div>
+<label><span id="search-label"></span><input type="search" id="app-search"></label>
 <div class="actions" aria-label="Apps">
 <button type="button" id="all-tab" aria-pressed="true"></button>
 <button type="button" id="available-tab" aria-pressed="false"></button>
 <button type="button" id="updates-tab" aria-pressed="false"><span id="updates-title"></span><span id="updates-badge" class="update-badge" hidden></span></button>
 </div>
 <header><h2 id="tracked"></h2><button id="refresh" type="button"></button></header>
-<label class="source-filter"><span id="source-filter-label"></span><select id="source-filter">
+<label class="source-filter" hidden><span id="source-filter-label"></span><select id="source-filter">
 <option value="all"></option><option value="github"></option><option value="catalog"></option>
 <option value="file"></option><option value="link"></option><option value="website"></option><option value="inventory"></option>
 </select></label>
@@ -87,7 +108,8 @@
 </main>
 <nav class="bottom-nav" aria-label="IPA Watch">
 <a id="bottom-add" href="#add-type"></a>
-<a href="#apps-section"><span id="bottom-apps"></span><span id="apps-badge" class="update-badge" hidden></span></a>
+<a id="bottom-apps" href="#apps-section"></a>
+<a href="#apps-section" id="bottom-updates-link"><span id="bottom-updates"></span><span id="apps-badge" class="update-badge" hidden></span></a>
 <a id="bottom-settings" href="#settings-panel"></a>
 </nav>
 </body>

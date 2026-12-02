@@ -143,3 +143,25 @@
 
 "monitor-app" = "راقب هذا التطبيق";
 "Installed %@ · Update %@" = "المثبّت %@ · التحديث %@";
+
+"home-tab" = "الرئيسية";
+"home-tracked" = "المثبّتة والمتابَعة";
+"search-apps" = "ابحث عن تطبيق";
+"app-details" = "تفاصيل التطبيق";
+"library-settings" = "المكتبة";
+"preferred-signer" = "أداة التثبيت المفضّلة";
+"ask-each-time" = "اسألني كل مرة";
+"backup-export" = "تصدير نسخة احتياطية";
+"backup-restore" = "استعادة نسخة احتياطية";
+"backup-restored" = "تمت استعادة التطبيقات والمصادر.";
+"backup-invalid" = "تعذّرت قراءة النسخة الاحتياطية.";
+"choose-source-apps" = "اختر التطبيقات للاستيراد";
+"import-selected" = "استيراد المحدّد";
+"smart-link" = "رابط GitHub أو مصدر أو موقع أو ملف IPA";
+"advanced-settings" = "إعدادات متقدمة";
+
+"theme-color" = "لون الثيم";
+"palette-aurora" = "أورورا";
+"palette-orange" = "برتقالي";
+"palette-cyan" = "سماوي";
+"palette-black" = "أسود";

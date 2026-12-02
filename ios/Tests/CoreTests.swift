@@ -201,7 +201,7 @@ extension CoreTests {
 
     func testRyukGramTweakUpdateOnUnchangedBase() throws {
         let url = try XCTUnwrap(URL(string: "https://source.ryuksign.com/"))
-        let data = Data(#"{"apps":[{"name":"RyukGram","bundleIdentifier":"com.burbn.instagram","version":"456.0.0","subtitle":"Instagram, supercharged with RyukGram · by @axryuk · RyukGram v1.6.0","versions":[{"version":"456.0.0","localizedDescription":"# [release] RyukGram v1.6.0","downloadURL":"https://source.ryuksign.com/ipas/7df9c5576919b003ebdb.ipa"}]}]}"#.utf8)
+        let data = Data(##"{"apps":[{"name":"RyukGram","bundleIdentifier":"com.burbn.instagram","version":"456.0.0","subtitle":"Instagram, supercharged with RyukGram · by @axryuk · RyukGram v1.6.0","versions":[{"version":"456.0.0","localizedDescription":"# [release] RyukGram v1.6.0","downloadURL":"https://source.ryuksign.com/ipas/7df9c5576919b003ebdb.ipa"}]}]}"##.utf8)
         var app = try XCTUnwrap(sourceApps(data, url: url).first)
         var release = try XCTUnwrap(app.release)
         XCTAssertEqual(release.tag, "456.0.0")

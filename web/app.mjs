@@ -103,6 +103,7 @@ const words = {
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
 let originFilter = 'all';
+let page = 'home', searchName = '', installer = '', theme = 'aurora', preview = null, backupStatus = '';
 let importResult, importing = false, appList = 'installed', automatic = true, lastAutomatic = 0, websiteMode = false;
 let shareFile;
 const pending = new Set(), errors = new Map();
@@ -113,6 +114,8 @@ const tokenAllowed = window.isSecureContext && window.location.protocol === 'htt
 let anonymousReset = 0;
 let resetTimer;
 try {
+  installer = localStorage.getItem('ipa-watch-signer') ?? '';
+  theme = localStorage.getItem('ipa-watch-palette') ?? 'aurora';
   language = localStorage.getItem('ipa-watch-language') === 'ar' ? 'ar' : 'en';
   items = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]');
   if (!Array.isArray(items)) items = [];
@@ -159,6 +162,19 @@ const originLabels = {
     file: 'ملف IPA', link: 'رابط IPA مباشر', website: 'موقع ويب', inventory: 'قائمة التطبيقات المثبّتة',
     empty: 'ما فيه تطبيقات من هذا المصدر.' }
 };
+const libraryWords = {
+  en: { home: 'Home', tracked: 'Installed & tracked', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
+    ask: 'Ask each time', palette: 'Theme color', aurora: 'Aurora', orange: 'Orange', cyan: 'Cyan', black: 'Black',
+    export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
+    invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
+    selected: 'Import selected', cancel: 'Cancel', smart: 'GitHub, source, website or IPA link' },
+  ar: { home: 'الرئيسية', tracked: 'المثبّتة والمتابَعة', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
+    ask: 'اسألني كل مرة', palette: 'لون الثيم', aurora: 'أورورا', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
+    export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
+    invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
+    selected: 'استيراد المحدّد', cancel: 'إلغاء', smart: 'رابط GitHub أو مصدر أو موقع أو ملف IPA' }
+};
+const w = key => libraryWords[language][key];
 const t = key => inventoryWords[language][key] ?? words[language][key];
 
 function appOrigin(item) {
@@ -211,6 +227,10 @@ let testNotificationStatus = '';
 
 function syncUpdateBadges() {
   const count = items.filter(hasUpdate).length;
+  byId('installed-total').textContent = items.filter(isInstalled).length;
+  byId('updates-total').textContent = count;
+  byId('current-total').textContent = items.filter(item => isInstalled(item) && visibleRelease(item) &&
+    installationStatus(item, visibleRelease(item)) === 'current').length;
   for (const id of ['updates-badge', 'apps-badge']) {
     const badge = byId(id);
     badge.hidden = count === 0;
@@ -227,8 +247,10 @@ function openUpdate(key) {
   const item = items.find(app => appKey(app) === key);
   if (!item) return;
   focusedUpdate = key;
+  searchName = '';
+  page = hasUpdate(item) ? 'updates' : 'home';
   originFilter = 'all';
-  appList = hasUpdate(item) ? 'updates' : isInstalled(item) ? 'installed' : 'available';
+  appList = hasUpdate(item) ? 'updates' : isInstalled(item) || monitors(item) ? 'installed' : 'available';
   render();
   const row = [...byId('list').children].find(node => node.dataset.appKey === key);
   row?.scrollIntoView({ block: 'start' });
@@ -262,9 +284,8 @@ function appHeader(item) {
   const type = element('span', originLabels[language][origin]);
   type.className = 'app-source';
   type.dataset.source = origin;
-  text.append(type);
-  const identity = origin === 'github' ? item.repo : item.bundleId;
-  if (identity && identity !== name) text.append(element('small', identity));
+  const version = [item.installed, item.installedTweak].filter(Boolean).join(' / ');
+  if (version) text.append(element('small', version));
   header.append(image, text);
   return header;
 }
@@ -312,6 +333,29 @@ function render() {
   byId('website-form').hidden = !websiteMode;
   byId('add-github').setAttribute('aria-pressed', String(!websiteMode));
   byId('add-website').setAttribute('aria-pressed', String(websiteMode));
+  document.documentElement.dataset.palette = theme;
+  byId('add-panel').hidden = page !== 'add';
+  byId('settings-panel').hidden = page !== 'settings';
+  byId('apps-section').hidden = page !== 'home' && page !== 'updates';
+  byId('dashboard').hidden = page !== 'home';
+  byId('all-tab').hidden = byId('available-tab').hidden = page !== 'home';
+  byId('updates-tab').hidden = page !== 'updates';
+  for (const [id, key] of Object.entries({
+    'bottom-apps': 'home', 'all-tab': 'tracked', 'search-label': 'search', 'signer-label': 'sign',
+    'palette-label': 'palette', 'backup-export': 'export', 'backup-label': 'restore', 'advanced-label': 'advanced',
+    'preview-title': 'select', 'preview-import': 'selected', 'preview-cancel': 'cancel', 'repo-label': 'smart'
+  })) byId(id).textContent = w(key);
+  byId('bottom-updates').textContent = t('updates');
+  byId('installed-title').textContent = t('installedApps');
+  byId('updates-total-title').textContent = t('updates');
+  byId('current-title').textContent = t('current');
+  byId('app-search').value = searchName;
+  byId('signer').options[0].textContent = w('ask');
+  byId('signer').value = installer;
+  for (const option of byId('palette').options) option.textContent = w(option.value);
+  byId('palette').value = theme;
+  byId('backup-status').textContent = backupStatus ? w(backupStatus) : '';
+  byId('source-preview').hidden = !preview;
   syncUpdateBadges();
   byId('all-tab').setAttribute('aria-pressed', String(appList === 'installed'));
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
@@ -347,8 +391,8 @@ function render() {
   byId('notice').textContent = importResult ? t('imported') + ' (' + importResult.total + ')' +
     (importResult.failed ? ' · ' + t('importFailed') + ' (' + importResult.failed + ')' : '') : notice ? t(notice) : '';
   const shown = items.filter(item =>
-    (originFilter === 'all' || appOrigin(item) === originFilter) &&
-    (appList === 'updates' ? hasUpdate(item) : isInstalled(item) === (appList === 'installed')));
+    (appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language))) &&
+    (appList === 'updates' ? hasUpdate(item) : (isInstalled(item) || monitors(item)) === (appList === 'installed')));
   byId('empty').textContent = shown.length ? '' : originFilter !== 'all' ? originLabels[language].empty :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll || !items.some(item => monitors(item) && !pending.has(item));
@@ -358,6 +402,12 @@ function render() {
     row.tabIndex = -1;
     if (focusedUpdate === appKey(item)) row.classList.add('notification-target');
     const title = appHeader(item);
+    const details = element('details');
+    details.append(element('summary', w('details')));
+    const type = element('small', originLabels[language][appOrigin(item)]);
+    const identity = appOrigin(item) === 'github' ? item.repo : item.bundleId;
+    details.append(type);
+    if (identity) details.append(element('p', identity));
     const version = element('input');
     version.dir = 'ltr';
     version.enterKeyHint = 'done';
@@ -415,8 +465,8 @@ function render() {
       syncUpdateBadges();
       byId('notice').textContent = notice ? t(notice) : '';
     };
-    row.append(title);
-    if (item.provider === 'github') row.append(channelLabel);
+    row.append(title, result);
+    if (item.provider === 'github') details.append(channelLabel);
     if (tracksTweak(item)) {
       const tweak = element('input');
       tweak.value = item.installedTweak ?? '';
@@ -473,7 +523,7 @@ function render() {
         render();
       }));
     }
-    row.append(edit);
+    details.append(edit);
     if (item.importedVersion) {
       const imported = element('div', t('importedVersion') + ' ' + item.importedVersion);
       imported.className = 'actions';
@@ -484,7 +534,7 @@ function render() {
         save();
         render();
       }));
-      row.append(imported);
+      details.append(imported);
     }
     if (item.provider === 'ipa') {
       const attach = element('form');
@@ -530,11 +580,18 @@ function render() {
           ? versionLabel(versionParts(release.tag), release.build) : release.tag));
       }
       latest.append(' · ', link(t(item.provider === 'website' ? 'websiteOpen' : 'open'), release.url));
-      row.append(latest, element('small', t('checked') + ' ' +
+      if (hasUpdate(item)) {
+        const asset = release.assets?.find(file => isAppIPA(file.name) && publicURL(file.url));
+        const encoded = asset ? encodeURIComponent(asset.url) : '';
+        const url = asset && installer === 'sidestore' ? 'sidestore://install?url=' + encoded :
+          asset && installer === 'feather' ? 'feather://install/' + asset.url : asset?.url ?? release.url;
+        if (url) row.append(link(t('noticeUpdate'), url));
+      }
+      details.append(latest, element('small', t('checked') + ' ' +
         new Date(release.checked).toLocaleString(language)));
       if (item.feed) row.append(element('p', t(item.feed.source === 'redirect' ? 'redirect' : 'feed')));
       const assetSource = item.feed?.tag === item.latest?.tag ? item.latest : release;
-      row.append(assetLinks(assetSource?.assets ?? []));
+      details.append(assetLinks(assetSource?.assets ?? []));
     }
     if (item.provider === 'website') {
       if (!release) row.append(link(t('websiteOpen'), item.sourceURL));
@@ -566,7 +623,7 @@ function render() {
       monitoring.prepend(toggle);
       actions.append(monitoring);
     }
-    if (hasUpdate(item)) actions.append(button('markInstalled', async () => {
+    if (hasUpdate(item)) row.append(button('markInstalled', async () => {
       const release = visibleRelease(item);
       const { base, tweak } = releaseVersions(item, release);
       if (!window.confirm(t('confirmInstall'))) return;
@@ -596,7 +653,8 @@ function render() {
       save();
       render();
     }));
-    row.append(actions);
+    details.append(actions);
+    row.append(details);
     return row;
   }));
   if (editor && selection) {
@@ -758,7 +816,58 @@ byId('test-notification').onclick = async () => {
   lastBadge = undefined;
   render();
 };
-byId('bottom-settings').onclick = () => { byId('settings-panel').open = true; };
+function showPage(target) {
+  page = target;
+  searchName = '';
+  if (target === 'home') appList = 'installed';
+  if (target === 'updates') appList = 'updates';
+  render();
+  window.scrollTo(0, 0);
+}
+for (const [id, target] of [['bottom-apps', 'home'], ['bottom-updates-link', 'updates'],
+  ['bottom-add', 'add'], ['bottom-settings', 'settings'], ['dashboard-updates', 'updates']]) {
+  byId(id).onclick = event => { event.preventDefault(); showPage(target); };
+}
+byId('app-search').oninput = event => { searchName = event.target.value; render(); };
+byId('signer').onchange = event => { installer = event.target.value; localStorage.setItem('ipa-watch-signer', installer); };
+byId('palette').onchange = event => { theme = event.target.value; localStorage.setItem('ipa-watch-palette', theme); render(); };
+byId('preview-cancel').onclick = () => { preview = null; render(); };
+byId('preview-import').onclick = () => {
+  const selected = [...byId('preview-apps').querySelectorAll('input:checked')].map(input => preview[Number(input.value)]);
+  if (selected.length) { preview = null; finishImport(mergeSource(selected)); }
+};
+byId('backup-export').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(items)], { type: 'application/json' }));
+  const download = link('', url);
+  download.download = 'IPA-Watch-Backup.json';
+  download.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+byId('backup-file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 32_000_000) throw new Error();
+    const incoming = JSON.parse(await file.text());
+    if (!Array.isArray(incoming) || incoming.length > 5000 || incoming.some(item => !item ||
+        typeof appKey(item) !== 'string' || typeof item.installed !== 'string' ||
+        (item.sourceURL && !publicURL(item.sourceURL)) ||
+        (item.repo && repository(item.repo) !== item.repo) ||
+        (item.latest && (!publicURL(item.latest.url) || !Array.isArray(item.latest.assets))) ||
+        (item.feed && (!publicURL(item.feed.url) || !Array.isArray(item.feed.assets))))) throw new Error();
+    const keys = new Set(items.map(appKey));
+    for (const item of incoming) {
+      if (keys.has(appKey(item))) continue;
+      keys.add(appKey(item));
+      normalizeInstalled(item);
+      items.push(item);
+    }
+    save();
+    backupStatus = 'restored';
+  } catch { backupStatus = 'invalidBackup'; }
+  render();
+};
 byId('share-file').onchange = () => { shareFile = byId('share-file').files[0]; render(); };
 byId('share-file-action').onclick = async () => {
   const data = { files: [shareFile] };
@@ -790,6 +899,7 @@ function finishImport(total, failed = 0, list = 'available') {
   notice = '';
   originFilter = 'all';
   appList = list;
+  page = 'home';
   importing = false;
   save();
   render();
@@ -808,13 +918,31 @@ byId('bulk-form').onsubmit = event => {
   void checkBatch(added);
 };
 
-async function importSource(load) {
+async function importSource(load, quiet = false) {
   importing = true;
   importResult = null;
   render();
-  try { finishImport(mergeSource(await load())); }
+  try {
+    const entries = await load();
+    if (!entries.length) throw new Error('sourceInvalid');
+    preview = entries;
+    importing = false;
+    page = 'add';
+    const choices = byId('preview-apps');
+    choices.replaceChildren(...entries.map((item, index) => {
+      const label = element('label', appName(item));
+      const input = element('input');
+      input.type = 'checkbox';
+      input.value = index;
+      label.className = 'setting';
+      label.prepend(input);
+      return label;
+    }));
+    render();
+    return true;
+  }
   catch (error) {
-    notice = error.message === 'sourceInvalid' ? 'sourceInvalid' : 'sourceUnavailable';
+    if (!quiet) notice = error.message === 'sourceInvalid' ? 'sourceInvalid' : 'sourceUnavailable';
     importing = false;
     render();
   }
@@ -842,7 +970,8 @@ function addWebsite(input, installed, direct) {
   document.activeElement?.blur();
   items.push(item);
   originFilter = 'all';
-  appList = installed.trim() ? 'installed' : 'available';
+  page = 'home';
+  appList = 'installed';
   notice = '';
   save();
   void checkItem(item);
@@ -943,14 +1072,21 @@ byId('token-remove').onclick = () => {
 };
 byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; save(); render(); };
 byId('refresh').onclick = () => checkBatch(items.filter(monitors));
-byId('add').onsubmit = event => {
+byId('add').onsubmit = async event => {
   event.preventDefault();
   importResult = null;
   const repo = repository(byId('repo').value);
   const installed = byId('version').value.trim();
   const suppliedURL = publicURL(byId('repo').value.trim());
   if (!repo && suppliedURL && !['github.com', 'www.github.com'].includes(new URL(suppliedURL).hostname)) {
-    if (addWebsite(suppliedURL, installed, false)) event.target.reset();
+    const path = new URL(suppliedURL).pathname;
+    if (/\.ipa$/i.test(path)) {
+      if (addWebsite(suppliedURL, installed, true)) event.target.reset();
+    } else if (/\.json$/i.test(path)) {
+      await importSource(() => sourceClient.read(suppliedURL));
+    } else if (!await importSource(() => sourceClient.read(suppliedURL), true)) {
+      if (addWebsite(suppliedURL, installed, false)) event.target.reset();
+    }
     return;
   }
   if (!repo || items.some(item => item.repo === repo)) {
@@ -963,7 +1099,8 @@ byId('add').onsubmit = event => {
   items.push(item);
   notice = '';
   originFilter = 'all';
-  appList = installed.trim() ? 'installed' : 'available';
+  page = 'home';
+  appList = 'installed';
   document.activeElement?.blur();
   event.target.reset();
   save();
