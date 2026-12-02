@@ -138,6 +138,7 @@ final class WatchStore: ObservableObject {
     private var queuedAlerts = Set<String>()
     private var notificationSyncNeeded = false
     @Published private(set) var lastBadge: Int?
+    private var badgeTask: Task<Void, Never>?
     private var backgroundSubmissionPending = false
 
     var updateCount: Int { apps.filter(\.hasUpdate).count }
@@ -1067,7 +1068,7 @@ final class WatchStore: ObservableObject {
     func setHomeScreenBadge(_ enabled: Bool) {
         homeScreenBadge = enabled
         defaults.set(enabled, forKey: "ipa-watch-home-screen-badge")
-        syncNotifications()
+        syncHomeScreenBadge()
     }
 
     func setNotifications(_ enabled: Bool) async {
@@ -1128,6 +1129,28 @@ final class WatchStore: ObservableObject {
         return task
     }
 
+    @discardableResult
+    private func syncHomeScreenBadge() -> Task<Void, Never> {
+        let previous = badgeTask
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let access = await notificationDelivery.settings()
+            guard access.canBadge else {
+                lastBadge = nil
+                return
+            }
+            let count = homeScreenBadge ? updateCount : 0
+            guard count != lastBadge else { return }
+            do {
+                try await notificationDelivery.setBadgeCount(count)
+                lastBadge = count
+            } catch {}
+        }
+        badgeTask = task
+        return task
+    }
+
     private func flushNotifications() async {
         while notificationSyncNeeded {
             notificationSyncNeeded = false
@@ -1135,15 +1158,7 @@ final class WatchStore: ObservableObject {
             queuedAlerts.removeAll()
             let access = await notificationDelivery.settings()
             notificationAccess = access
-            let count = homeScreenBadge ? updateCount : 0
-            if access.canBadge, count != lastBadge {
-                do {
-                    try await notificationDelivery.setBadgeCount(count)
-                    lastBadge = count
-                } catch {}
-            } else if !access.canBadge {
-                lastBadge = nil
-            }
+            await syncHomeScreenBadge().value
             guard notifications, access.canDeliver else { continue }
             for id in ids {
                 guard notifications, let app = apps.first(where: { $0.id == id }), app.hasUpdate, app.monitorsUpdates, errors[id] == nil,
