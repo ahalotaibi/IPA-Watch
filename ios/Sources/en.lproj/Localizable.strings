@@ -19,7 +19,7 @@
 "limited" = "GitHub rate limit reached. Affected checks will retry after the reset.";
 "failed" = "Could not reach GitHub. Try again.";
 "storage" = "Local data could not be read or saved.";
-"settings" = "GitHub settings";
+"settings" = "Settings";
 "token" = "Personal access token (optional)";
 "token-help" = "Use a read-only GitHub token. It is stored in this device’s Keychain.";
 "token-save" = "Use token";
