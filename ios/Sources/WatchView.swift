@@ -31,7 +31,6 @@ struct WatchView: View {
 
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.openURL) private var openURL
     @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var aurora = true
@@ -55,6 +54,7 @@ struct WatchView: View {
     private enum AppList: Hashable { case installed, available, updates }
     @State private var appList: AppList = .installed
     @State private var originFilter: AppOrigin?
+    @State private var revealedRemovalID: String?
     @State private var focusedUpdate: String?
     @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
@@ -671,15 +671,8 @@ struct WatchView: View {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
                 ForEach(ordered) { app in
-                    appRow(app)
-                        .swipeActions(edge: layoutDirection == .rightToLeft ? .leading : .trailing, allowsFullSwipe: false) {
-                            if page == .apps && list == .installed {
-                                Button(role: .destructive) { store.remove(app.id) } label: {
-                                    Label("remove", systemImage: "trash")
-                                }
-                                .disabled(store.pending.contains(app.id))
-                            }
-                        }
+                    if list == .installed { removableAppRow(app) }
+                    else { appRow(app) }
                 }
             }
         } header: {
@@ -743,6 +736,36 @@ struct WatchView: View {
                 Button("track-app") { store.trackApp(app.id) }.buttonStyle(.borderless)
             }
         }.padding(.vertical, 6)
+    }
+
+    private func removableAppRow(_ app: TrackedApp) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            appRow(app)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 20, coordinateSpace: .global)
+                        .onEnded { gesture in
+                            let x = gesture.translation.width
+                            let y = gesture.translation.height
+                            guard abs(x) >= 44, abs(x) > abs(y) * 1.5 else { return }
+                            revealedRemovalID = x < 0 ? app.id : nil
+                        }
+                )
+                .accessibilityAction(named: Text("remove")) { revealedRemovalID = app.id }
+            if revealedRemovalID == app.id {
+                Button(role: .destructive) {
+                    store.remove(app.id)
+                    revealedRemovalID = nil
+                } label: {
+                    Label("remove", systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+                .disabled(store.pending.contains(app.id))
+                .accessibilityIdentifier("ipa-watch-swipe-remove")
+            }
+        }
     }
 
     private func appRow(_ app: TrackedApp) -> some View {
@@ -1288,7 +1311,6 @@ private struct AuroraBackground: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in
