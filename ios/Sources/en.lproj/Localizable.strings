@@ -19,6 +19,12 @@
 "limited" = "GitHub rate limit reached. Affected checks will retry after the reset.";
 "failed" = "Could not reach GitHub. Try again.";
 "storage" = "Local data could not be read or saved.";
+"version-save" = "Save";
+"version-cancel" = "Cancel";
+"version-saved" = "Saved";
+"version-save-missing" = "This app is no longer in your list.";
+"version-save-invalid" = "Enter a valid version, such as 1.3.6c.";
+"version-save-invalid-build" = "Enter a version and a numeric build, such as 149.";
 "settings" = "Settings";
 "token" = "Personal access token (optional)";
 "token-help" = "Use a read-only GitHub token. It is stored in this device’s Keychain.";

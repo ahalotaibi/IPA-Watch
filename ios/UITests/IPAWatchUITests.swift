@@ -1,6 +1,58 @@
 import XCTest
 
 final class IPAWatchUITests: XCTestCase {
+    func testInstalledVersionEditorEnglish() { assertInstalledVersionEditor(language: "en") }
+
+    func testInstalledVersionEditorArabic() { assertInstalledVersionEditor(language: "ar") }
+
+    private func assertInstalledVersionEditor(language: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let arabic = language == "ar"
+        app.launchArguments = ["-AppleLanguages", "(" + language + ")", "-AppleLocale", arabic ? "ar_KW" : "en_US",
+                               "--test-version-editor", UUID().uuidString]
+        app.launch()
+        let details = app.buttons[arabic ? "تفاصيل التطبيق" : "App details"].firstMatch
+        reveal(details, in: app)
+        details.tap()
+        let editor = app.buttons["ipa-watch-edit-version"]
+        reveal(editor, in: app)
+        editor.tap()
+        let version = app.textFields["ipa-watch-version-field-installed"]
+        let build = app.textFields["ipa-watch-version-field-installed-build"]
+        XCTAssertTrue(version.waitForExistence(timeout: 8))
+        version.tap()
+        version.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "1.3.6c")
+        XCTAssertEqual(version.value as? String, "1.3.6c")
+        build.tap()
+        build.typeText(XCUIKeyboardKey.delete.rawValue + "wrong")
+        XCTAssertEqual(build.value as? String, "wrong")
+        build.typeText("\n")
+        XCTAssertTrue(app.staticTexts["ipa-watch-version-error"].waitForExistence(timeout: 8))
+        XCTAssertEqual(version.value as? String, "1.3.6c")
+        XCTAssertEqual(build.value as? String, "wrong")
+        build.tap()
+        build.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "149")
+        XCTAssertEqual(build.value as? String, "149")
+        build.typeText("\n")
+        let saved = app.staticTexts["ipa-watch-version-saved"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        XCTAssertEqual(saved.label, arabic ? "تم الحفظ" : "Saved")
+        XCTAssertTrue(editor.exists)
+        XCTAssertTrue(editor.label.contains("1.3.6c (149)"))
+        XCTAssertFalse(version.exists)
+
+        app.terminate()
+        app.launch()
+        reveal(details, in: app)
+        details.tap()
+        reveal(editor, in: app)
+        XCTAssertTrue(editor.label.contains("1.3.6c (149)"))
+        let monitor = app.switches["ipa-watch-monitor-app"].firstMatch
+        XCTAssertTrue(monitor.exists)
+        XCTAssertEqual(monitor.value as? String, "0")
+    }
+
     func testForegroundTestNotificationThroughIOS() {
         let app = launch(badgeFixture: true)
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch

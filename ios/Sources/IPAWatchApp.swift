@@ -15,6 +15,17 @@ struct IPAWatchApp: App {
             configuration.protocolClasses = [UpdateFixtureProtocol.self]
             return WatchStore(defaults: launchDefaults(), releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
         }
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-version-editor"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1),
+           let defaults = UserDefaults(suiteName: "org.ipawatch.test-version-editor." + ProcessInfo.processInfo.arguments[index + 1]) {
+            if defaults.data(forKey: "ipa-watch-v1") == nil {
+                let app = TrackedApp(repo: "ipa-watch-fixture/test-app", installed: "1.3.5", latest: nil,
+                                     channel: .beta, name: "Version Test", installedBuild: "7", monitorUpdates: false)
+                defaults.set(try? JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
+                defaults.set(false, forKey: "ipa-watch-periodic")
+            }
+            return WatchStore(defaults: defaults)
+        }
         #endif
         return WatchStore()
     }
@@ -196,6 +207,43 @@ final class WatchStore: ObservableObject {
         save()
         Task { await scheduleBackground() }
         return repo
+    }
+
+    func saveInstalledVersion(_ id: String, version: String, build: String,
+                              tweak: String, tweakBuild: String) -> String? {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return "version-save-missing" }
+        let version = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tweak = tweak.trimmingCharacters(in: .whitespacesAndNewlines)
+        let build = build.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tweakBuild = tweakBuild.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (version.isEmpty || VersionParts(version) != nil),
+              (!apps[index].tracksTweak || tweak.isEmpty || VersionParts(tweak) != nil) else { return "version-save-invalid" }
+        guard (build.isEmpty || buildNumber(build) != nil && !version.isEmpty),
+              (!apps[index].tracksTweak || tweakBuild.isEmpty || buildNumber(tweakBuild) != nil && !tweak.isEmpty)
+        else { return "version-save-invalid-build" }
+
+        var updated = apps
+        if (VersionParts(updated[index].installed)?.version ?? updated[index].installed) != (VersionParts(version)?.version ?? version) ||
+            updated[index].installedBuild != (buildNumber(build) ?? VersionParts(version)?.build) {
+            updated[index].installedCommit = nil
+            updated[index].installedRollingFingerprint = nil
+        }
+        updated[index].installed = version
+        updated[index].installedBuild = buildNumber(build)
+        if updated[index].tracksTweak {
+            updated[index].installedTweak = tweak.isEmpty ? nil : tweak
+            updated[index].installedTweakBuild = buildNumber(tweakBuild)
+        }
+        updated[index].normalizeInstalled()
+        do {
+            let data = try JSONEncoder().encode(updated)
+            defaults.set(data, forKey: storageKey)
+            apps = updated
+            syncNotifications()
+            return nil
+        } catch {
+            return "storage"
+        }
     }
 
     func edit(_ id: String, installed: String) {
@@ -630,9 +678,7 @@ final class WatchStore: ObservableObject {
         errors[id] = nil
         save()
         Task {
-            if self.apps.first(where: { $0.id == id })?.monitorsUpdates == true {
-                await self.check(id, refresh: true)
-            }
+            await self.check(id, refresh: true)
             await self.scheduleBackground()
         }
         return true

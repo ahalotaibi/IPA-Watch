@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), tweak(String), tweakBuild(String) }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source, inventory, backup
@@ -62,6 +62,7 @@ struct WatchView: View {
     @State private var originFilter: AppOrigin?
     @State private var revealedRemovalID: String?
     @State private var focusedUpdate: String?
+    @State private var versionEditOrder: [String] = []
     @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
     @State private var discoveryInput = ""
@@ -110,7 +111,11 @@ struct WatchView: View {
             store.setActive(scenePhase == .active)
             if scenePhase == .active { presentPendingInstallIfPossible() }
         }
-        .onChange(of: page) { _ in field = nil }
+        .onChange(of: page) { _ in
+            field = nil
+            versionEditOrder = []
+        }
+        .onChange(of: appList) { _ in versionEditOrder = [] }
         .onReceive(store.$updateDestination) { id in
             guard let id, let app = store.apps.first(where: { $0.id == id }) else { return }
             focusedUpdate = id
@@ -1010,10 +1015,7 @@ struct WatchView: View {
         let count = store.updateCount
         let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
         let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
-        let cards = matching.filter { list == .updates ? $0.hasUpdate : $0.inMyApps }
-        let ordered = cards.filter { $0.id == focusedUpdate } +
-            cards.filter { $0.id != focusedUpdate && $0.hasUpdate } +
-            cards.filter { $0.id != focusedUpdate && !$0.hasUpdate }
+        let ordered = orderedCards(matching, list: list)
         return Section {
             if page == .apps {
                 Picker("app-list", selection: $appList) {
@@ -1047,6 +1049,16 @@ struct WatchView: View {
                 }
             }
         }
+    }
+
+    private func orderedCards(_ apps: [TrackedApp], list: AppList) -> [TrackedApp] {
+        let retained = Set(versionEditOrder)
+        let cards = apps.filter { list == .updates ? $0.hasUpdate || retained.contains($0.id) : $0.inMyApps }
+        let preferred = cards.filter { $0.id == focusedUpdate } +
+            cards.filter { $0.id != focusedUpdate && $0.hasUpdate } +
+            cards.filter { $0.id != focusedUpdate && !$0.hasUpdate }
+        let byID = Dictionary(preferred.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return versionEditOrder.compactMap { byID[$0] } + preferred.filter { !retained.contains($0.id) }
     }
 
     @ViewBuilder
@@ -1251,6 +1263,7 @@ struct WatchView: View {
                     get: { store.apps.first { $0.id == app.id }?.monitorsUpdates ?? false },
                     set: { store.setMonitoring(app.id, enabled: $0) }
                 ))
+                .accessibilityIdentifier("ipa-watch-monitor-app")
             }
             if app.kind == .github {
                 InstalledCommitEditor(value: app.installedCommit ?? "") { store.editCommit(app.id, value: $0) }
@@ -1264,48 +1277,16 @@ struct WatchView: View {
                 .pickerStyle(.menu)
                 .disabled(store.pending.contains(app.id))
             }
-            Text("edit").font(.caption).foregroundStyle(.secondary)
-            if app.installedVersionLabel.isEmpty {
-                Text("installed-version-help").font(.caption).foregroundStyle(.secondary)
+            InstalledVersionEditor(app: app) { version, build, tweak, tweakBuild in
+                let list: AppList = page == .updates ? .updates : .installed
+                let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
+                let order = orderedCards(matching, list: list).map(\.id)
+                let error = store.saveInstalledVersion(app.id, version: version, build: build,
+                                                       tweak: tweak, tweakBuild: tweakBuild)
+                if error == nil { versionEditOrder = order }
+                return error
             }
-            TextField(LocalizedStringKey(app.tracksTweak ? "base-installed" : "installed"), text: Binding(
-                get: { store.apps.first { $0.id == app.id }?.installed ?? "" },
-                set: { store.edit(app.id, installed: $0) }
-            ))
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .accessibilityLabel(Text("edit"))
-            .focused($field, equals: .installed(app.id))
-            .submitLabel(.done)
-            .onSubmit { field = nil }
-            if app.tracksTweak {
-                TextField("tweak-installed", text: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.installedTweak ?? "" },
-                    set: { store.editTweak(app.id, version: $0) }
-                ))
-                .focused($field, equals: .tweak(app.id))
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-                TextField("tweak-build", text: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.installedTweakBuild ?? "" },
-                    set: { store.editTweak(app.id, build: $0) }
-                ))
-                .focused($field, equals: .tweakBuild(app.id))
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-            }
-            if app.isInstalled {
-                if app.installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !app.isRyukGramRepository {
-                    Text("installed-unknown").foregroundStyle(.secondary)
-                }
-                TextField("installed-build", text: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.installedBuild ?? "" },
-                    set: { store.editBuild(app.id, build: $0) }
-                ))
-                .focused($field, equals: .build(app.id))
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-            } else {
+            if !app.isInstalled {
                 Button("confirm-unknown") {
                     field = nil
                     store.confirmInstallation(app.id)
@@ -1972,6 +1953,104 @@ private struct WatchBackup: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct InstalledVersionEditor: View {
+    let app: TrackedApp
+    let save: (String, String, String, String) -> String?
+    @State private var draft: Values?
+    @State private var error: String?
+    @State private var saved = false
+    @FocusState private var focused: Bool
+
+    private struct Values {
+        var version: String
+        var build: String
+        var tweak: String
+        var tweakBuild: String
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let draft = Binding($draft) {
+                editorField(app.tracksTweak ? "base-installed" : "installed", text: draft.version)
+                    .focused($focused)
+                editorField("installed-build", text: draft.build)
+                if app.tracksTweak {
+                    editorField("tweak-installed", text: draft.tweak)
+                    editorField("tweak-build", text: draft.tweakBuild)
+                }
+                HStack {
+                    Button("version-save") { commit() }.buttonStyle(.borderedProminent)
+                    Button("version-cancel", role: .cancel) {
+                        focused = false
+                        self.draft = nil
+                        error = nil
+                    }.buttonStyle(.bordered)
+                }
+                if let error {
+                    Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
+                        .accessibilityIdentifier("ipa-watch-version-error")
+                }
+            } else {
+                Button {
+                    saved = false
+                    draft = Values(version: app.installed, build: app.installedBuild ?? "",
+                                   tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? "")
+                    focused = true
+                } label: {
+                    let version = app.installedVersionLabel
+                    let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("edit")
+                        if !version.isEmpty {
+                            Text(build.map { version + " (" + $0 + ")" } ?? version)
+                                .foregroundStyle(.primary)
+                        } else {
+                            Text(LocalizedStringKey(app.isInstalled ? "installed-unknown" : "installed-version-help"))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-edit-version")
+                if saved {
+                    Text("version-saved").font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-version-saved")
+                }
+            }
+        }
+    }
+
+    private func editorField(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(LocalizedStringKey(label)).font(.caption).foregroundStyle(.secondary)
+            TextField(LocalizedStringKey(label), text: text)
+                .accessibilityIdentifier("ipa-watch-version-field-" + label)
+                .font(.title3.monospacedDigit())
+                .foregroundStyle(.primary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 48)
+                .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                .submitLabel(.done)
+                .onSubmit(commit)
+        }
+    }
+
+    private func commit() {
+        guard let draft else { return }
+        if let reason = save(draft.version, draft.build, draft.tweak, draft.tweakBuild) {
+            error = reason
+            return
+        }
+        focused = false
+        self.draft = nil
+        error = nil
+        saved = true
     }
 }
 

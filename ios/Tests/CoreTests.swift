@@ -2,6 +2,30 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    @MainActor
+    func testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether() throws {
+        let suite = "ipa-watch-version-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = TrackedApp(repo: "example/app", installed: "1.3.5", latest: nil,
+                                  channel: .beta, bundleId: "com.example.app", installedBuild: "7")
+        defaults.set(try JSONEncoder().encode([original]), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults)
+        XCTAssertEqual(store.saveInstalledVersion(original.id, version: "1.3.6c", build: "invalid",
+                                                  tweak: "", tweakBuild: ""), "version-save-invalid-build")
+        XCTAssertEqual(store.apps.first?.installed, "1.3.5")
+        XCTAssertEqual(WatchStore(defaults: defaults).apps.first?.installedBuild, "7")
+        XCTAssertNil(store.saveInstalledVersion(original.id, version: "1.3.6c", build: "149",
+                                               tweak: "", tweakBuild: ""))
+        let reopened = try XCTUnwrap(WatchStore(defaults: defaults).apps.first)
+        XCTAssertEqual(reopened.id, original.id)
+        XCTAssertEqual(reopened.installed, "1.3.6c")
+        XCTAssertEqual(reopened.installedBuild, "149")
+        XCTAssertEqual(reopened.repo, original.repo)
+        XCTAssertEqual(reopened.bundleId, original.bundleId)
+        XCTAssertEqual(reopened.selectedChannel, .beta)
+    }
+
     func testVerifiedIPAVersionIsIndependentOfGitHubTag() {
         let url = URL(string: "https://example.com/iCTRL.ipa")!
         let app = TrackedApp(repo: "openminis/ictrl", installed: "1.0.0", latest: nil, installedBuild: "1")
