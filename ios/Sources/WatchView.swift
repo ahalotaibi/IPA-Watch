@@ -35,8 +35,6 @@ struct WatchView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var aurora = true
-    @AppStorage("ipa-watch-ai-source-enabled") private var aiSourceEnabled = false
-    @AppStorage("ipa-watch-ai-source-endpoint") private var aiSourceEndpoint = ""
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
     @State private var selectedInventoryApps = Set<String>()
@@ -127,9 +125,7 @@ struct WatchView: View {
         .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.updateDelivered)) { notification in
             if let name = notification.object as? String { store.updateDelivered(name) }
         }
-        .onReceive(store.$automaticallyLinkedImportedAppID) { id in
-            if id != nil, page == .apps, appList == .available { appList = .installed }
-        }
+
         .onReceive(store.$sourcePreview) { entries in
             guard entries != nil else { return }
             selectedSourceApps = []
@@ -377,10 +373,6 @@ struct WatchView: View {
                 }.listRowBackground(cardBackground)
                 DisclosureGroup("advanced-settings") {
                     settingsSection
-                    Toggle("ai-source-label", isOn: $aiSourceEnabled)
-                    TextField("ai-endpoint-label", text: $aiSourceEndpoint)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    Text("ai-source-help").font(.caption).foregroundStyle(.secondary)
                 }.listRowBackground(cardBackground)
                 aboutSection.listRowBackground(cardBackground)
             }
@@ -878,7 +870,7 @@ struct WatchView: View {
                 }
             }
             if !app.canCheck {
-                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+                Button("find-source-card") { openDiscovery(app.id) }.buttonStyle(.borderless)
             } else if let release = app.release, app.hasUpdate {
                 let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
                 if let asset = assets.first(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
@@ -1095,6 +1087,7 @@ struct WatchView: View {
                     ProgressView("finding-source")
                 } else if store.sourceSuggestions[id]?.isEmpty == true {
                     Text("no-discovery-match")
+                    Button("retry-source") { Task { await store.findUpdateSource(id) } }
                 }
                 if let results = store.sourceSuggestions[id],
                    !results.contains(where: { $0.reliable && $0.release != nil }),
@@ -1103,9 +1096,9 @@ struct WatchView: View {
                         Button("search-with-ai") {
                             Task { aiEmptyAppID = await store.findUpdateSourceWithAI(id) ? nil : id }
                         }
-                        .disabled(SourceDiscovery.aiEndpoint(enabled: aiSourceEnabled, input: aiSourceEndpoint) == nil ||
+                        .disabled(SourceDiscovery.publisherAIEndpoint == nil ||
                                   store.apps.first(where: { $0.id == id })?.bundleId == nil)
-                        if SourceDiscovery.aiEndpoint(enabled: aiSourceEnabled, input: aiSourceEndpoint) == nil {
+                        if SourceDiscovery.publisherAIEndpoint == nil {
                             Text("ai-not-configured").foregroundStyle(.secondary)
                         } else if store.apps.first(where: { $0.id == id })?.bundleId == nil {
                             Text("ai-no-identity").foregroundStyle(.secondary)
@@ -1130,14 +1123,19 @@ struct WatchView: View {
                             }
                         }
                         LabeledContent("latest-version", value: candidate.release?.versionLabel ?? String(localized: "unknown-version"))
-                        Link(candidate.url.absoluteString, destination: candidate.url).font(.caption)
+                        Link(candidate.entry?.catalogLabel ?? candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
                         Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
                             .font(.caption).foregroundStyle(.secondary)
-                        Button("use-discovery") { focusDiscovery = candidate }.buttonStyle(.borderless)
+                        Button("add-update-source") {
+                            if candidate.reliable { linkDiscoveredSource(candidate, id: id) }
+                            else { focusDiscovery = candidate }
+                        }.buttonStyle(.borderless)
                     }
                 }
                 Section {
-                    Button("enter-source-manually") { openManualSource(id) }
+                    DisclosureGroup("advanced-settings") {
+                        Button("enter-source-manually") { openManualSource(id) }
+                    }
                 }
             }
             .navigationTitle(LocalizedStringKey(store.apps.first(where: { $0.id == id })?.canCheck == true ?
@@ -1147,18 +1145,22 @@ struct WatchView: View {
                 get: { focusDiscovery != nil }, set: { if !$0 { focusDiscovery = nil } }
             ), titleVisibility: .visible, presenting: focusDiscovery) { candidate in
                 Button("use-discovery") {
-                    if store.useUpdateSource(candidate, for: id) {
-                        openUpdateSources.remove(id)
-                        appList = .installed
-                        page = .apps
-                        presentation = nil
-                    } else {
-                        sourceConflict = true
-                    }
+                    linkDiscoveredSource(candidate, id: id)
                 }
             } message: { candidate in
                 Text(candidate.url.absoluteString)
             }
+        }
+    }
+
+    private func linkDiscoveredSource(_ candidate: DiscoveryCandidate, id: String) {
+        if store.useUpdateSource(candidate, for: id) {
+            openUpdateSources.remove(id)
+            appList = .installed
+            page = .apps
+            presentation = nil
+        } else {
+            sourceConflict = true
         }
     }
 

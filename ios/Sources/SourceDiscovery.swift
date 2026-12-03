@@ -47,6 +47,7 @@ final class SourceDiscovery {
     private static let stremio = "https://dl.strem.io/apple/altstore/source.json"
 
     private static let published = [
+        "dev.esignreborn.app": Known(name: "esignreborn", catalog: "https://esignreborn.com/source.json"),
         "com.animecloud.rm": Known(name: "animecloud", website: "https://ipa.ameer.app/app/1739"),
         "com.t4mag0.vidgrab": Known(name: "vidgrab", repo: "iamjhe08/vidgrab",
                                   catalog: "https://iamjhe08.github.io/repo/vidgrab-source.json"),
@@ -216,10 +217,8 @@ final class SourceDiscovery {
         }
     }
 
-    static func aiEndpoint(enabled: Bool, input: String) -> URL? {
-        guard enabled, let endpoint = publicURL(input), endpoint.query == nil, endpoint.fragment == nil else { return nil }
-        return endpoint
-    }
+    // Configure the publisher HTTPS endpoint once the service is deployed.
+    static let publisherAIEndpoint: URL? = nil
 
     func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
                     websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
@@ -236,9 +235,7 @@ final class SourceDiscovery {
     }
 
     private func aiLinks(for app: TrackedApp) async -> [URL] {
-        guard let id = app.bundleId,
-              let endpoint = Self.aiEndpoint(enabled: defaults.bool(forKey: "ipa-watch-ai-source-enabled"),
-                  input: defaults.string(forKey: "ipa-watch-ai-source-endpoint") ?? "") else { return [] }
+        guard let id = app.bundleId, let endpoint = Self.publisherAIEndpoint else { return [] }
         var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false

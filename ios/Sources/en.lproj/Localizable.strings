@@ -190,7 +190,7 @@
 
 "find-source" = "Find Update Source";
 "finding-source" = "Looking for an update source…";
-"no-discovery-match" = "No source could be verified. Try the official website, catalog, App Store link, or direct IPA link.";
+
 "manual-source-url" = "Source URL or GitHub repository";
 "discovery-identity-match" = "Matches the app name and publisher metadata";
 "review-discovery" = "Identity needs review";
@@ -256,7 +256,7 @@
 "review-update-sources" = "Review update sources";
 
 "search-with-ai" = "Search with AI";
-"ai-not-configured" = "AI not configured. Enable AI source suggestions and enter an HTTPS endpoint in Settings › Advanced settings.";
+
 "ai-no-identity" = "AI search requires an app bundle ID.";
 "ai-no-results" = "AI search returned no verified suggestions. Check your service or enter a source manually.";
 
@@ -265,3 +265,13 @@
 "home-screen-badge" = "Home Screen Badge";
 
 "unchecked-card" = "Not checked yet";
+
+"retry-source" = "Try again";
+
+"add-update-source" = "Add Source";
+
+"no-discovery-match" = "No reliable source found";
+
+"ai-not-configured" = "AI search is unavailable until the publisher configures it.";
+
+"find-source-card" = "Find Source";

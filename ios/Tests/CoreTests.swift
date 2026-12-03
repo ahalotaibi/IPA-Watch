@@ -2,6 +2,19 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    @MainActor
+    func testLiveESignRebornSourceDiscovery() async throws {
+        let app = TrackedApp(repo: "", installed: "6.0", provider: .ipa,
+                             name: "ESign Reborn", bundleId: "dev.esignreborn.app")
+        let candidates = await SourceDiscovery().find(app, items: [], catalogs: SourceClient(),
+                                                       websites: WebsiteClient(), releases: ReleaseClient())
+        let match = try XCTUnwrap(verifiedAutomaticSource(app, candidates: candidates))
+        XCTAssertEqual(match.url.absoluteString, "https://esignreborn.com/source.json")
+        XCTAssertEqual(match.bundleID, "dev.esignreborn.app")
+        XCTAssertNotNil(match.release)
+        XCTAssertFalse(app.canCheck)
+    }
+
     func testDLiPAFileVersionRequiresInstallationEvidence() throws {
         let url = try XCTUnwrap(URL(string: "https://dlipa.example/source.json"))
         let release = Release(tag: "1.4", url: url, assets: [], build: "14")

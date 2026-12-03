@@ -112,7 +112,6 @@ final class WatchStore: ObservableObject {
     @Published private(set) var notificationAccess = NotificationAccess.undetermined
     @Published private(set) var notificationActionInProgress = false
     @Published private(set) var testNotificationStatus: String?
-    @Published private(set) var automaticallyLinkedImportedAppID: String?
     @Published private(set) var inventoryPreview: [InstalledAppRecord]?
     @Published private(set) var sourcePreview: [TrackedApp]?
     @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
@@ -490,24 +489,17 @@ final class WatchStore: ObservableObject {
         }
         finishImport(count, failures: failures)
         Task {
-            for id in imported.sorted() { await findUpdateSource(id, autoLink: true) }
+            for id in imported.sorted() { await findUpdateSource(id) }
         }
     }
 
-    func findUpdateSource(_ id: String, input: String = "", autoLink: Bool = false) async {
+    func findUpdateSource(_ id: String, input: String = "") async {
         guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return }
         defer { findingSources.remove(id) }
         let results = await discovery.find(app, items: apps, input: input, catalogs: sources,
                                            websites: websites, releases: client)
         sourceSuggestions[id] = results
-        if autoLink, let current = apps.first(where: { $0.id == id }),
-           !current.canCheck, current.sourceMissing != true, current.monitorUpdates != false,
-           let candidate = verifiedAutomaticSource(current, candidates: results),
-           candidate.release != nil {
-            if replaceUpdateSource(candidate, for: id), current.importedVersion != nil, !current.isInstalled {
-                automaticallyLinkedImportedAppID = id
-            }
-        }
+
     }
 
     func findUpdateSourceWithAI(_ id: String) async -> Bool {
@@ -686,7 +678,7 @@ final class WatchStore: ObservableObject {
                 for id in selectedIDs {
                     guard let app = apps.first(where: { $0.id == id }), app.monitorUpdates != false else { continue }
                     if app.monitorsUpdates { await check(id, refresh: true) }
-                    else if app.sourceMissing != true { await findUpdateSource(id, autoLink: true) }
+                    else if app.sourceMissing != true { await findUpdateSource(id) }
                 }
             }
         }
@@ -988,7 +980,7 @@ final class WatchStore: ObservableObject {
         let unlinked = apps.filter { $0.inventoryOnly == true && !$0.canCheck &&
             $0.sourceMissing != true && $0.monitorUpdates != false }.map(\.id)
         Task {
-            for id in unlinked { await findUpdateSource(id, autoLink: true) }
+            for id in unlinked { await findUpdateSource(id) }
         }
         await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
                          skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id))
