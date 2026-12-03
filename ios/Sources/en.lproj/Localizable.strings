@@ -327,3 +327,6 @@
 "ipa-package-unverified" = "Could not verify the version and build inside the IPA.";
 
 "installer-altstore" = "Open in AltStore";
+
+"ipa-verified-version" = "Verified IPA version and build";
+"ipa-verified-bundle" = "Verified IPA bundle identifier";

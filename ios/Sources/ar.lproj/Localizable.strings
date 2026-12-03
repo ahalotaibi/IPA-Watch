@@ -329,3 +329,6 @@
 "ipa-package-unverified" = "تعذّر التحقق من الإصدار والبناء داخل ملف IPA.";
 
 "installer-altstore" = "افتح في AltStore";
+
+"ipa-verified-version" = "إصدار وبناء ملف IPA بعد التحقق";
+"ipa-verified-bundle" = "معرّف حزمة IPA بعد التحقق";

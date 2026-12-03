@@ -331,6 +331,20 @@ final class WatchStore: ObservableObject {
         return metadata
     }
 
+    func verifyDownloadedPackage(_ file: URL, asset: Release.Asset, for id: String) async -> VerifiedPackage? {
+        guard let app = apps.first(where: { $0.id == id }),
+              let bundle = app.bundleId ?? app.release?.verifiedPackage?.bundleID else { return nil }
+        let metadata = await Task.detached { try? IPAMetadata.read(file) }.value
+        guard let metadata, let version = metadata.version, let build = metadata.build,
+              bundle.caseInsensitiveCompare(metadata.bundleId) == .orderedSame else { return nil }
+        if let index = apps.firstIndex(where: { $0.id == id }), apps[index].iconData == nil, apps[index].iconURL == nil,
+           apps[index].sourceIconURL == nil, let icon = metadata.icon {
+            apps[index].iconData = icon
+            save()
+        }
+        return VerifiedPackage(bundleID: metadata.bundleId, version: version, build: build, assetURL: asset.url)
+    }
+
     func recordVerifiedInstallation(_ package: VerifiedPackage, for id: String) {
         guard let release = apps.first(where: { $0.id == id })?.release else { return }
         var verified = release
@@ -941,8 +955,12 @@ final class WatchStore: ObservableObject {
                     return $0.catalogVariant == sourceVariant(bundle, app.sourceEntryName ?? app.displayName)
                 }
                 if checkingAll { checkedSourceURLs.insert(url) }
-                if let entry = sourceMetadata, let release = entry.latest { result = ReleaseResult(release: release) }
-                else { result = ReleaseResult(warning: .missing) }
+                if let entry = sourceMetadata, var release = entry.latest {
+                    if release.assets.count == 1, let asset = release.assets.first {
+                        release.verifiedPackage = try? await websites.verifyPackage(asset)
+                    }
+                    result = ReleaseResult(release: release)
+                } else { result = ReleaseResult(warning: .missing) }
             } catch { result = ReleaseResult(warning: .failed) }
         } else {
             var checked = await client.check(app.repo, cached: app.latest, feed: app.feed,
@@ -1007,7 +1025,8 @@ final class WatchStore: ObservableObject {
             lastSuccessfulCheck = checked
             defaults.set(checked, forKey: "ipa-watch-last-success")
         }
-        if app.kind == .github, let release = result.release, release.rolling == nil {
+        if let release = result.release, release.rolling == nil,
+           app.kind == .github || (app.kind == .source && !release.assets.isEmpty) {
             if let package = release.verifiedPackage {
                 if let bundle = app.bundleId, bundle.caseInsensitiveCompare(package.bundleID) != .orderedSame {
                     errors[id] = "ipa-package-mismatch"

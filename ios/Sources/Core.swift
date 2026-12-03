@@ -206,7 +206,8 @@ struct TrackedApp: Identifiable, Codable {
     }
     var hasUpdate: Bool {
         guard let release else { return false }
-        if kind == .github && release.verifiedPackage == nil && release.rolling == nil { return false }
+        if (kind == .github || (kind == .source && !release.assets.isEmpty)) &&
+            release.verifiedPackage == nil && release.rolling == nil { return false }
         if let bundleId, let verified = release.verifiedPackage,
            bundleId.caseInsensitiveCompare(verified.bundleID) != .orderedSame { return false }
         return isInstalled && comparison(with: release) == .update

@@ -1365,6 +1365,10 @@ struct WatchView: View {
                         }
                     }
                 }
+                if let package = release.verifiedPackage {
+                    LabeledContent("ipa-verified-version", value: package.label)
+                    LabeledContent("ipa-verified-bundle", value: package.bundleID)
+                }
                 releaseDetails(app, release)
             } else if app.kind == .website, app.websiteChecked != nil {
                 if store.errors[app.id] == nil { Text("website-unknown").foregroundStyle(.secondary) }
@@ -1800,7 +1804,8 @@ struct WatchView: View {
         }
         do {
             let file = try await downloadIPA(asset)
-            if let metadata { store.recordVerifiedInstallation(metadata, for: appID) }
+            let downloaded = await store.verifyDownloadedPackage(file, asset: asset, for: appID)
+            if let downloaded { store.recordVerifiedInstallation(downloaded, for: appID) }
             presentation = .shareIPA(file)
         }
         catch { store.notice = "download-failed" }
