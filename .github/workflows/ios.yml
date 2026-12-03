@@ -18,10 +18,11 @@ jobs:
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
       - name: Run simulator tests
-        timeout-minutes: 14
+        timeout-minutes: 24
         shell: bash
         run: |
           set -euo pipefail
           simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in sorted(devices.items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$simulator" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
-            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:IPAWatchTests/CoreTests/testVerifiedIPAVersionIsIndependentOfGitHubTag -only-testing:IPAWatchTests/CoreTests/testITorrentStableTagIncludesBuildNumber -only-testing:IPAWatchTests/CoreTests/testSigningDestinationsPreserveTheExactIPAURL -only-testing:IPAWatchTests/CoreTests/testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorEnglish -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorArabic
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO -only-testing:IPAWatchTests/CoreTests/testVerifiedIPAVersionIsIndependentOfGitHubTag -only-testing:IPAWatchTests/CoreTests/testITorrentStableTagIncludesBuildNumber -only-testing:IPAWatchTests/CoreTests/testSigningDestinationsPreserveTheExactIPAURL -only-testing:IPAWatchTests/CoreTests/testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorEnglish -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorArabic

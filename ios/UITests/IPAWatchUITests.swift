@@ -21,18 +21,23 @@ final class IPAWatchUITests: XCTestCase {
         let version = app.textFields["ipa-watch-version-field-installed"]
         let build = app.textFields["ipa-watch-version-field-installed-build"]
         XCTAssertTrue(version.waitForExistence(timeout: 8))
-        version.tap()
-        version.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "1.3.6c")
+        let clearVersion = app.buttons["ipa-watch-version-clear-installed"]
+        let clearBuild = app.buttons["ipa-watch-version-clear-installed-build"]
+        reveal(clearVersion, in: app)
+        clearVersion.tap()
+        version.typeText("1.3.6c")
         XCTAssertEqual(version.value as? String, "1.3.6c")
-        build.tap()
-        build.typeText(XCUIKeyboardKey.delete.rawValue + "wrong")
+        reveal(clearBuild, in: app)
+        clearBuild.tap()
+        build.typeText("wrong")
         XCTAssertEqual(build.value as? String, "wrong")
         build.typeText("\n")
         XCTAssertTrue(app.staticTexts["ipa-watch-version-error"].waitForExistence(timeout: 8))
         XCTAssertEqual(version.value as? String, "1.3.6c")
         XCTAssertEqual(build.value as? String, "wrong")
-        build.tap()
-        build.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "149")
+        reveal(clearBuild, in: app)
+        clearBuild.tap()
+        build.typeText("149")
         XCTAssertEqual(build.value as? String, "149")
         build.typeText("\n")
         let saved = app.staticTexts["ipa-watch-version-saved"]

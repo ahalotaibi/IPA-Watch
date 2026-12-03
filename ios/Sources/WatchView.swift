@@ -1962,7 +1962,7 @@ private struct InstalledVersionEditor: View {
     @State private var draft: Values?
     @State private var error: String?
     @State private var saved = false
-    @FocusState private var focused: Bool
+    @FocusState private var focused: String?
 
     private struct Values {
         var version: String
@@ -1975,7 +1975,6 @@ private struct InstalledVersionEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             if let draft = Binding($draft) {
                 editorField(app.tracksTweak ? "base-installed" : "installed", text: draft.version)
-                    .focused($focused)
                 editorField("installed-build", text: draft.build)
                 if app.tracksTweak {
                     editorField("tweak-installed", text: draft.tweak)
@@ -1984,7 +1983,7 @@ private struct InstalledVersionEditor: View {
                 HStack {
                     Button("version-save") { commit() }.buttonStyle(.borderedProminent)
                     Button("version-cancel", role: .cancel) {
-                        focused = false
+                        focused = nil
                         self.draft = nil
                         error = nil
                     }.buttonStyle(.bordered)
@@ -1998,7 +1997,6 @@ private struct InstalledVersionEditor: View {
                     saved = false
                     draft = Values(version: app.installed, build: app.installedBuild ?? "",
                                    tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? "")
-                    focused = true
                 } label: {
                     let version = app.installedVersionLabel
                     let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
@@ -2026,18 +2024,33 @@ private struct InstalledVersionEditor: View {
     private func editorField(_ label: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(LocalizedStringKey(label)).font(.caption).foregroundStyle(.secondary)
-            TextField(LocalizedStringKey(label), text: text)
-                .accessibilityIdentifier("ipa-watch-version-field-" + label)
-                .font(.title3.monospacedDigit())
-                .foregroundStyle(.primary)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .environment(\.layoutDirection, .leftToRight)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 48)
-                .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
-                .submitLabel(.done)
-                .onSubmit(commit)
+            HStack {
+                TextField(LocalizedStringKey(label), text: text)
+                    .accessibilityIdentifier("ipa-watch-version-field-" + label)
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .environment(\.layoutDirection, .leftToRight)
+                    .focused($focused, equals: label)
+                    .submitLabel(.done)
+                    .onSubmit(commit)
+                if !text.wrappedValue.isEmpty {
+                    Button {
+                        text.wrappedValue = ""
+                        focused = label
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("version-clear-field"))
+                    .accessibilityIdentifier("ipa-watch-version-clear-" + label)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
         }
     }
 
@@ -2047,7 +2060,7 @@ private struct InstalledVersionEditor: View {
             error = reason
             return
         }
-        focused = false
+        focused = nil
         self.draft = nil
         error = nil
         saved = true
