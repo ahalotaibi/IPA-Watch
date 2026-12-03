@@ -49,6 +49,7 @@ final class SourceDiscovery {
     private static let published = [
         "dev.esignreborn.app": Known(name: "esignreborn", catalog: "https://esignreborn.com/source.json"),
         "com.animecloud.rm": Known(name: "animecloud", website: "https://ipa.ameer.app/app/1739"),
+        "com.xitrix.itorrent2": Known(name: "itorrent", repo: "xitrix/itorrent"),
         "com.t4mag0.vidgrab": Known(name: "vidgrab", repo: "iamjhe08/vidgrab",
                                   catalog: "https://iamjhe08.github.io/repo/vidgrab-source.json"),
         "com.husk.app": Known(name: "husk", catalog: "https://itslevii.dev/repo.json"),
@@ -226,7 +227,10 @@ final class SourceDiscovery {
         for url in await aiLinks(for: app) {
             let verified = await find(app, items: items, input: url.absoluteString, catalogs: catalogs,
                                       websites: websites, releases: releases)
-            for var candidate in verified where !results.contains(where: { $0.url == candidate.url }) {
+            for var candidate in verified where candidate.release != nil &&
+                candidate.bundleID?.lowercased() == app.bundleId?.lowercased() &&
+                discoveryIdentity(candidate.name) == discoveryIdentity(app.displayName) &&
+                !results.contains(where: { $0.url == candidate.url }) {
                 candidate.reliable = false
                 results.append(candidate)
             }
@@ -334,7 +338,7 @@ final class SourceDiscovery {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
                     release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo,
-                    bundleID: known?.repo == repo ? app.bundleId : nil))
+                    bundleID: known?.repo == repo || packageMatched ? app.bundleId : nil))
             }
         }
         if manual.isEmpty, results.isEmpty, let bundleID = app.bundleId,

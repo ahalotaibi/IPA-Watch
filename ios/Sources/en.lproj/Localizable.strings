@@ -301,3 +301,21 @@
 "suggested-open-app-store" = "Open App Store";
 
 "suggested-featured" = "Featured apps";
+
+"installed-version-help" = "IPA Watch cannot read installed app versions from your iPhone automatically. Enter the version you have installed or import it from a device scan so we can alert you when a newer version is available.";
+
+"card-needs-installed-version" = "Setup needed · Enter installed version";
+"card-installed" = "Installed";
+
+"suggested-installed-title" = "What version is installed?";
+"suggested-track-without-version" = "Track without version";
+
+"install-card" = "Install";
+
+"features-bhtiktok-001" = "Ad blocking • Video downloads";
+
+"features-bhtwitter-44" = "4K uploads • Voice in posts and replies";
+
+"features-asjtok-141" = "Comment sending fixed • For You opens on launch";
+
+"suggested-all" = "All";

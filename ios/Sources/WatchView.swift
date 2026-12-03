@@ -35,6 +35,7 @@ struct WatchView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var aurora = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
     @State private var selectedInventoryApps = Set<String>()
@@ -283,7 +284,7 @@ struct WatchView: View {
             List {
                 if page == .apps { dashboard.listRowBackground(cardBackground) }
                 checkActivity.listRowBackground(cardBackground)
-                trackedSection.listRowBackground(cardBackground)
+                trackedSection
             }
             .searchable(text: $search, prompt: Text("search-apps"))
             .scrollContentBackground(aurora ? .hidden : .visible)
@@ -308,8 +309,12 @@ struct WatchView: View {
     }
 
     @State private var suggestedSearch = ""
+    @State private var selectedSuggestedGroup: String?
     @State private var openSuggestedGroups: Set<String> = ["suggested-featured"]
     @State private var closedSuggestedSearchGroups: Set<String> = []
+    @State private var suggestedVersion = ""
+    @State private var showSuggestedVersion = false
+    @State private var suggestedDraft: (name: String, bundleID: String, url: URL, repo: String?)?
     @State private var suggestedPending: String?
     @State private var suggestedResult: String?
     private let suggestedApps = [
@@ -326,13 +331,18 @@ struct WatchView: View {
         ("ryP0", "", "https://github.com/Sami-Wali/ryP0"),
         ("LCSign", "", ""),
         ("ESign Reborn", "dev.esignreborn.app", "https://esignreborn.com/source.json"),
+        ("Carlizu", "", ""),
+        ("CastCar", "", ""),
+        ("CarScreen", "", ""),
+        ("APTV", "", ""),
+        ("Nuvio", "", "https://github.com/NuvioMedia/NuvioMobile"),
         ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),
         ("rootshell", "", "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662"),
         ("iPadn", "", "https://github.com/mengangs/ipadn"),
         ("iCTRL", "", "https://github.com/OpenMinis/iCTRL"),
         ("Minis", "", ""),
         ("iSH", "app.ish.iSH", "https://community-apps.sidestore.io/sidecommunity.json"),
-        ("iTorrent", "com.xitrix.iTorrent2", "https://community-apps.sidestore.io/sidecommunity.json"),
+        ("iTorrent", "com.xitrix.iTorrent2", "https://github.com/XITRIX/iTorrent"),
         ("Stremio", "com.stremio.pal", "https://dl.strem.io/apple/altstore/source.json"),
         ("VidGrab", "com.t4mag0.vidgrab", "https://iamjhe08.github.io/repo/vidgrab-source.json"),
         ("Husk", "com.husk.app", "https://itslevii.dev/repo.json"),
@@ -348,7 +358,7 @@ struct WatchView: View {
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "iPadn", "Minis", "iSH", "iTorrent", "VidGrab"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
-        ("suggested-entertainment", ["Stremio", "CarCanvas"])
+        ("suggested-entertainment", ["Stremio", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
     ]
 
     private var suggestedAppsSection: some View {
@@ -356,29 +366,75 @@ struct WatchView: View {
         let matches = suggestedApps.indices.filter { query.isEmpty || suggestedApps[$0].0.localizedCaseInsensitiveContains(query) }
         let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]
         let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
-        let categorized = query.isEmpty ? matches.filter { !featured.contains($0) } : matches
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("suggested-apps").font(.headline)
+        let filtering = selectedSuggestedGroup != nil
+        let categorized = query.isEmpty && !filtering ? matches.filter { !featured.contains($0) } : matches
+        let visible: [Int]
+        if selectedSuggestedGroup == "suggested-featured" {
+            visible = featured.filter { matches.contains($0) }
+        } else if let selectedSuggestedGroup,
+                  let names = suggestedGroups.first(where: { $0.0 == selectedSuggestedGroup })?.1 {
+            visible = matches.filter { names.contains(suggestedApps[$0].0) }
+        } else { visible = matches }
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("suggested-apps").font(.subheadline.weight(.semibold))
+                .foregroundStyle(aurora ? palette.accent : Color.accentColor)
             TextField("search-apps", text: $suggestedSearch)
+                .font(.subheadline)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: suggestedSearch) { _ in closedSuggestedSearchGroups.removeAll() }
-            if matches.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    suggestedFilter("suggested-all", value: nil)
+                    suggestedFilter("suggested-featured", value: "suggested-featured")
+                    ForEach(suggestedGroups.indices, id: \.self) { index in
+                        let title = suggestedGroups[index].0
+                        suggestedFilter(title, value: title)
+                    }
+                }
+            }
+            Text("installed-version-help")
+                .font(.caption2).foregroundStyle(.secondary)
+                .padding(.bottom, 4)
+            if visible.isEmpty {
                 Text("catalog-search-empty").font(.caption).foregroundStyle(.secondary)
             }
-            if query.isEmpty {
+            if filtering {
+                ForEach(visible, id: \.self) { index in
+                    suggestedAppRow(index)
+                }
+            } else if query.isEmpty {
                 suggestedDisclosure("suggested-featured", entries: featured, searching: false)
             }
             ForEach(suggestedGroups.indices, id: \.self) { groupIndex in
                 let (title, names) = suggestedGroups[groupIndex]
                 let entries = categorized.filter { names.contains(suggestedApps[$0].0) }
-                if !entries.isEmpty {
-                    suggestedDisclosure(title, entries: entries, searching: !query.isEmpty)
+                if !filtering && !entries.isEmpty {
+                    suggestedDisclosure(title, entries: entries, searching: filtering || !query.isEmpty)
                 }
             }
             if let suggestedResult { Text(LocalizedStringKey(suggestedResult)).font(.caption) }
         }
+    }
+
+    private func suggestedFilter(_ title: String, value: String?) -> some View {
+        let selected = selectedSuggestedGroup == value
+        let accent = aurora ? palette.accent : Color.accentColor
+        return Button {
+            selectedSuggestedGroup = value
+            closedSuggestedSearchGroups.removeAll()
+        } label: {
+            Text(LocalizedStringKey(title))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(selected ? accent : Color.secondary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(accent.opacity(selected ? 0.26 : 0.08), in: Capsule())
+                .overlay { Capsule().strokeBorder(accent.opacity(selected ? 0.72 : 0.22)) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> some View {
@@ -407,7 +463,8 @@ struct WatchView: View {
                         .frame(width: 32, height: 32)
                         .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityHidden(true)
-                    Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
+                    Text(LocalizedStringKey(title))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(accent)
                     Spacer()
                     Text(entries.count.formatted())
                         .font(.caption.monospacedDigit())
@@ -438,12 +495,59 @@ struct WatchView: View {
         }
     }
 
-    @ViewBuilder
+    private let suggestedCatalogIcons = [
+        "ESign Reborn": "https://esignreborn.com/assets/icon.png",
+        "StikDebug": "https://raw.githubusercontent.com/StikDebug/StikDebug/main/assets/StikDebug.png",
+        "iSH": "https://ish.app/assets/icon-full.png",
+        "iTorrent": "https://i.imgur.com/C3KwMP5.png",
+        "Stremio": "https://i.imgur.com/ykZuH0r.png",
+        "CarCanvas": "https://linkpass888.github.io/Sideload/assets/apps/carcanvas.png",
+        "VidGrab": "https://iamjhe08.github.io/repo/icons/com.t4mag0.vidgrab-512.png",
+        "Husk": "https://raw.githubusercontent.com/Leviidev/Husk/main/src/app/Husk/Assets.xcassets/AppIcon.appiconset/Icon-Default.png",
+        "RyukGram": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/30/e5/f2/30e5f206-5a5b-c586-5d94-619f69c53448/Placeholder.mill/400x400bb-75.png",
+        "RyukGram (Duplicate)": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/30/e5/f2/30e5f206-5a5b-c586-5d94-619f69c53448/Placeholder.mill/400x400bb-75.png"
+    ]
+
+    private func suggestedIcon(name: String, source: String) -> some View {
+        let repo = repository(source) ?? ""
+        let iconURL = suggestedCatalogIcons[name].flatMap { publicURL($0) }
+            ?? TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL
+        let accent = aurora ? palette.accent : Color.accentColor
+        return ZStack {
+            RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.14))
+            Image(systemName: "app").font(.system(size: 15, weight: .semibold)).foregroundStyle(accent)
+            if let iconURL {
+                AsyncImage(url: iconURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: { Color.clear }
+            }
+        }
+        .frame(width: 36, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .accessibilityHidden(true)
+    }
+
     private func suggestedAppRow(_ index: Int) -> some View {
         let (name, bundleID, source) = suggestedApps[index]
+        return HStack(alignment: .center, spacing: 10) {
+            suggestedIcon(name: name, source: source)
+            suggestedAppControls(name: name, bundleID: bundleID, source: source)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background {
+            if let background = cardBackground {
+                RoundedRectangle(cornerRadius: 12).fill(background)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func suggestedAppControls(name: String, bundleID: String, source: String) -> some View {
         if let url = publicURL(source), isAppStoreURL(url) {
             HStack {
-                Text(name)
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Spacer()
                 Link("suggested-open-app-store", destination: url)
                     .buttonStyle(.bordered)
@@ -452,38 +556,47 @@ struct WatchView: View {
             let repo = url.host == "github.com" ? repository(source) : nil
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name)
-                    Link(url.host ?? source, destination: url).font(.caption)
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Link(url.host ?? source, destination: url).font(.caption2)
                 }
                 Spacer()
                 if repo == "stikdebug/stikpair" {
-                    Text("suggested-archived").font(.caption).foregroundStyle(.secondary)
+                    Text("suggested-archived").font(.caption2).foregroundStyle(.secondary)
                 } else if suggestedPending == name {
                     ProgressView()
                 } else if store.apps.contains(where: { app in app.inMyApps && (repo.map { app.repo == $0 } ?? (app.catalogVariant == sourceVariant(bundleID, name))) }) {
-                    Text("suggested-tracked").font(.caption).foregroundStyle(.secondary)
+                    Text("suggested-tracked").font(.caption2).foregroundStyle(.secondary)
                 } else {
                     Button("track-app") {
-                        suggestedPending = name
-                        suggestedResult = nil
-                        Task {
-                            if let repo {
-                                if let id = store.add(repo, installed: "", channel: .stable, name: name) {
-                                    await store.check(id)
-                                }
-                            } else if !(await store.trackSuggestedApp(name: name, bundleID: bundleID, source: url)) {
-                                suggestedResult = "suggested-unavailable"
-                            }
-                            suggestedPending = nil
-                        }
+                        suggestedVersion = ""
+                        suggestedDraft = (name, bundleID, url, repo)
+                        showSuggestedVersion = true
                     }.buttonStyle(.bordered).disabled(suggestedPending != nil)
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text(name)
-                Text("no-discovery-match").font(.caption).foregroundStyle(.secondary)
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text("no-discovery-match").font(.caption2).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func saveSuggestedApp(installed: String) {
+        guard let draft = suggestedDraft else { return }
+        suggestedDraft = nil
+        suggestedPending = draft.name
+        suggestedResult = nil
+        Task {
+            if let repo = draft.repo {
+                if let id = store.add(repo, installed: installed, channel: .stable, name: draft.name) {
+                    await store.check(id)
+                }
+            } else if !(await store.trackSuggestedApp(name: draft.name, bundleID: draft.bundleID,
+                                                       source: draft.url, installed: installed)) {
+                suggestedResult = "suggested-unavailable"
+            }
+            suggestedPending = nil
         }
     }
 
@@ -491,7 +604,11 @@ struct WatchView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    addCard { suggestedAppsSection }
+                    if aurora && !reduceTransparency {
+                        suggestedAppsSection.frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        addCard { suggestedAppsSection }
+                    }
                     addCard { addSection }
                     addCard { importSection }
                 }
@@ -504,6 +621,17 @@ struct WatchView: View {
             .background { if aurora { AuroraBackground(palette: palette) } }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
+            .alert("suggested-installed-title", isPresented: $showSuggestedVersion) {
+                TextField("installed", text: $suggestedVersion)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("track-app") { saveSuggestedApp(installed: suggestedVersion) }
+                    .disabled(VersionParts(suggestedVersion) == nil)
+                Button("suggested-track-without-version") { saveSuggestedApp(installed: "") }
+                Button("cancel", role: .cancel) { suggestedDraft = nil }
+            } message: {
+                Text(suggestedDraft?.name ?? "")
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -578,7 +706,10 @@ struct WatchView: View {
         }
     }
 
-    private var cardBackground: Color? { aurora ? palette.card : nil }
+    private var cardBackground: Color? {
+        guard aurora else { return nil }
+        return reduceTransparency ? palette.card : palette.card.opacity(0.56)
+    }
 
     private var aboutSection: some View {
         Section("about-settings") {
@@ -889,15 +1020,21 @@ struct WatchView: View {
                     Text("my-apps").tag(AppList.installed)
                     Text("sources-tab").tag(AppList.available)
                 }.pickerStyle(.segmented)
+                    .listRowBackground(cardBackground)
             }
             if list == .available {
-                catalogFolders(matching)
+                catalogFolders(matching).listRowBackground(cardBackground)
             } else if ordered.isEmpty {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
                 ForEach(ordered) { app in
-                    if list == .installed { removableAppRow(app) }
-                    else { appRow(app) }
+                    Group {
+                        if list == .installed { removableAppRow(app) }
+                        else { appRow(app) }
+                    }
+                    .listRowBackground(aurora ? Color.clear : nil)
+                    .listRowSeparator(aurora ? .hidden : .automatic)
+                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                 }
             }
         } header: {
@@ -1024,6 +1161,8 @@ struct WatchView: View {
         guard app.canCheck else {
             return Text(LocalizedStringKey(app.sourceMissing == true ? "update-source-missing" : "no-check-source"))
         }
+        guard !app.installedVersionLabel.isEmpty else { return Text("card-needs-installed-version") }
+        let installed = Text("card-installed") + Text(" \u{2066}" + app.installedVersionLabel + "\u{2069} · ")
         if let release = app.release {
             if app.hasUpdate {
                 let versions = app.releaseVersions(release)
@@ -1032,46 +1171,63 @@ struct WatchView: View {
                 return Text("update") + Text(" ") + Text(pair)
             }
             let status = app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue
-            return Text(LocalizedStringKey(status))
+            return installed + Text(LocalizedStringKey(status))
         }
-        return Text("unchecked-card")
+        return installed + Text("unchecked-card")
+    }
+
+    private func cardFeatureKey(_ app: TrackedApp, _ release: Release) -> String? {
+        switch (app.repo.lowercased(), release.tag) {
+        case ("bandarhl/bhtiktok", "0.0.1"): return "features-bhtiktok-001"
+        case ("bandarhl/bhtwitter", "4.4"): return "features-bhtwitter-44"
+        case ("asjrx/asjtok", "v1.4.1"): return "features-asjtok-141"
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func cardAction(_ app: TrackedApp) -> some View {
+        if !app.canCheck {
+            Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+        } else if store.errors[app.id] == nil, let release = app.release,
+                  !app.isInstalled || app.hasUpdate {
+            let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+            if let asset = assets.first(where: {
+                isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil &&
+                (app.repo != "livecontainer/livecontainer" || $0.name.lowercased() == "livecontainer.ipa") &&
+                (app.repo != "asjrx/asjtok" || !$0.name.lowercased().hasSuffix("-plugins.ipa")) &&
+                (app.repo != "mengangs/ipadn" || !$0.name.lowercased().contains("-lite-"))
+            }) {
+                downloadButton(asset, appID: app.id, version: release.tag, simple: true,
+                               action: app.hasUpdate ? "update" : "install-card")
+            }
+        }
     }
 
     private func appRow(_ app: TrackedApp) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: 18)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 12) {
                 AppIcon(app: app)
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(app.displayName).font(.headline)
+                    if let release = app.release, !app.isInstalled {
+                        Text(release.versionLabel).font(.caption.monospacedDigit())
+                    }
                     cardStatus(app)
                         .accessibilityIdentifier("ipa-watch-app-card-status")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            if !app.canCheck {
-                Button("find-source-card") { openDiscovery(app.id) }.buttonStyle(.borderless)
-            } else if let release = app.release, app.hasUpdate {
-                let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
-                if let asset = assets.first(where: {
-                    isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil &&
-                    (app.repo != "livecontainer/livecontainer" || $0.name.lowercased() == "livecontainer.ipa") &&
-                    (app.repo != "asjrx/asjtok" || !$0.name.lowercased().hasSuffix("-plugins.ipa")) &&
-                    (app.repo != "mengangs/ipadn" || !$0.name.lowercased().contains("-lite-"))
-                }) {
-                    downloadButton(asset, appID: app.id, version: release.tag, simple: true)
-                } else if app.kind == .source || release.source == "source" {
-                    if release.url != app.sourceURL,
-                       !["json", "plist", "xml"].contains(release.url.pathExtension.lowercased()),
-                       publicURL(release.url.absoluteString) != nil {
-                        Link("publisher-install-page", destination: release.url).buttonStyle(.borderless)
-                    } else {
-                        Text("catalog-no-install-link").font(.caption).foregroundStyle(.secondary)
+                        .foregroundStyle(app.installedVersionLabel.isEmpty && app.canCheck && store.errors[app.id] == nil
+                                         && !store.pending.contains(app.id) ? Color.orange : Color.secondary)
+                        .lineLimit(2)
+                    if let release = app.release, let key = cardFeatureKey(app, release) {
+                        Text(LocalizedStringKey(key)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
-                } else if publicURL(release.url.absoluteString) != nil {
-                    Link("update", destination: release.url).buttonStyle(.borderless)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                cardAction(app)
+                    .font(.caption.weight(.semibold))
+                    .fixedSize(horizontal: app.canCheck, vertical: false)
             }
             DisclosureGroup("app-details") {
             if let version = app.markableVersion {
@@ -1102,6 +1258,9 @@ struct WatchView: View {
                 .disabled(store.pending.contains(app.id))
             }
             Text("edit").font(.caption).foregroundStyle(.secondary)
+            if app.installedVersionLabel.isEmpty {
+                Text("installed-version-help").font(.caption).foregroundStyle(.secondary)
+            }
             TextField(LocalizedStringKey(app.tracksTweak ? "base-installed" : "installed"), text: Binding(
                 get: { store.apps.first { $0.id == app.id }?.installed ?? "" },
                 set: { store.edit(app.id, installed: $0) }
@@ -1224,7 +1383,23 @@ struct WatchView: View {
             .buttonStyle(.borderless)
             }
         }
-        .padding(.vertical, 5)
+        .padding(.horizontal, aurora ? 12 : 0)
+        .padding(.vertical, aurora ? 12 : 5)
+        .background {
+            if let background = cardBackground {
+                shape.fill(background)
+            }
+        }
+        .overlay {
+            if aurora {
+                shape.strokeBorder(
+                    LinearGradient(colors: [palette.accent.opacity(0.48), palette.secondary.opacity(0.35)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     private var installedAppsPreview: some View {
@@ -1517,9 +1692,9 @@ struct WatchView: View {
     }
 
     @ViewBuilder
-    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false) -> some View {
+    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false, action: LocalizedStringKey = "update") -> some View {
         if simple, let preferred = SigningInstaller.allCases.first(where: { String(describing: $0) == signer }) {
-            Button("update") { Task { await install(asset, appID: appID, version: version, using: preferred) } }
+            Button(action) { Task { await install(asset, appID: appID, version: version, using: preferred) } }
                 .buttonStyle(.borderless).disabled(downloading.contains(asset.url))
         } else {
         Menu {
@@ -1531,7 +1706,7 @@ struct WatchView: View {
             }
         } label: {
             if downloading.contains(asset.url) { ProgressView() }
-            else if simple { Label("update", systemImage: "arrow.down.circle") }
+            else if simple { Text(action).fontWeight(.semibold) }
             else { Label("Install \(asset.name)", systemImage: "square.and.arrow.down") }
         }
         .disabled(downloading.contains(asset.url))
@@ -1743,7 +1918,7 @@ private struct AppIcon: View {
                 .font(.caption.bold()).foregroundStyle(.white)
             if let data = app.iconData, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else if let url = app.iconURL ?? app.sourceIconURL, publicURL(url.absoluteString) != nil {
+            } else if let url = app.displayIconURL, publicURL(url.absoluteString) != nil {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
                 }

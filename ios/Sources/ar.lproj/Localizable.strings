@@ -303,3 +303,21 @@
 "suggested-open-app-store" = "افتح App Store";
 
 "suggested-featured" = "أهم التطبيقات";
+
+"installed-version-help" = "IPA Watch ما يقدر يعرف إصدارات التطبيقات المثبّتة على آيفونك تلقائيًا. اكتب الإصدار اللي عندك أو استورده من نتيجة فحص الجهاز عشان يوصلك تنبيه إذا توفر إصدار أحدث.";
+
+"card-needs-installed-version" = "قيد الإعداد · أدخل الإصدار المثبّت";
+"card-installed" = "مثبّت";
+
+"suggested-installed-title" = "شنو الإصدار المثبّت عندك؟";
+"suggested-track-without-version" = "تابع بدون إصدار";
+
+"install-card" = "تثبيت";
+
+"features-bhtiktok-001" = "حجب الإعلانات • تنزيل الفيديو";
+
+"features-bhtwitter-44" = "رفع بدقة 4K • صوت في المنشورات والردود";
+
+"features-asjtok-141" = "إصلاح إرسال التعليقات • فتح «لك» عند التشغيل";
+
+"suggested-all" = "الكل";

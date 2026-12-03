@@ -92,6 +92,22 @@ struct TrackedApp: Identifiable, Codable {
     }
     var catalogVariant: String? { bundleId.map { sourceVariant($0, name ?? "") } }
 
+    var displayIconURL: URL? {
+        if let iconURL { return iconURL }
+        if let sourceIconURL { return sourceIconURL }
+        let repositoryIcons = [
+            "claration/feather": "https://raw.githubusercontent.com/claration/Feather/HEAD/Feather/Resources/Assets.xcassets/AppIcon.appiconset/feather.png",
+            "khcrysalis/feather": "https://raw.githubusercontent.com/claration/Feather/HEAD/Feather/Resources/Assets.xcassets/AppIcon.appiconset/feather.png",
+            "frizzlem/sideinstaller": "https://raw.githubusercontent.com/FrizzleM/SideInstaller/HEAD/app-icon.png",
+            "asjrx/asjtok": "https://ahmadrashed.com/icons/ipa/asjtiktok.png",
+            // These tweaks fall back to the icon of the base app.
+            "bandarhl/bhtiktok": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/e6/77/89/e67789c8-c97f-af69-019c-499f2f0454be/TikTok_AppIcon26-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg",
+            "bandarhl/bhinstagram": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/81/47/e1/8147e182-6737-ae45-e896-ea87bc7f3954/Prod-0-0-1x_U007epad-0-0-0-1-0-0-sRGB-85-220.png/512x512bb.jpg",
+            "bandarhl/bhtwitter": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/73/17/54/731754a1-ab0b-31ef-9392-488629137bd1/ProductionAppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/512x512bb.jpg"
+        ]
+        return repositoryIcons[repo.lowercased()].flatMap { publicURL($0) }
+    }
+
     var installedVersionLabel: String {
         let base = VersionParts(installed)?.version
         let tweak = VersionParts(installedTweak ?? "")?.version
@@ -141,7 +157,7 @@ struct TrackedApp: Identifiable, Codable {
     }
 
     func releaseVersions(_ release: Release) -> (base: VersionParts?, tweak: VersionParts?) {
-        (VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
+        (iTorrentReleaseVersion(release.tag, repo: repo) ?? VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
          VersionParts(release.tweakVersion ?? (isRyukGramRepository ? release.tag : "")))
     }
 
@@ -339,6 +355,12 @@ func versionStatus(_ installed: String, _ latest: String) -> VersionStatus {
         }
         return a.count == b.count ? .current : a.count < b.count ? .update : .ahead
     }
+}
+
+func iTorrentReleaseVersion(_ tag: String, repo: String) -> VersionParts? {
+    guard repo.lowercased() == "xitrix/itorrent",
+          tag.range(of: #"^v?\d+\.\d+\.\d+-\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+    return VersionParts("itorrent-" + tag)
 }
 
 struct VersionParts {

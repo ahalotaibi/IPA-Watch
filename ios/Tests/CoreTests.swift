@@ -2,6 +2,17 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testITorrentStableTagIncludesBuildNumber() {
+        let tag = "v2.3.0-1"
+        let repo = "xitrix/itorrent"
+        XCTAssertTrue(ReleaseChannel.stable.matches(tag, repo: repo))
+        XCTAssertFalse(ReleaseChannel.stable.matches(tag, prerelease: true, repo: repo))
+        XCTAssertFalse(ReleaseChannel.stable.matches(tag, prerelease: false, repo: "other/project"))
+        let parts = iTorrentReleaseVersion(tag, repo: repo)
+        XCTAssertEqual(parts?.version, "2.3.0")
+        XCTAssertEqual(parts?.build, "1")
+    }
+
     @MainActor
     func testLiveESignRebornSourceDiscovery() async throws {
         let app = TrackedApp(repo: "", installed: "6.0", provider: .ipa,

@@ -777,7 +777,7 @@ final class WatchStore: ObservableObject {
             named.first { apps[$0].kind == .ipa } ?? (named.count == 1 ? named.first : nil)
     }
 
-    func trackSuggestedApp(name: String, bundleID: String, source: URL) async -> Bool {
+    func trackSuggestedApp(name: String, bundleID: String, source: URL, installed: String) async -> Bool {
         let identity = sourceVariant(bundleID, name)
         if apps.contains(where: { $0.inMyApps && $0.catalogVariant == identity }) { return true }
         guard let entries = try? await sources.read(source),
@@ -789,6 +789,7 @@ final class WatchStore: ObservableObject {
         guard let match = apps.first(where: { $0.catalogGroup == entry.catalogGroup && $0.catalogVariant == identity }) else {
             return false
         }
+        if !installed.isEmpty { edit(match.id, installed: installed) }
         trackApp(match.id)
         return true
     }
