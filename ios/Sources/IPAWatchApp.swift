@@ -398,7 +398,7 @@ final class WatchStore: ObservableObject {
            let prompt = try? JSONDecoder().decode(PendingInstall.self, from: data),
            prompt.appID == id { defaults.removeObject(forKey: "ipa-watch-pending-install") }
         let pending = apps[index].downloadedVersion == version
-        if apps[index].kind == .github {
+        if apps[index].kind == .github || release?.assets.isEmpty == false {
             guard pending ? apps[index].downloadedPackageVerified == true : release?.verifiedPackage != nil else { return }
         }
         let rolling = pending ? apps[index].downloadedRolling : release?.rolling
@@ -968,10 +968,13 @@ final class WatchStore: ObservableObject {
             if let release = checked.release, release.rolling != nil {
                 checked.release = await client.verifyNightly(release, repo: app.repo, installed: app.installedCommit)
             }
-            if var release = checked.release, release.rolling == nil,
-               let asset = release.assets.first(where: { $0.name == app.preferredIPAName }) ??
-                   (release.assets.count == 1 ? release.assets.first : nil), let verified = try? await websites.verifyPackage(asset) {
-                release.verifiedPackage = verified
+            if var release = checked.release, release.rolling == nil {
+                let selected = app.preferredIPAName.flatMap { name in release.assets.first { $0.name == name } }
+                    ?? (release.assets.count == 1 ? release.assets.first : nil)
+                release.verifiedPackage = nil
+                if let selected {
+                    release.verifiedPackage = try? await websites.verifyPackage(selected)
+                }
                 checked.release = release
             }
             result = checked

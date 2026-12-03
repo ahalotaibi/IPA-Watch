@@ -1217,8 +1217,9 @@ struct WatchView: View {
                 AppIcon(app: app)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(app.displayName).font(.headline)
-                    if let release = app.release, !app.isInstalled {
-                        Text(release.versionLabel).font(.caption.monospacedDigit())
+                    if let release = app.release, !app.isInstalled,
+                       let label = release.verifiedPackage?.label ?? (app.kind == .github ? nil : release.versionLabel) {
+                        Text(label).font(.caption.monospacedDigit())
                     }
                     cardStatus(app)
                         .accessibilityIdentifier("ipa-watch-app-card-status")
