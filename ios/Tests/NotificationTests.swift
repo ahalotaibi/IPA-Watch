@@ -147,9 +147,12 @@ final class NotificationTests: XCTestCase {
     }
 
     private func trackedApp(installed: String, latest: String) -> TrackedApp {
-        TrackedApp(repo: "sample/app", installed: installed,
-                   latest: Release(tag: latest, url: URL(string: "https://github.com/sample/app/releases")!, assets: []),
-                   channel: .stable)
+        let url = URL(string: "https://github.com/sample/app/releases")!
+        let package = VerifiedPackage(bundleID: "com.example.app", version: VersionParts(latest)?.version ?? latest,
+                                      build: "1", assetURL: url)
+        var release = Release(tag: latest, url: url, assets: [])
+        release.verifiedPackage = package
+        return TrackedApp(repo: "sample/app", installed: installed, latest: release, channel: .stable)
     }
 }
 

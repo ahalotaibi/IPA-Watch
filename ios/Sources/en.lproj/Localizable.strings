@@ -319,3 +319,11 @@
 "features-asjtok-141" = "Comment sending fixed • For You opens on launch";
 
 "suggested-all" = "All";
+
+"ipa-package-mismatch" = "IPA bundle identifier does not match this app.";
+
+"ipa-package-selection-needed" = "Choose an IPA in App details to verify its version.";
+
+"ipa-package-unverified" = "Could not verify the version and build inside the IPA.";
+
+"installer-altstore" = "Open in AltStore";

@@ -1164,10 +1164,15 @@ struct WatchView: View {
         guard !app.installedVersionLabel.isEmpty else { return Text("card-needs-installed-version") }
         let installed = Text("card-installed") + Text(" \u{2066}" + app.installedVersionLabel + "\u{2069} · ")
         if let release = app.release {
+            if app.kind == .github, release.verifiedPackage == nil, release.rolling == nil {
+                return Text("ipa-package-unverified")
+            }
             if app.hasUpdate {
                 let versions = app.releaseVersions(release)
                 let latest = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
-                let pair = "\u{2066}" + app.installedVersionLabel + " → " + (latest.isEmpty ? release.tag : latest) + "\u{2069}"
+                let current = app.installedBuild.map { app.installedVersionLabel + " (" + $0 + ")" } ?? app.installedVersionLabel
+                let next = release.verifiedPackage?.label ?? (latest.isEmpty ? release.tag : latest)
+                let pair = "\u{2066}" + current + " → " + next + "\u{2069}"
                 return Text("update") + Text(" ") + Text(pair)
             }
             let status = app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue
@@ -1193,6 +1198,7 @@ struct WatchView: View {
                   !app.isInstalled || app.hasUpdate {
             let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
             if let asset = assets.first(where: {
+                (app.preferredIPAName == nil || $0.name == app.preferredIPAName) &&
                 isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil &&
                 (app.repo != "livecontainer/livecontainer" || $0.name.lowercased() == "livecontainer.ipa") &&
                 (app.repo != "asjrx/asjtok" || !$0.name.lowercased().hasSuffix("-plugins.ipa")) &&
@@ -1352,6 +1358,13 @@ struct WatchView: View {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
             }
             if let release = app.release {
+                if app.kind == .github && release.assets.count > 1 {
+                    Menu("ipa-package-selection-needed") {
+                        ForEach(release.assets) { asset in
+                            Button(asset.name) { Task { await store.selectIPA(asset.name, for: app.id) } }
+                        }
+                    }
+                }
                 releaseDetails(app, release)
             } else if app.kind == .website, app.websiteChecked != nil {
                 if store.errors[app.id] == nil { Text("website-unknown").foregroundStyle(.secondary) }
@@ -1779,15 +1792,15 @@ struct WatchView: View {
 
     private func install(_ asset: Release.Asset, appID: String, version: String?, using installer: SigningInstaller) async {
         guard downloading.insert(asset.url).inserted else { return }
-        let snapshot = store.apps.first { $0.id == appID }?.release
         defer { downloading.remove(asset.url) }
-        if let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
-            store.recordVersionForInstallation(version, for: appID, snapshot: snapshot, promptOnReturn: true)
+        let metadata = await store.verifyInstallPackage(asset, for: appID)
+        if let metadata, let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
+            store.recordVerifiedInstallation(metadata, for: appID)
             return
         }
         do {
             let file = try await downloadIPA(asset)
-            store.recordVersionForInstallation(version, for: appID, snapshot: snapshot, promptOnReturn: true)
+            if let metadata { store.recordVerifiedInstallation(metadata, for: appID) }
             presentation = .shareIPA(file)
         }
         catch { store.notice = "download-failed" }

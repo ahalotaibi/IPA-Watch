@@ -315,16 +315,40 @@ final class WatchStore: ObservableObject {
         let label: String
     }
 
+    func selectIPA(_ name: String, for id: String) async {
+        guard let index = apps.firstIndex(where: { $0.id == id }),
+              apps[index].release?.assets.contains(where: { $0.name == name }) == true else { return }
+        apps[index].preferredIPAName = name
+        save()
+        await check(id, refresh: true)
+    }
+
+    func verifyInstallPackage(_ asset: Release.Asset, for id: String) async -> VerifiedPackage? {
+        guard let app = apps.first(where: { $0.id == id }),
+              let metadata = try? await websites.verifyPackage(asset),
+              let bundle = app.bundleId ?? app.release?.verifiedPackage?.bundleID,
+              bundle.caseInsensitiveCompare(metadata.bundleID) == .orderedSame else { return nil }
+        return metadata
+    }
+
+    func recordVerifiedInstallation(_ package: VerifiedPackage, for id: String) {
+        guard let release = apps.first(where: { $0.id == id })?.release else { return }
+        var verified = release
+        verified.verifiedPackage = package
+        recordVersionForInstallation(release.tag, for: id, snapshot: verified, promptOnReturn: true)
+    }
+
     func recordVersionForInstallation(_ version: String?, for id: String, snapshot: Release? = nil,
                                       promptOnReturn: Bool = false) {
         guard let version, let index = apps.firstIndex(where: { $0.id == id }) else { return }
         let candidate = snapshot ?? apps[index].release
+        apps[index].downloadedPackageVerified = candidate?.verifiedPackage != nil
         apps[index].downloadedVersion = version
         apps[index].downloadedRolling = nil
         if let release = candidate, release.tag == version {
             let parts = apps[index].releaseVersions(release)
             apps[index].downloadedBase = parts.base?.version
-            apps[index].downloadedBuild = release.rolling?.build ?? release.build ?? parts.base?.build
+            apps[index].downloadedBuild = release.verifiedPackage?.build ?? release.rolling?.build ?? release.build ?? parts.base?.build
             apps[index].downloadedRolling = release.rolling
             apps[index].downloadedTweak = parts.tweak?.version
             apps[index].downloadedTweakBuild = release.tweakBuild ?? parts.tweak?.build
@@ -335,7 +359,7 @@ final class WatchStore: ObservableObject {
             apps[index].downloadedTweakBuild = nil
         }
         if promptOnReturn {
-            let pending = PendingInstall(appID: id, version: version, label: candidate?.versionLabel ?? version)
+            let pending = PendingInstall(appID: id, version: version, label: candidate?.verifiedPackage?.label ?? candidate?.versionLabel ?? version)
             defaults.set(try? JSONEncoder().encode(pending), forKey: "ipa-watch-pending-install")
         }
         save()
@@ -360,6 +384,9 @@ final class WatchStore: ObservableObject {
            let prompt = try? JSONDecoder().decode(PendingInstall.self, from: data),
            prompt.appID == id { defaults.removeObject(forKey: "ipa-watch-pending-install") }
         let pending = apps[index].downloadedVersion == version
+        if apps[index].kind == .github {
+            guard pending ? apps[index].downloadedPackageVerified == true : release?.verifiedPackage != nil else { return }
+        }
         let rolling = pending ? apps[index].downloadedRolling : release?.rolling
         let parts = release.flatMap { $0.tag == version && !pending ? apps[index].releaseVersions($0) : nil }
         let plain = VersionParts(version)
@@ -923,6 +950,12 @@ final class WatchStore: ObservableObject {
             if let release = checked.release, release.rolling != nil {
                 checked.release = await client.verifyNightly(release, repo: app.repo, installed: app.installedCommit)
             }
+            if var release = checked.release, release.rolling == nil,
+               let asset = release.assets.first(where: { $0.name == app.preferredIPAName }) ??
+                   (release.assets.count == 1 ? release.assets.first : nil), let verified = try? await websites.verifyPackage(asset) {
+                release.verifiedPackage = verified
+                checked.release = release
+            }
             result = checked
         }
         guard !Task.isCancelled else { return }
@@ -974,8 +1007,18 @@ final class WatchStore: ObservableObject {
             lastSuccessfulCheck = checked
             defaults.set(checked, forKey: "ipa-watch-last-success")
         }
-        errors[id] = websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
-            websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue
+        if app.kind == .github, let release = result.release, release.rolling == nil {
+            if let package = release.verifiedPackage {
+                if let bundle = app.bundleId, bundle.caseInsensitiveCompare(package.bundleID) != .orderedSame {
+                    errors[id] = "ipa-package-mismatch"
+                }
+            } else {
+                errors[id] = release.assets.count > 1 ? "ipa-package-selection-needed" : "ipa-package-unverified"
+            }
+        }
+        let packageError = errors[id]
+        errors[id] = packageError ?? (websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
+            websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue)
         apps[index].retry = result.warning == .limited
         save()
         if result.release != nil || result.feed != nil || websiteMetadata?.version != nil {

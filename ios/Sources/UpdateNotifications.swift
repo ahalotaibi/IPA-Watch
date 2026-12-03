@@ -141,6 +141,7 @@ struct SystemNotificationDelivery: NotificationDelivery {
 
 extension TrackedApp {
     var markableVersion: String? {
+        if kind == .github && downloadedPackageVerified != true && release?.verifiedPackage == nil { return nil }
         if let downloadedVersion, !downloadedVersion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if downloadedRolling != nil || downloadedTweak != nil || isRyukGramRepository { return downloadedVersion }
             let target = VersionParts(downloadedVersion)

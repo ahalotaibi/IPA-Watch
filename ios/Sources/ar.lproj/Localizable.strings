@@ -321,3 +321,11 @@
 "features-asjtok-141" = "إصلاح إرسال التعليقات • فتح «لك» عند التشغيل";
 
 "suggested-all" = "الكل";
+
+"ipa-package-mismatch" = "معرّف حزمة IPA مختلف عن التطبيق.";
+
+"ipa-package-selection-needed" = "اختر ملف IPA من تفاصيل التطبيق للتحقق من الإصدار.";
+
+"ipa-package-unverified" = "تعذّر التحقق من الإصدار والبناء داخل ملف IPA.";
+
+"installer-altstore" = "افتح في AltStore";

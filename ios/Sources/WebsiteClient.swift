@@ -276,6 +276,13 @@ final class WebsiteClient {
         return found
     }
 
+    func verifyPackage(_ asset: Release.Asset) async throws -> VerifiedPackage {
+        let metadata = try await check(asset.url, direct: true)
+        guard let bundle = metadata.bundleID, let version = metadata.version,
+              let build = buildNumber(metadata.build) else { throw WebsiteError.invalid }
+        return VerifiedPackage(bundleID: bundle, version: version, build: build, assetURL: asset.url)
+    }
+
     func enrichNightly(_ initial: NightlyBuild) async -> NightlyBuild {
         var result = initial
         if let url = result.manifestURL,

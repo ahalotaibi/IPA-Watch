@@ -47,6 +47,8 @@ struct TrackedApp: Identifiable, Codable {
     var sourceMissing: Bool? = nil
     var sourceDisplayName: String? = nil
     var sourceIconURL: URL? = nil
+    var preferredIPAName: String? = nil
+    var downloadedPackageVerified: Bool? = nil
     var sourceAddedBundleID: Bool? = nil
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
@@ -96,6 +98,17 @@ struct TrackedApp: Identifiable, Codable {
         if let iconURL { return iconURL }
         if let sourceIconURL { return sourceIconURL }
         let repositoryIcons = [
+            "mengangs/ipadn": "https://raw.githubusercontent.com/mengangs/ipadn/HEAD/iPadn-iOS/iPadn/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+            "openminis/ictrl": "https://raw.githubusercontent.com/OpenMinis/iCTRL/HEAD/iCTRLApp/Assets.xcassets/AppIcon.appiconset/icon_1024x1024.png",
+            "sami-wali/ryp0": "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/icons/ryP0-iOS-Dark-1024%401x.png",
+            "livecontainer/livecontainer": "https://raw.githubusercontent.com/LiveContainer/LiveContainer/HEAD/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png",
+            "sidestore/sidestore": "https://raw.githubusercontent.com/SideStore/SideStore/HEAD/AltStore/Resources/Icons.xcassets/AppIcon.appiconset/1024.png",
+            "kolbicz/wqfiles": "https://raw.githubusercontent.com/kolbicz/WQFiles/HEAD/icons/AppIcon1024.png",
+            "mchinamd57764/wqtoolkit": "https://raw.githubusercontent.com/MchinaMd57764/WQToolkit/HEAD/worse_query/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+            "huami1314/gestaltx": "https://raw.githubusercontent.com/huami1314/GestaltX/HEAD/GestaltX/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+            "ichitaso/regitela": "https://raw.githubusercontent.com/ichitaso/Regitela/HEAD/Regitela/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+            "nuviomedia/nuviomobile": "https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/HEAD/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/app-icon-1024.png",
+            "huamidev/gestaltx": "https://raw.githubusercontent.com/huami1314/GestaltX/HEAD/GestaltX/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
             "claration/feather": "https://raw.githubusercontent.com/claration/Feather/HEAD/Feather/Resources/Assets.xcassets/AppIcon.appiconset/feather.png",
             "khcrysalis/feather": "https://raw.githubusercontent.com/claration/Feather/HEAD/Feather/Resources/Assets.xcassets/AppIcon.appiconset/feather.png",
             "frizzlem/sideinstaller": "https://raw.githubusercontent.com/FrizzleM/SideInstaller/HEAD/app-icon.png",
@@ -140,7 +153,7 @@ struct TrackedApp: Identifiable, Codable {
         let legacyTweak = isRyukGramRepository && versionLayout == nil
         var results: [VersionStatus] = []
         if parts.base != nil || !isRyukGramRepository || (!legacyTweak && !installed.isEmpty) {
-            results.append(compareVersionParts(VersionParts(installed), parts.base, installedBuild, release.build))
+            results.append(compareVersionParts(VersionParts(installed), parts.base, installedBuild, release.verifiedPackage?.build ?? release.build))
         }
         if parts.tweak != nil || tracksTweak {
             results.append(compareVersionParts(VersionParts(installedTweak ?? (legacyTweak ? installed : "")),
@@ -157,7 +170,7 @@ struct TrackedApp: Identifiable, Codable {
     }
 
     func releaseVersions(_ release: Release) -> (base: VersionParts?, tweak: VersionParts?) {
-        (iTorrentReleaseVersion(release.tag, repo: repo) ?? VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
+        (release.verifiedPackage.flatMap { VersionParts($0.label) } ?? iTorrentReleaseVersion(release.tag, repo: repo) ?? VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
          VersionParts(release.tweakVersion ?? (isRyukGramRepository ? release.tag : "")))
     }
 
@@ -193,6 +206,9 @@ struct TrackedApp: Identifiable, Codable {
     }
     var hasUpdate: Bool {
         guard let release else { return false }
+        if kind == .github && release.verifiedPackage == nil && release.rolling == nil { return false }
+        if let bundleId, let verified = release.verifiedPackage,
+           bundleId.caseInsensitiveCompare(verified.bundleID) != .orderedSame { return false }
         return isInstalled && comparison(with: release) == .update
     }
 }
@@ -213,6 +229,14 @@ enum AppOrigin: String, CaseIterable {
 }
 
 enum AppProvider: String, Codable { case github, source, ipa, website }
+
+struct VerifiedPackage: Codable {
+    let bundleID: String
+    let version: String
+    let build: String
+    let assetURL: URL
+    var label: String { "\(version) (\(build))" }
+}
 
 struct Release: Codable {
     struct Asset: Codable, Identifiable {
@@ -244,6 +268,7 @@ struct Release: Codable {
     var tweakVersion: String? = nil
     var tweakBuild: String? = nil
     var rolling: NightlyBuild? = nil
+    var verifiedPackage: VerifiedPackage? = nil
     var manifestURL: URL? = nil
     var versionLabel: String {
         if let rolling {
@@ -258,7 +283,7 @@ struct Release: Codable {
     enum CodingKeys: String, CodingKey {
         case tag = "tag_name"
         case url = "html_url"
-        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild, rolling, manifestURL
+        case assets, checked, etag, channel, source, build, baseVersion, tweakVersion, tweakBuild, rolling, manifestURL, verifiedPackage
     }
 }
 

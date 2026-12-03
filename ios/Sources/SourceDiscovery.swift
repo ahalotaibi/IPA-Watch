@@ -293,6 +293,8 @@ final class SourceDiscovery {
                                 owner: .init(login: String(knownRepo.split(separator: "/")[0])))]
         } else if let selected = manualRepo ?? developerRepo {
             repos = await github("repos/" + selected)
+        } else if app.kind == .github, let linked = repository(app.repo) {
+            repos = await github("repos/" + linked)
         } else if results.isEmpty {
             let cleaned = app.displayName.replacingOccurrences(of: #"[^\p{L}\p{N} -]"#, with: "", options: .regularExpression)
             var parts = URLComponents()
@@ -314,6 +316,7 @@ final class SourceDiscovery {
                   repository(candidate.url.absoluteString) == repo else { return false }
             return supports(candidate, for: app, known: known) || (app.bundleId != nil &&
                 (repo == manualRepo || repo == developerRepo || discoveryIdentity(candidate.name) == name))
+                || ((manualRepo != nil || app.kind == .github) && discoveryIdentity(candidate.name) == name)
         }
         let prioritized = eligible.filter { supports($0, for: app, known: known) } +
             eligible.filter { !supports($0, for: app, known: known) }
@@ -325,16 +328,18 @@ final class SourceDiscovery {
             releaseCache[key] = release
             let supported = supports(candidate, for: app, known: known)
             var packageMatched = false
-            if !supported, let found = release.release ?? release.feed {
-                for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(2) {
+            if let found = release.release ?? release.feed, !supported || manualRepo != nil {
+                for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(6) {
                     if let metadata = try? await websites.check(asset.url, direct: true),
-                       matchesDiscoveryIdentity(app, bundle: metadata.bundleID, name: metadata.name) {
+                       metadata.version != nil, let bundle = metadata.bundleID,
+                       (app.bundleId == nil || app.bundleId?.lowercased() == bundle.lowercased()),
+                       discoveryIdentity(metadata.name) == name {
                         packageMatched = true
                         break
                     }
                 }
             }
-            if supported && (release.release != nil || release.feed != nil || (manual.isEmpty && known?.repo == repo)) || packageMatched {
+            if packageMatched || (manual.isEmpty && supported && (release.release != nil || release.feed != nil || known?.repo == repo)) {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
                     release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo,

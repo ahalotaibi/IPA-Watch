@@ -2,6 +2,17 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testVerifiedIPAVersionIsIndependentOfGitHubTag() {
+        let url = URL(string: "https://example.com/iCTRL.ipa")!
+        let app = TrackedApp(repo: "openminis/ictrl", installed: "1.0.0", latest: nil, installedBuild: "1")
+        var release = Release(tag: "v1.98.16", url: url, assets: [])
+        release.verifiedPackage = VerifiedPackage(bundleID: "com.openminis.ictrl", version: "1.0.0",
+                                                  build: "1", assetURL: url)
+        XCTAssertEqual(app.comparison(with: release), .current)
+        XCTAssertEqual(app.releaseVersions(release).base?.version, "1.0.0")
+        XCTAssertEqual(release.tag, "v1.98.16")
+    }
+
     func testITorrentStableTagIncludesBuildNumber() {
         let tag = "v2.3.0-1"
         let repo = "xitrix/itorrent"
