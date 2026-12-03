@@ -275,3 +275,29 @@
 "ai-not-configured" = "AI search is unavailable until the publisher configures it.";
 
 "find-source-card" = "Find Source";
+
+"publisher-install-page" = "Open publisher site";
+"catalog-no-install-link" = "This source has no direct install link.";
+
+"source-options-expanded" = "Expanded";
+"source-options-collapsed" = "Collapsed";
+
+"suggested-apps" = "Suggested apps";
+
+"suggested-tracked" = "Tracked";
+
+"suggested-unavailable" = "Could not verify the app from its source. Try again.";
+
+"suggested-tools" = "Tools";
+
+"suggested-signing" = "Sideload & Signing";
+
+"suggested-social" = "Social Media";
+
+"suggested-entertainment" = "Entertainment & Car";
+
+"suggested-archived" = "Archived";
+
+"suggested-open-app-store" = "Open App Store";
+
+"suggested-featured" = "Featured apps";

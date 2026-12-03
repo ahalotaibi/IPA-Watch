@@ -277,3 +277,29 @@
 "ai-not-configured" = "بحث الذكاء الاصطناعي غير متاح لين يفعّله الناشر.";
 
 "find-source-card" = "لقّ لي المصدر";
+
+"publisher-install-page" = "افتح موقع الناشر";
+"catalog-no-install-link" = "المصدر ما وفّر رابط تثبيت مباشر.";
+
+"source-options-expanded" = "مفتوح";
+"source-options-collapsed" = "مطوي";
+
+"suggested-apps" = "تطبيقات مقترحة";
+
+"suggested-tracked" = "متابَع";
+
+"suggested-unavailable" = "ما قدرنا نتحقق من التطبيق من مصدره. حاول مرة ثانية.";
+
+"suggested-tools" = "أدوات";
+
+"suggested-signing" = "التثبيت والتوقيع";
+
+"suggested-social" = "التواصل الاجتماعي";
+
+"suggested-entertainment" = "الترفيه والسيارة";
+
+"suggested-archived" = "مؤرشف";
+
+"suggested-open-app-store" = "افتح App Store";
+
+"suggested-featured" = "أهم التطبيقات";

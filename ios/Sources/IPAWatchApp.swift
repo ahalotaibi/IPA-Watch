@@ -186,11 +186,11 @@ final class WatchStore: ObservableObject {
         if syncBadge { syncNotifications() }
     }
 
-    func add(_ input: String, installed: String, channel: ReleaseChannel) -> String? {
+    func add(_ input: String, installed: String, channel: ReleaseChannel, name: String? = nil) -> String? {
         guard let repo = repository(input) else { notice = "invalid"; return nil }
         guard !apps.contains(where: { $0.repo == repo }) else { notice = "duplicate"; return nil }
         notice = nil
-        var app = TrackedApp(repo: repo, installed: installed, latest: nil, channel: channel)
+        var app = TrackedApp(repo: repo, installed: installed, latest: nil, channel: channel, name: name)
         app.normalizeInstalled()
         apps.append(app)
         save()
@@ -226,8 +226,14 @@ final class WatchStore: ObservableObject {
     }
 
     func remove(_ id: String) {
-        apps.removeAll { $0.id == id }
+        guard !pending.contains(id), let index = apps.firstIndex(where: { $0.id == id }) else { return }
+        if let entry = apps[index].untrackedCatalogEntry {
+            apps[index] = entry
+        } else {
+            apps.remove(at: index)
+        }
         errors[id] = nil
+        sourceSuggestions[id] = nil
         save()
         if !apps.contains(where: \.monitorsUpdates) {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
@@ -240,13 +246,7 @@ final class WatchStore: ObservableObject {
         let removed = Set(apps.filter(\.inMyApps).map(\.id))
         apps = apps.compactMap { app in
             guard removed.contains(app.id) else { return app }
-            guard app.catalogGroup != nil else { return nil }
-            return TrackedApp(repo: "", installed: "", latest: app.latest, key: app.id,
-                              provider: .source, name: app.name, bundleId: app.bundleId,
-                              developerName: app.developerName, developerURL: app.developerURL,
-                              iconURL: app.iconURL, iconData: app.iconData, sourceURL: app.sourceURL,
-                              versionLayout: app.versionLayout, catalogID: app.catalogID,
-                              catalogLabel: app.catalogLabel, sourceEntryName: app.sourceEntryName)
+            return app.untrackedCatalogEntry
         }
         for id in removed {
             errors[id] = nil
@@ -775,6 +775,22 @@ final class WatchStore: ObservableObject {
         let tracked = named.filter { apps[$0].inMyApps }
         return tracked.first { apps[$0].canCheck } ?? tracked.first ??
             named.first { apps[$0].kind == .ipa } ?? (named.count == 1 ? named.first : nil)
+    }
+
+    func trackSuggestedApp(name: String, bundleID: String, source: URL) async -> Bool {
+        let identity = sourceVariant(bundleID, name)
+        if apps.contains(where: { $0.inMyApps && $0.catalogVariant == identity }) { return true }
+        guard let entries = try? await sources.read(source),
+              let entry = entries.first(where: { $0.catalogVariant == identity && $0.latest != nil }) else {
+            return false
+        }
+        if apps.contains(where: { $0.inMyApps && $0.catalogVariant == identity }) { return true }
+        _ = mergeSource([entry])
+        guard let match = apps.first(where: { $0.catalogGroup == entry.catalogGroup && $0.catalogVariant == identity }) else {
+            return false
+        }
+        trackApp(match.id)
+        return true
     }
 
     func trackApp(_ id: String) {

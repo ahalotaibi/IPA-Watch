@@ -69,6 +69,16 @@ struct TrackedApp: Identifiable, Codable {
     }
     var comparesOfficialVersion: Bool { officialStoreInstallation == true && canConfirmStoreInstallation }
     var canCheck: Bool { kind == .github || sourceURL != nil }
+    var untrackedCatalogEntry: TrackedApp? {
+        guard catalogGroup != nil else { return nil }
+        return TrackedApp(repo: "", installed: "", latest: latest, key: id,
+                          provider: .source, name: name, bundleId: bundleId,
+                          developerName: developerName, developerURL: developerURL,
+                          iconURL: iconURL, iconData: iconData, sourceURL: sourceURL,
+                          versionLayout: versionLayout, catalogID: catalogID,
+                          catalogLabel: catalogLabel, sourceEntryName: sourceEntryName)
+    }
+
     var inMyApps: Bool {
         isInstalled || trackedExplicit == true || monitorUpdates == true || kind == .github || kind == .website
     }

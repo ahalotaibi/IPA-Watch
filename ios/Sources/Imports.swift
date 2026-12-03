@@ -55,7 +55,7 @@ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -
             if filename.lowercased().hasSuffix(".ipa"), !isAppIPA(filename) { return nil }
             let manifest = ["json", "plist", "xml"].contains(download.pathExtension.lowercased())
             let asset = filename.lowercased().hasSuffix(".ipa") ? filename : name + ".ipa"
-            let website = (app["website"] as? String).flatMap { publicURL($0, base: url) }
+            let website = ((app["website"] ?? json["website"]) as? String).flatMap { publicURL($0, base: url) }
             let officialRyuk = url?.host == "source.ryuksign.com" &&
                 name.range(of: #"^RyukGram(?:$|\s*\()"#, options: [.regularExpression, .caseInsensitive]) != nil
             let notes = version["localizedDescription"] as? String ?? version["versionDescription"] as? String

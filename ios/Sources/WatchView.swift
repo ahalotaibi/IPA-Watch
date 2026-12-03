@@ -307,10 +307,191 @@ struct WatchView: View {
         }
     }
 
+    @State private var suggestedSearch = ""
+    @State private var openSuggestedGroups: Set<String> = ["suggested-featured"]
+    @State private var closedSuggestedSearchGroups: Set<String> = []
+    @State private var suggestedPending: String?
+    @State private var suggestedResult: String?
+    private let suggestedApps = [
+        ("WQFiles", "", "https://github.com/kolbicz/WQFiles"),
+        ("WQ Toolkit", "", "https://github.com/MchinaMd57764/WQToolkit"),
+        ("Regitela", "", "https://github.com/ichitaso/Regitela"),
+        ("Feather", "", "https://github.com/claration/Feather"),
+        ("SideInstaller", "", "https://github.com/FrizzleM/SideInstaller"),
+        ("SideStore", "", "https://github.com/SideStore/SideStore"),
+        ("StikDebug", "com.stik.stikdebug", "https://stikdebug.xyz/index.json"),
+        ("StikPair", "", "https://github.com/StikDebug/StikPair"),
+        ("GestaltX", "", "https://github.com/huamidev/GestaltX"),
+        ("LiveContainer", "", "https://github.com/LiveContainer/LiveContainer"),
+        ("ryP0", "", "https://github.com/Sami-Wali/ryP0"),
+        ("LCSign", "", ""),
+        ("ESign Reborn", "dev.esignreborn.app", "https://esignreborn.com/source.json"),
+        ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),
+        ("rootshell", "", "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662"),
+        ("iPadn", "", "https://github.com/mengangs/ipadn"),
+        ("iCTRL", "", "https://github.com/OpenMinis/iCTRL"),
+        ("Minis", "", ""),
+        ("iSH", "app.ish.iSH", "https://community-apps.sidestore.io/sidecommunity.json"),
+        ("iTorrent", "com.xitrix.iTorrent2", "https://community-apps.sidestore.io/sidecommunity.json"),
+        ("Stremio", "com.stremio.pal", "https://dl.strem.io/apple/altstore/source.json"),
+        ("VidGrab", "com.t4mag0.vidgrab", "https://iamjhe08.github.io/repo/vidgrab-source.json"),
+        ("Husk", "com.husk.app", "https://itslevii.dev/repo.json"),
+        ("ASJTok", "", "https://github.com/asjrx/ASJTok"),
+        ("BHTikTok", "", "https://github.com/BandarHL/BHTikTok"),
+        ("BHInstagram", "", "https://github.com/BandarHL/BHInstagram"),
+        ("BHTwitter", "", "https://github.com/BandarHL/BHTwitter"),
+        ("RyukGram", "com.burbn.instagram", "https://source.ryuksign.com/"),
+        ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")
+    ]
+
+    private let suggestedGroups = [
+        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "iPadn", "Minis", "iSH", "iTorrent", "VidGrab"]),
+        ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "ESign Reborn", "Husk"]),
+        ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
+        ("suggested-entertainment", ["Stremio", "CarCanvas"])
+    ]
+
+    private var suggestedAppsSection: some View {
+        let query = suggestedSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = suggestedApps.indices.filter { query.isEmpty || suggestedApps[$0].0.localizedCaseInsensitiveContains(query) }
+        let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]
+        let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
+        let categorized = query.isEmpty ? matches.filter { !featured.contains($0) } : matches
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("suggested-apps").font(.headline)
+            TextField("search-apps", text: $suggestedSearch)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: suggestedSearch) { _ in closedSuggestedSearchGroups.removeAll() }
+            if matches.isEmpty {
+                Text("catalog-search-empty").font(.caption).foregroundStyle(.secondary)
+            }
+            if query.isEmpty {
+                suggestedDisclosure("suggested-featured", entries: featured, searching: false)
+            }
+            ForEach(suggestedGroups.indices, id: \.self) { groupIndex in
+                let (title, names) = suggestedGroups[groupIndex]
+                let entries = categorized.filter { names.contains(suggestedApps[$0].0) }
+                if !entries.isEmpty {
+                    suggestedDisclosure(title, entries: entries, searching: !query.isEmpty)
+                }
+            }
+            if let suggestedResult { Text(LocalizedStringKey(suggestedResult)).font(.caption) }
+        }
+    }
+
+    private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> some View {
+        let expanded = searching ? !closedSuggestedSearchGroups.contains(title) : openSuggestedGroups.contains(title)
+        let accent = aurora ? palette.accent : Color.accentColor
+        let glow = aurora ? palette.secondary : accent
+        let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
+                      "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
+                      "suggested-entertainment": "play.rectangle"][title] ?? "square.grid.2x2"
+        let shape = RoundedRectangle(cornerRadius: 13)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                if searching {
+                    if expanded { closedSuggestedSearchGroups.insert(title) }
+                    else { closedSuggestedSearchGroups.remove(title) }
+                } else if expanded {
+                    openSuggestedGroups.remove(title)
+                } else {
+                    openSuggestedGroups.insert(title)
+                }
+            } label: {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 32, height: 32)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                    Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(entries.count.formatted())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(expanded ? accent : .secondary)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 52)
+                .background {
+                    shape.fill(LinearGradient(colors: [accent.opacity(expanded ? 0.23 : 0.10),
+                                                       glow.opacity(expanded ? 0.14 : 0.05)],
+                                              startPoint: .leading, endPoint: .trailing))
+                }
+                .overlay { shape.strokeBorder(accent.opacity(expanded ? 0.62 : 0.26)) }
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+            if expanded {
+                ForEach(entries, id: \.self) { index in
+                    suggestedAppRow(index)
+                        .padding(.horizontal, 10)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func suggestedAppRow(_ index: Int) -> some View {
+        let (name, bundleID, source) = suggestedApps[index]
+        if let url = publicURL(source), isAppStoreURL(url) {
+            HStack {
+                Text(name)
+                Spacer()
+                Link("suggested-open-app-store", destination: url)
+                    .buttonStyle(.bordered)
+            }
+        } else if let url = publicURL(source) {
+            let repo = url.host == "github.com" ? repository(source) : nil
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name)
+                    Link(url.host ?? source, destination: url).font(.caption)
+                }
+                Spacer()
+                if repo == "stikdebug/stikpair" {
+                    Text("suggested-archived").font(.caption).foregroundStyle(.secondary)
+                } else if suggestedPending == name {
+                    ProgressView()
+                } else if store.apps.contains(where: { app in app.inMyApps && (repo.map { app.repo == $0 } ?? (app.catalogVariant == sourceVariant(bundleID, name))) }) {
+                    Text("suggested-tracked").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button("track-app") {
+                        suggestedPending = name
+                        suggestedResult = nil
+                        Task {
+                            if let repo {
+                                if let id = store.add(repo, installed: "", channel: .stable, name: name) {
+                                    await store.check(id)
+                                }
+                            } else if !(await store.trackSuggestedApp(name: name, bundleID: bundleID, source: url)) {
+                                suggestedResult = "suggested-unavailable"
+                            }
+                            suggestedPending = nil
+                        }
+                    }.buttonStyle(.bordered).disabled(suggestedPending != nil)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name)
+                Text("no-discovery-match").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var addPage: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    addCard { suggestedAppsSection }
                     addCard { addSection }
                     addCard { importSection }
                 }
@@ -873,8 +1054,21 @@ struct WatchView: View {
                 Button("find-source-card") { openDiscovery(app.id) }.buttonStyle(.borderless)
             } else if let release = app.release, app.hasUpdate {
                 let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
-                if let asset = assets.first(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
+                if let asset = assets.first(where: {
+                    isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil &&
+                    (app.repo != "livecontainer/livecontainer" || $0.name.lowercased() == "livecontainer.ipa") &&
+                    (app.repo != "asjrx/asjtok" || !$0.name.lowercased().hasSuffix("-plugins.ipa")) &&
+                    (app.repo != "mengangs/ipadn" || !$0.name.lowercased().contains("-lite-"))
+                }) {
                     downloadButton(asset, appID: app.id, version: release.tag, simple: true)
+                } else if app.kind == .source || release.source == "source" {
+                    if release.url != app.sourceURL,
+                       !["json", "plist", "xml"].contains(release.url.pathExtension.lowercased()),
+                       publicURL(release.url.absoluteString) != nil {
+                        Link("publisher-install-page", destination: release.url).buttonStyle(.borderless)
+                    } else {
+                        Text("catalog-no-install-link").font(.caption).foregroundStyle(.secondary)
+                    }
                 } else if publicURL(release.url.absoluteString) != nil {
                     Link("update", destination: release.url).buttonStyle(.borderless)
                 }
@@ -970,15 +1164,28 @@ struct WatchView: View {
             }
             Text("update-source-heading").font(.headline)
             if app.canCheck {
-                DisclosureGroup(isExpanded: Binding(
-                    get: { openUpdateSources.contains(app.id) },
-                    set: { if $0 { openUpdateSources.insert(app.id) } else { openUpdateSources.remove(app.id) } }
-                )) {
-                    sourceOptions(app)
+                let expanded = openUpdateSources.contains(app.id)
+                Button {
+                    field = nil
+                    if expanded { openUpdateSources.remove(app.id) }
+                    else { openUpdateSources.insert(app.id) }
                 } label: {
-                    Label(app.repo.isEmpty ? (app.sourceURL?.host ?? app.catalogTitle) : app.repo,
-                          systemImage: app.origin.icon)
+                    HStack(spacing: 10) {
+                        Label(app.repo.isEmpty ? (app.sourceURL?.host ?? app.catalogTitle) : app.repo,
+                              systemImage: app.origin.icon)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("ipa-watch-source-options")
+                .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+                if expanded { sourceOptions(app) }
             } else {
                 sourceOptions(app)
             }
