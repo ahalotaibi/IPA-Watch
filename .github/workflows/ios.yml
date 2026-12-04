@@ -51,7 +51,7 @@ jobs:
             OTHER_LDFLAGS='-lidevice_ffi -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation'
           app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
           test -x "$app/IPAWatch"
-          cp "$library/LICENSE.txt" "$app/idevice-LICENSE.txt"
+          test -f "$app/idevice-LICENSE.txt"
           LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
           grep -Fq 'https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/' "$RUNNER_TEMP/ipa-watch-strings.txt"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 33
