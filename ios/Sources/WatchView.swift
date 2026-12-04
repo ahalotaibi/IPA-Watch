@@ -1959,65 +1959,79 @@ private struct WatchBackup: FileDocument {
 private struct InstalledVersionEditor: View {
     let app: TrackedApp
     let save: (String, String, String, String) -> String?
-    @State private var draft: Values?
+    @State private var draft = Values()
+    @State private var editing = false
     @State private var error: String?
     @State private var saved = false
     @FocusState private var focused: String?
 
     private struct Values {
-        var version: String
-        var build: String
-        var tweak: String
-        var tweakBuild: String
+        var version = ""
+        var build = ""
+        var tweak = ""
+        var tweakBuild = ""
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let draft = Binding($draft) {
-                editorField(app.tracksTweak ? "base-installed" : "installed", text: draft.version)
-                editorField("installed-build", text: draft.build)
-                if app.tracksTweak {
-                    editorField("tweak-installed", text: draft.tweak)
-                    editorField("tweak-build", text: draft.tweakBuild)
+            Button {
+                saved = false
+                error = nil
+                draft = Values(version: app.installed, build: app.installedBuild ?? "",
+                               tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? "")
+                editing = true
+            } label: {
+                let version = app.installedVersionLabel
+                let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("edit")
+                    if !version.isEmpty {
+                        Text(build.map { version + " (" + $0 + ")" } ?? version)
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text(LocalizedStringKey(app.isInstalled ? "installed-unknown" : "installed-version-help"))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                HStack {
-                    Button("version-save") { commit() }.buttonStyle(.borderedProminent)
-                    Button("version-cancel", role: .cancel) {
-                        focused = nil
-                        self.draft = nil
-                        error = nil
-                    }.buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }.buttonStyle(.borderless)
+                .accessibilityIdentifier("ipa-watch-edit-version")
+            if saved {
+                Text("version-saved").font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-version-saved")
+            }
+        }
+        .sheet(isPresented: $editing) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        editorField(app.tracksTweak ? "base-installed" : "installed", text: $draft.version)
+                        editorField("installed-build", text: $draft.build)
+                        if app.tracksTweak {
+                            editorField("tweak-installed", text: $draft.tweak)
+                            editorField("tweak-build", text: $draft.tweakBuild)
+                        }
+                        if let error {
+                            Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
+                                .accessibilityIdentifier("ipa-watch-version-error")
+                        }
+                    }.padding()
                 }
-                if let error {
-                    Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
-                        .accessibilityIdentifier("ipa-watch-version-error")
-                }
-            } else {
-                Button {
-                    saved = false
-                    draft = Values(version: app.installed, build: app.installedBuild ?? "",
-                                   tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? "")
-                } label: {
-                    let version = app.installedVersionLabel
-                    let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("edit")
-                        if !version.isEmpty {
-                            Text(build.map { version + " (" + $0 + ")" } ?? version)
-                                .foregroundStyle(.primary)
-                        } else {
-                            Text(LocalizedStringKey(app.isInstalled ? "installed-unknown" : "installed-version-help"))
-                                .foregroundStyle(.secondary)
+                .navigationTitle(Text("edit"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("version-cancel", role: .cancel) {
+                            focused = nil
+                            editing = false
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }.buttonStyle(.borderless)
-                    .accessibilityIdentifier("ipa-watch-edit-version")
-                if saved {
-                    Text("version-saved").font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("ipa-watch-version-saved")
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("version-save") { commit() }
+                    }
                 }
             }
+            .interactiveDismissDisabled()
         }
     }
 
@@ -2055,15 +2069,14 @@ private struct InstalledVersionEditor: View {
     }
 
     private func commit() {
-        guard let draft else { return }
         if let reason = save(draft.version, draft.build, draft.tweak, draft.tweakBuild) {
             error = reason
             return
         }
         focused = nil
-        self.draft = nil
         error = nil
         saved = true
+        editing = false
     }
 }
 
