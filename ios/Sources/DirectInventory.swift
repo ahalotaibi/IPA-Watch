@@ -9,7 +9,7 @@ enum DirectInventoryError: String, Error {
 enum DirectInventory {
     static func records(from plists: [[String: Any]]) -> [InstalledAppRecord] {
         var seen = Set<String>()
-        return plists.compactMap { info in
+        let records: [InstalledAppRecord] = plists.compactMap { info in
             guard info["ProfileValidated"] != nil,
                   let raw = info["CFBundleIdentifier"] as? String,
                   let bundle = WatchStore.validSearchBundleID(raw) else { return nil }
@@ -20,12 +20,33 @@ enum DirectInventory {
                   seen.insert(bundle.lowercased()).inserted else { return nil }
             let name = [info["CFBundleDisplayName"], info["CFBundleName"]]
                 .compactMap { $0 as? String }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            return InstalledAppRecord(bundleIdentifier: bundle, originalBundleIdentifier: nil,
+            return InstalledAppRecord(bundleIdentifier: bundle, originalBundleIdentifier: originalBundle(bundle, entitlements: entitlements),
                                       name: name ?? bundle,
                                       installedVersion: VersionParts(info["CFBundleShortVersionString"] as? String ?? "")?.version,
                                       installedBuildVersion: buildNumber(info["CFBundleVersion"]),
                                       installedTweakVersion: nil, installedTweakBuildVersion: nil)
+        }
+        let byOriginal = Dictionary(grouping: records) { $0.bundleId.lowercased() }
+        return records.map { record in
+            guard record.originalBundleIdentifier != nil,
+                  byOriginal[record.bundleId.lowercased(), default: []].count > 1 else { return record }
+            return InstalledAppRecord(bundleIdentifier: record.bundleIdentifier, originalBundleIdentifier: nil,
+                                      name: record.name, installedVersion: record.installedVersion,
+                                      installedBuildVersion: record.installedBuildVersion,
+                                      installedTweakVersion: record.installedTweakVersion,
+                                      installedTweakBuildVersion: record.installedTweakBuildVersion)
         }.sorted { ($0.name ?? $0.bundleId).localizedStandardCompare($1.name ?? $1.bundleId) == .orderedAscending }
+    }
+
+    private static func originalBundle(_ signed: String, entitlements: [String: Any]?) -> String? {
+        guard let team = entitlements?["com.apple.developer.team-identifier"] as? String,
+              team.range(of: #"^[A-Z0-9]{10}$"#, options: .regularExpression) != nil,
+              entitlements?["application-identifier"] as? String == team + "." + signed else { return nil }
+        let suffix = "." + team
+        guard signed.hasSuffix(suffix) else { return nil }
+        var original = String(signed.dropLast(suffix.count))
+        if original.hasPrefix(team + ".") { original.removeFirst(team.count + 1) }
+        return WatchStore.validSearchBundleID(original)
     }
 }
 

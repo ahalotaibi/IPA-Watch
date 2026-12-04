@@ -89,6 +89,9 @@
 "about-settings" = "حول التطبيق";
 "app-version" = "إصدار التطبيق";
 "aurora-theme" = "ثيم أورورا";
+"theme-selection" = "الثيم";
+"theme-system" = "النظام";
+"theme-midnight-halo" = "ميدنايت هالو";
 "github-settings" = "GitHub";
 "notification-settings" = "التنبيهات والتحديثات";
 "notifications-not-requested" = "لم يُطلب إذن التنبيهات بعد.";
@@ -369,6 +372,7 @@
 "scan-shortcut-open-app" = "افتح الاختصارات";
 "scan-shortcut-try" = "شغّل الاختصار اللي ضبطته";
 "direct-scan-vpn" = "شغّل LocalDevVPN قبل الفحص.";
+"direct-scan-cellular-hint" = "على 5G أو بيانات الجوال؟ شغّل وضع الطيران مؤقتًا، وخلّ الواي فاي مطفّي وLocalDevVPN متصل. ارجع وافحص، وبعد ما تطلع القائمة طفّ وضع الطيران قبل متابعة التطبيقات عشان يبدأ البحث عن مصادرها.";
 "direct-scan-setup-title" = "إعداد الفحص أول مرة";
 "direct-scan-setup-message" = "صدّر ملف Remote Pairing لهالآيفون من SideInstaller واحفظه في الملفات. اختَر الملف هنا مرة وحدة، وبعدها زر الفحص يفحص داخل IPA Watch.";
 "direct-scan-pairing" = "اختر ملف الاقتران";
@@ -393,3 +397,4 @@
 "inventory-deselect-all" = "إلغاء تحديد الكل";
 "pairing-incomplete" = "الاقتران ما اكتمل. تأكد من إذن الشبكة المحلية وحاول مرة ثانية.";
 "apps-needing-source %lld" = "يحتاج تجهيز (%lld)";
+"combined-nightly-asset-missing" = "إصدار Nightly الرسمي ما فيه ملف IPA مدمج لـLiveContainer وSideStore.";

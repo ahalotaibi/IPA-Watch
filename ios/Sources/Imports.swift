@@ -111,6 +111,7 @@ struct IPAMetadata {
     var developerName: String? = nil
     var developerURL: URL? = nil
     var commit: String? = nil
+    var combinedLiveContainer = false
 
     static func read(_ url: URL) throws -> IPAMetadata {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -159,8 +160,16 @@ struct IPAMetadata {
             .map { String($0.prefix(170)) }
         let website = (plist["DeveloperWebsite"] as? String ?? plist["Homepage"] as? String)
             .flatMap { publicURL(String($0.prefix(500))) }
+        let frameworkPath = folder + "Frameworks/SideStoreApp.framework/Info.plist"
+        var combined = false
+        if bundle == "com.kdt.livecontainer", let framework = archive[frameworkPath],
+           let data = try? extract(archive, framework, limit: 2 * 1024 * 1024),
+           let nested = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] {
+            combined = nested["CFBundleIdentifier"] as? String == "com.SideStore.SideStore"
+        }
         return IPAMetadata(name: name, bundleId: bundle, version: version?.isEmpty == false ? version : nil,
-                           build: build, icon: icon, developerName: developer, developerURL: website, commit: packageCommit(plist))
+                           build: build, icon: icon, developerName: developer, developerURL: website,
+                           commit: packageCommit(plist), combinedLiveContainer: combined)
     }
 
     private static func iconStem(_ name: String) -> String {

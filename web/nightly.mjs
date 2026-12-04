@@ -15,6 +15,40 @@ export function rollingVersion(value) {
   return typeof value === 'string' ? value.trim().replace(/-(?:release|nightly)$/i, '') : '';
 }
 
+export function isCombinedLiveContainer(app) {
+  return app.preferredIPAName === 'LiveContainer+SideStore.ipa' ||
+    /livecontainer.*sidestore/i.test(app.name ?? '') || app.sourceURL?.endsWith('/apps_ss_lc.json');
+}
+
+export function isCombinedNightlyIPA(value) {
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://github.com' && !url.search && !url.hash &&
+      decodeURIComponent(url.pathname) === '/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa';
+  } catch { return false; }
+}
+
+export async function verifyCombinedNightly(release, readPackage, localPackage = null) {
+  const asset = release?.assets?.find(candidate => isCombinedNightlyIPA(candidate.url));
+  if (!asset) throw new Error('combinedAssetMissing');
+  const expectedDigest = asset.digest;
+  const metadata = localPackage?.digest === expectedDigest && /^sha256:[a-f0-9]{64}$/i.test(expectedDigest ?? '')
+    ? localPackage : await readPackage(asset.url);
+  if (metadata?.bundleId !== 'com.kdt.livecontainer' || metadata.preferredIPAName !== 'LiveContainer+SideStore.ipa') {
+    throw new Error('combinedIdentityMismatch');
+  }
+  if (!metadata.importedVersion || !metadata.importedBuild) throw new Error('combinedMetadataMissing');
+  return { ...release, assets: [asset], rolling: {
+    combinedVerified: true, assetURL: asset.url, fingerprint: expectedDigest ?? String(asset.assetID ?? ''),
+    commit: metadata.importedCommit, version: metadata.importedVersion, build: metadata.importedBuild
+  } };
+  if (!metadata.importedVersion || !metadata.importedBuild) throw new Error('combinedVersionMissing');
+  return { ...release, channel: 'nightly', assets: [asset], combinedVerified: true, rolling: {
+    assetURL: asset.url, fingerprint: asset.digest || String(asset.assetID ?? '') || null,
+    version: metadata.importedVersion, build: metadata.importedBuild, commit: metadata.importedCommit
+  } };
+}
+
 function field(notes, key, pattern) {
   const lines = (notes ?? '').split(/\r?\n/);
   for (const line of lines) {

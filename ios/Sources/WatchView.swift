@@ -37,8 +37,22 @@ struct WatchView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.openURL) private var openURL
-    @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
-    @AppStorage("ipa-watch-aurora") private var aurora = true
+    @AppStorage("ipa-watch-palette") private var auroraPalette = AuroraPalette.aurora
+    @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
+    @AppStorage("ipa-watch-theme") private var themeSelection = ""
+
+    private var theme: WatchTheme { WatchTheme(rawValue: themeSelection) ?? (legacyAuroraEnabled ? .aurora : .system) }
+    private var usesCustomTheme: Bool { theme != .system }
+    private var palette: AuroraPalette { theme == .midnightHalo ? .aurora : auroraPalette }
+
+    @ViewBuilder
+    private var themeBackground: some View {
+        switch theme {
+        case .system: EmptyView()
+        case .aurora: AuroraBackground(palette: palette)
+        case .midnightHalo: MidnightHaloBackground()
+        }
+    }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
@@ -93,6 +107,7 @@ struct WatchView: View {
     @State private var manualResults: [DiscoveryCandidate]?
     @State private var validatingManualSource = false
     @State private var manualIdentityMismatch = false
+    @State private var manualValidationError: String?
     @State private var selectedManualSource: URL?
     @State private var focusDiscovery: DiscoveryCandidate?
     @State private var pendingUnlink: String?
@@ -129,8 +144,8 @@ struct WatchView: View {
                 }
             }
         }
-        .tint(aurora ? palette.accent : .accentColor)
-        .preferredColorScheme(aurora ? .dark : nil)
+        .tint(usesCustomTheme ? palette.accent : .accentColor)
+        .preferredColorScheme(usesCustomTheme ? .dark : nil)
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
             #if IPA_WATCH_DIRECT_SCAN
@@ -357,7 +372,7 @@ struct WatchView: View {
                         in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(page == target ? (aurora ? palette.accent : Color.accentColor) : Color.secondary)
+        .foregroundStyle(page == target ? (usesCustomTheme ? palette.accent : Color.accentColor) : Color.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(count > 0 ? count.formatted() : ""))
@@ -374,12 +389,12 @@ struct WatchView: View {
                 trackedSection
             }
             .searchable(text: $search, prompt: Text("search-apps"))
-            .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground(palette: palette) } }
+            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("IPA Watch")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("refresh") {
@@ -434,6 +449,7 @@ struct WatchView: View {
         ("iTorrent", "com.xitrix.iTorrent2", "https://github.com/XITRIX/iTorrent"),
         ("Stremio", "com.stremio.pal", "https://dl.strem.io/apple/altstore/source.json"),
         ("VidGrab", "com.t4mag0.vidgrab", "https://iamjhe08.github.io/repo/vidgrab-source.json"),
+        ("Mori", "com.mori.downloader", "https://github.com/coflyn/Mori"),
         ("Husk", "com.husk.app", "https://itslevii.dev/repo.json"),
         ("ASJTok", "", "https://github.com/asjrx/ASJTok"),
         ("BHTikTok", "", "https://github.com/BandarHL/BHTikTok"),
@@ -444,7 +460,7 @@ struct WatchView: View {
     ]
 
     private let suggestedGroups = [
-        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "iPadn", "Minis", "iSH", "iTorrent", "VidGrab"]),
+        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "iPadn", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
         ("suggested-entertainment", ["Stremio", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
@@ -466,7 +482,7 @@ struct WatchView: View {
         } else { visible = matches }
         return VStack(alignment: .leading, spacing: 7) {
             Text("suggested-apps").font(.subheadline.weight(.semibold))
-                .foregroundStyle(aurora ? palette.accent : Color.accentColor)
+                .foregroundStyle(usesCustomTheme ? palette.accent : Color.accentColor)
             TextField("search-apps", text: $suggestedSearch)
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
@@ -509,7 +525,7 @@ struct WatchView: View {
 
     private func suggestedFilter(_ title: String, value: String?) -> some View {
         let selected = selectedSuggestedGroup == value
-        let accent = aurora ? palette.accent : Color.accentColor
+        let accent = usesCustomTheme ? palette.accent : Color.accentColor
         return Button {
             selectedSuggestedGroup = value
             closedSuggestedSearchGroups.removeAll()
@@ -528,8 +544,8 @@ struct WatchView: View {
 
     private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> some View {
         let expanded = searching ? !closedSuggestedSearchGroups.contains(title) : openSuggestedGroups.contains(title)
-        let accent = aurora ? palette.accent : Color.accentColor
-        let glow = aurora ? palette.secondary : accent
+        let accent = usesCustomTheme ? palette.accent : Color.accentColor
+        let glow = usesCustomTheme ? palette.secondary : accent
         let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
                       "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
                       "suggested-entertainment": "play.rectangle"][title] ?? "square.grid.2x2"
@@ -601,7 +617,7 @@ struct WatchView: View {
         let repo = repository(source) ?? ""
         let iconURL = suggestedCatalogIcons[name].flatMap { publicURL($0) }
             ?? TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL
-        let accent = aurora ? palette.accent : Color.accentColor
+        let accent = usesCustomTheme ? palette.accent : Color.accentColor
         return ZStack {
             RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.14))
             Image(systemName: "app").font(.system(size: 15, weight: .semibold)).foregroundStyle(accent)
@@ -698,7 +714,7 @@ struct WatchView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if aurora && !reduceTransparency {
+                    if usesCustomTheme && !reduceTransparency {
                         suggestedAppsSection.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         addCard { suggestedAppsSection }
@@ -712,11 +728,11 @@ struct WatchView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
-            .background { if aurora { AuroraBackground(palette: palette) } }
+            .background { themeBackground }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
             .alert("suggested-installed-title", isPresented: $showSuggestedVersion) {
                 TextField("installed", text: $suggestedVersion)
                     .textInputAutocapitalization(.never)
@@ -749,12 +765,18 @@ struct WatchView: View {
         NavigationStack {
             List {
                 Section("appearance-settings") {
-                    Toggle("aurora-theme", isOn: $aurora)
-                    Picker("theme-color", selection: $palette) {
-                        ForEach(AuroraPalette.allCases, id: \.self) { option in
-                            Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
+                    Picker("theme-selection", selection: Binding(get: { theme }, set: { themeSelection = $0.rawValue })) {
+                        Text("theme-system").tag(WatchTheme.system)
+                        Text("palette-aurora").tag(WatchTheme.aurora)
+                        Text("theme-midnight-halo").tag(WatchTheme.midnightHalo)
+                    }
+                    if theme == .aurora {
+                        Picker("theme-color", selection: $auroraPalette) {
+                            ForEach(AuroraPalette.allCases, id: \.self) { option in
+                                Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
+                            }
                         }
-                    }.disabled(!aurora)
+                    }
                 }.listRowBackground(cardBackground)
                 notificationSection.listRowBackground(cardBackground)
                 #if IPA_WATCH_DIRECT_SCAN
@@ -790,11 +812,11 @@ struct WatchView: View {
                 }.listRowBackground(cardBackground)
                 aboutSection.listRowBackground(cardBackground)
             }
-            .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground(palette: palette) } }
+            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
             .navigationTitle("settings")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
             .confirmationDialog("reset-my-apps", isPresented: $confirmingTrackedReset, titleVisibility: .visible) {
                 Button("reset-my-apps", role: .destructive) {
                     store.resetTrackedApps()
@@ -814,11 +836,11 @@ struct WatchView: View {
     }
 
     private var navigationBarBackground: Color {
-        aurora ? palette.bar : Color(uiColor: .systemBackground)
+        usesCustomTheme ? palette.bar : Color(uiColor: .systemBackground)
     }
 
     private var cardBackground: Color? {
-        guard aurora else { return nil }
+        guard usesCustomTheme else { return nil }
         return reduceTransparency ? palette.card : palette.card.opacity(0.56)
     }
 
@@ -935,6 +957,7 @@ struct WatchView: View {
             #endif
             Text("direct-scan-vpn").font(.caption).foregroundStyle(.secondary)
             #if IPA_WATCH_DIRECT_SCAN
+            Text("direct-scan-cellular-hint").font(.caption).foregroundStyle(.secondary)
             if !DirectInventory.hasPairing {
                 if #available(iOS 27.0, *) {
                     Text("pairing-device-first").font(.caption).foregroundStyle(.secondary)
@@ -1218,8 +1241,8 @@ struct WatchView: View {
                         if list == .installed { removableAppRow(app) }
                         else { appRow(app) }
                     }
-                    .listRowBackground(aurora ? Color.clear : nil)
-                    .listRowSeparator(aurora ? .hidden : .automatic)
+                    .listRowBackground(usesCustomTheme ? Color.clear : nil)
+                    .listRowSeparator(usesCustomTheme ? .hidden : .automatic)
                     .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                 }
             }
@@ -1597,15 +1620,15 @@ struct WatchView: View {
             .buttonStyle(.borderless)
             }
         }
-        .padding(.horizontal, aurora ? 12 : 0)
-        .padding(.vertical, aurora ? 12 : 5)
+        .padding(.horizontal, usesCustomTheme ? 12 : 0)
+        .padding(.vertical, usesCustomTheme ? 12 : 5)
         .background {
             if let background = cardBackground {
                 shape.fill(background)
             }
         }
         .overlay {
-            if aurora {
+            if usesCustomTheme {
                 shape.strokeBorder(
                     LinearGradient(colors: [palette.accent.opacity(0.48), palette.secondary.opacity(0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -1657,7 +1680,7 @@ struct WatchView: View {
             }
             .navigationTitle("scan-installed")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 #if IPA_WATCH_DIRECT_SCAN
                 if directInventory {
@@ -1829,6 +1852,7 @@ struct WatchView: View {
         manualRequest = UUID()
         manualResults = nil
         manualIdentityMismatch = false
+        manualValidationError = nil
         selectedManualSource = nil
         validatingManualSource = false
         sourceConflict = false
@@ -1841,9 +1865,11 @@ struct WatchView: View {
         let input = discoveryInput
         let channel = manualChannel
         Task {
-            let results = await store.validateUpdateSource(id, input: input, channel: channel)
+            let validation = await store.validateUpdateSource(id, input: input, channel: channel)
+            let results = validation.results
             guard manualRequest == request, presentation?.id == "manual-source:" + id else { return }
-            if results.isEmpty {
+            manualValidationError = validation.error
+            if results.isEmpty && validation.error == nil {
                 let mismatch = await store.manualWebsiteIdentityMismatch(id, input: input)
                 guard manualRequest == request, presentation?.id == "manual-source:" + id else { return }
                 manualIdentityMismatch = mismatch
@@ -1867,7 +1893,9 @@ struct WatchView: View {
                 if validatingManualSource { ProgressView("validating-source") }
                 if sourceConflict { Text("source-conflict") }
                 if let manualResults {
-                    if manualResults.isEmpty { Text(LocalizedStringKey(manualIdentityMismatch ? "manual-source-mismatch" : "manual-source-failed")) }
+                    if manualResults.isEmpty {
+                        Text(LocalizedStringKey(manualValidationError ?? (manualIdentityMismatch ? "manual-source-mismatch" : "manual-source-failed")))
+                    }
                     ForEach(manualResults) { candidate in
                         Button { selectedManualSource = candidate.url } label: {
                             VStack(alignment: .leading) {
@@ -2249,6 +2277,44 @@ struct WatchView: View {
         }
     }
 
+}
+
+private enum WatchTheme: String, Hashable {
+    case system, aurora, midnightHalo
+}
+
+private struct MidnightHaloBackground: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                halos(phase: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: scenePhase != .active)) { timeline in
+                    let phase = timeline.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: 42) * 2 * Double.pi / 42
+                    halos(phase: phase)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func halos(phase: Double) -> some View {
+        ZStack {
+            Color(red: 0.027, green: 0.043, blue: 0.098)
+            RadialGradient(colors: [Color(red: 0.20, green: 0.42, blue: 0.90).opacity(0.31), .clear],
+                           center: UnitPoint(x: 0.04 + 0.08 * sin(phase), y: 0.16 + 0.13 * cos(phase)),
+                           startRadius: 8, endRadius: 340)
+            RadialGradient(colors: [Color(red: 0.53, green: 0.30, blue: 0.93).opacity(0.33), .clear],
+                           center: UnitPoint(x: 0.98 + 0.08 * cos(phase), y: 0.76 + 0.14 * sin(phase)),
+                           startRadius: 6, endRadius: 360)
+        }
+    }
 }
 
 private enum AuroraPalette: String, CaseIterable {

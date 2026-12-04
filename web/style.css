@@ -100,6 +100,35 @@ li p { margin: .65rem 0; }
     animation: aurora-drift 24s ease-in-out infinite alternate;
   }
 }
+:root[data-palette="midnight-halo"] {
+  color-scheme: dark;
+  --page: #070b19;
+  --surface: #111a2d;
+  --text: #e9f1ff;
+  --border: #425374;
+  --link: #a6c7ff;
+  --update: #ffca78;
+}
+:root[data-palette="midnight-halo"] body { isolation: isolate; }
+:root[data-palette="midnight-halo"] body::before {
+  content: '';
+  position: fixed;
+  inset: -10%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 11% 25%, #3671e255, transparent 37%),
+    radial-gradient(ellipse at 91% 76%, #8750ee59, transparent 40%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-palette="midnight-halo"] body::before {
+    animation: midnight-halo-drift 42s ease-in-out infinite alternate;
+  }
+}
+@keyframes midnight-halo-drift {
+  from { transform: translate(0, 0); }
+  to { transform: translate(3%, -6%); }
+}
 .bottom-nav { position: fixed; inset-inline: 0; z-index: 2; }
 main { margin-bottom: 6rem; }
 

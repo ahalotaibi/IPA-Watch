@@ -670,3 +670,17 @@ test('automatic source linking requires one verified release for the installed i
   }
   assert.equal(verifiedAutomaticSource(app, [source, { ...source, url: 'https://example.com/source.json' }]), null);
 });
+test('combined Nightly accepts an encoded official asset and rejects standalone metadata', async () => {
+  const { verifyCombinedNightly } = await import('../web/nightly.mjs');
+  const url = 'https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer%2BSideStore.ipa';
+  const release = { channel: 'nightly', assets: [{ url, assetID: 37 }] };
+  const metadata = { bundleId: 'com.kdt.livecontainer', importedVersion: '3.8.14',
+    importedBuild: '3.8.14', importedCommit: 'f7965ef' };
+  await assert.rejects(verifyCombinedNightly(release, async () => metadata), /combinedIdentityMismatch/);
+  const checked = await verifyCombinedNightly(release, async () => ({
+    ...metadata, preferredIPAName: 'LiveContainer+SideStore.ipa'
+  }));
+  assert.equal(checked.rolling.version, '3.8.14');
+  assert.equal(checked.rolling.build, '3.8.14');
+  assert.equal(checked.rolling.assetURL, url);
+});

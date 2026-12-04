@@ -632,12 +632,18 @@ final class WatchStore: ObservableObject {
         return results.isEmpty ? "ai-no-results" : nil
     }
 
-    func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> [DiscoveryCandidate] {
+    func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> (results: [DiscoveryCandidate], error: String?) {
         guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              var app = apps.first(where: { $0.id == id }) else { return [] }
+              var app = apps.first(where: { $0.id == id }) else { return ([], nil) }
+        if TrackedApp.isCombinedNightlyIPA(publicURL(input)) ||
+            app.isCombinedLiveContainer && repository(input) == "livecontainer/livecontainer" {
+            do {
+                return ([try await discovery.combinedNightlyCandidate(app, websites: websites, releases: client)], nil)
+            } catch { return ([], ipaVerificationReason(error)) }
+        }
         app.channel = channel
-        return await discovery.find(app, items: apps, input: input, catalogs: sources,
-                                    websites: websites, releases: client)
+        return (await discovery.find(app, items: apps, input: input, catalogs: sources,
+                                     websites: websites, releases: client), nil)
     }
 
     func manualWebsiteIdentityMismatch(_ id: String, input: String) async -> Bool {
@@ -680,7 +686,10 @@ final class WatchStore: ObservableObject {
         }
         app.key = id
         app.provider = candidate.kind
-        if candidate.kind == .github, let channel { app.channel = channel }
+        if candidate.kind == .github, let selected = candidate.release?.channel ?? channel { app.channel = selected }
+        if TrackedApp.isCombinedNightlyIPA(candidate.release?.rolling?.assetURL) {
+            app.preferredIPAName = "LiveContainer+SideStore.ipa"
+        }
         app.repo = candidate.repo ?? ""
         if app.isRyukGramRepository { app.versionLayout = "split" }
         app.sourceDisplayName = candidate.name
@@ -767,6 +776,11 @@ final class WatchStore: ObservableObject {
             let index: Int
             if let match = installationMatch(bundleID: id, name: entry.name) ?? apps.firstIndex(where: { $0.id == key }) {
                 index = match
+            } else if entry.originalBundleIdentifier != nil,
+                      let match = installationMatch(bundleID: entry.bundleIdentifier, name: entry.name),
+                      !apps[match].canCheck, apps[match].bundleId == entry.bundleIdentifier {
+                index = match
+                apps[index].bundleId = id
             } else {
                 index = apps.count
                 apps.append(TrackedApp(repo: "", installed: "", latest: nil, key: key,
@@ -967,7 +981,10 @@ final class WatchStore: ObservableObject {
     }
 
     private func mergeIPA(_ metadata: IPAMetadata) -> String {
-        if let index = installationMatch(bundleID: metadata.bundleId, name: metadata.name) {
+        let matched = metadata.bundleId == "com.kdt.livecontainer"
+            ? apps.firstIndex { $0.bundleId == metadata.bundleId && $0.isCombinedLiveContainer == metadata.combinedLiveContainer }
+            : installationMatch(bundleID: metadata.bundleId, name: metadata.name)
+        if let index = matched {
             apps[index].officialStoreInstallation = nil
             apps[index].importedName = metadata.name
             apps[index].importedBundleId = metadata.bundleId
@@ -978,14 +995,17 @@ final class WatchStore: ObservableObject {
             apps[index].iconData = apps[index].iconData ?? metadata.icon
             apps[index].developerName = apps[index].developerName ?? metadata.developerName
             apps[index].developerURL = apps[index].developerURL ?? metadata.developerURL
+            if metadata.combinedLiveContainer { apps[index].preferredIPAName = "LiveContainer+SideStore.ipa" }
             return apps[index].id
         }
-        let id = "ipa:" + sourceVariant(metadata.bundleId, metadata.name)
+        let name = metadata.combinedLiveContainer ? "LiveContainer + SideStore" : metadata.name
+        let id = "ipa:" + sourceVariant(metadata.bundleId, name)
         apps.append(TrackedApp(repo: "", installed: "", latest: nil, channel: .stable,
-                               key: id, provider: .ipa, name: metadata.name, bundleId: metadata.bundleId,
+                               key: id, provider: .ipa, name: name, bundleId: metadata.bundleId,
                                developerName: metadata.developerName, developerURL: metadata.developerURL,
                                iconData: metadata.icon, importedVersion: metadata.version, importedBuild: metadata.build,
                                importedCommit: metadata.commit))
+        if metadata.combinedLiveContainer { apps[apps.count - 1].preferredIPAName = "LiveContainer+SideStore.ipa" }
         return id
     }
 
@@ -1068,7 +1088,18 @@ final class WatchStore: ObservableObject {
                 }
                 if checkingAll { checkedSourceURLs.insert(url) }
                 if let entry = sourceMetadata, var release = entry.latest {
-                    if let asset = app.selectedPackage(release) {
+                    if url == SourceDiscovery.stremioCatalog, entry.bundleId == "com.stremio.pal",
+                       release.manifestURL != nil, release.assets.isEmpty,
+                       release.tag.range(of: #"^\d+(\.\d+)+$"#, options: .regularExpression) != nil,
+                       let build = release.build, build.range(of: #"^\d+$"#, options: .regularExpression) != nil,
+                       let download = URL(string: "https://dl.strem.io/apple/\(release.tag)b\(build)/ios/stremio_iOS.ipa") {
+                        let asset = Release.Asset(name: "stremio_iOS.ipa", url: download)
+                        if let package = try? await websites.verifyPackage(asset),
+                           package.bundleID == entry.bundleId, package.version == release.tag, package.build == build {
+                            release.assets = [asset]
+                            release.verifiedPackage = package
+                        }
+                    } else if let asset = app.selectedPackage(release) {
                         do { release.verifiedPackage = try await websites.verifyPackage(asset) }
                         catch { verificationError = ipaVerificationReason(error) }
                     }
@@ -1078,7 +1109,12 @@ final class WatchStore: ObservableObject {
         } else {
             var checked = await client.check(app.repo, cached: app.latest, feed: app.feed,
                                              channel: app.selectedChannel, refresh: refresh)
-            if let release = checked.release, release.rolling != nil {
+            if var release = checked.release, release.rolling != nil {
+                if app.isCombinedLiveContainer {
+                    release.verifiedPackage = nil
+                    do { release = try await websites.verifyCombinedNightly(release) }
+                    catch { verificationError = ipaVerificationReason(error) }
+                }
                 checked.release = await client.verifyNightly(release, repo: app.repo, installed: app.installedCommit)
             }
             if var release = checked.release, release.rolling == nil {

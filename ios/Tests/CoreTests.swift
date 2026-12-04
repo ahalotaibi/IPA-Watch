@@ -17,6 +17,27 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(records.first(where: { $0.bundleId == "com.husk.app" })?.installedVersion)
     }
 
+    func testDirectInventoryRecoversOriginalBundleOnlyWithMatchingSigningEvidence() {
+        let team = "S3B62JTQJN"
+        let signedHusk = "\(team).com.husk.app.\(team)"
+        let signedNuvio = "com.nuvio.media.\(team)"
+        func entry(_ bundle: String, applicationID: String) -> [String: Any] {
+            ["CFBundleIdentifier": bundle, "ProfileValidated": true, "Entitlements": [
+                "com.apple.developer.team-identifier": team, "application-identifier": applicationID
+            ]]
+        }
+        let husk = entry(signedHusk, applicationID: "\(team).\(signedHusk)")
+        let records = DirectInventory.records(from: [
+            husk, entry(signedNuvio, applicationID: "OTHER.\(signedNuvio)")
+        ])
+        XCTAssertEqual(records.first { $0.bundleIdentifier == signedHusk }?.bundleId, "com.husk.app")
+        XCTAssertEqual(records.first { $0.bundleIdentifier == signedNuvio }?.bundleId, signedNuvio)
+        let duplicate = "com.husk.app.\(team)"
+        XCTAssertEqual(Set(DirectInventory.records(from: [
+            husk, entry(duplicate, applicationID: "\(team).\(duplicate)")
+        ]).map(\.bundleId)), [signedHusk, duplicate])
+    }
+
     func testSideInstallerShortcutPreservesSignedIdentifiersAndUnknownMetadata() throws {
         let entries = try InventoryShortcut.read("""
         Husk | TEAM.com.husk.app.TEAM | 3.4

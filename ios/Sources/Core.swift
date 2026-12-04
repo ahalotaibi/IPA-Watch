@@ -178,6 +178,12 @@ struct TrackedApp: Identifiable, Codable {
         isCombinedLiveContainer || bundleId?.lowercased() == "com.kdt.livecontainer"
     }
     static let combinedSource = URL(string: "https://raw.githubusercontent.com/LiveContainer/LiveContainer/main/.github/apps_ss_lc.json")!
+    static let combinedNightlyIPA = URL(string: "https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer+SideStore.ipa")!
+    static func isCombinedNightlyIPA(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        return url.scheme == "https" && url.host == "github.com" && url.port == nil &&
+            url.path == combinedNightlyIPA.path && url.query == nil && url.fragment == nil
+    }
 
     func selectedPackage(_ release: Release) -> Release.Asset? {
         if isCombinedLiveContainer {
@@ -199,7 +205,7 @@ struct TrackedApp: Identifiable, Codable {
                   asset.url.path.lowercased().hasPrefix("/livecontainer/livecontainer/releases/download/"),
                   release.verifiedPackage?.assetURL == asset.url,
                   release.verifiedPackage?.bundleID.lowercased() == "com.kdt.livecontainer",
-                  release.channel != .nightly else { return "combined-package-unverified" }
+                  release.channel != .nightly || release.rolling?.assetURL == asset.url else { return "combined-package-unverified" }
         }
         if isASJTok {
             guard let asset = selectedPackage(release) else { return "ipa-package-selection-needed" }
@@ -339,7 +345,7 @@ struct Release: Codable {
 
     let tag: String
     let url: URL
-    let assets: [Asset]
+    var assets: [Asset]
     var checked: Date? = nil
     var etag: String? = nil
     var channel: ReleaseChannel? = nil

@@ -89,6 +89,9 @@
 "about-settings" = "About";
 "app-version" = "App version";
 "aurora-theme" = "Aurora theme";
+"theme-selection" = "Theme";
+"theme-system" = "System";
+"theme-midnight-halo" = "Midnight Halo";
 "github-settings" = "GitHub";
 "notification-settings" = "Notifications and updates";
 "notifications-not-requested" = "Notification permission has not been requested.";
@@ -367,6 +370,7 @@
 "scan-shortcut-open-app" = "Open Shortcuts";
 "scan-shortcut-try" = "Run the shortcut I set up";
 "direct-scan-vpn" = "Turn on LocalDevVPN before scanning.";
+"direct-scan-cellular-hint" = "On 5G or mobile data? Turn on Airplane Mode temporarily. Keep Wi-Fi off and LocalDevVPN connected. Return and scan, then turn off Airplane Mode before tracking apps so IPA Watch can find their update sources.";
 "direct-scan-setup-title" = "Set up scanning";
 "direct-scan-setup-message" = "Export this iPhone’s Remote Pairing file from SideInstaller and save it to Files. Choose the file once, then scan directly from IPA Watch.";
 "direct-scan-pairing" = "Choose pairing file";
@@ -391,3 +395,4 @@
 "inventory-deselect-all" = "Deselect All";
 "pairing-incomplete" = "Pairing didn’t finish. Check Local Network permission, then try again.";
 "apps-needing-source %lld" = "Needs setup (%lld)";
+"combined-nightly-asset-missing" = "The official Nightly release has no LiveContainer + SideStore IPA.";

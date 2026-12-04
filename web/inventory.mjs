@@ -91,6 +91,7 @@ export function replaceUpdateSource(items, item, candidate) {
   item.catalogLabel = candidate.entry?.catalogLabel;
   item.sourceEntryName = candidate.entry?.name;
   item.latest = candidate.release ?? null;
+  if (candidate.release?.rolling?.combinedVerified) item.preferredIPAName = 'LiveContainer+SideStore.ipa';
   item.feed = null;
   item.retry = false;
   item.iconURL ??= candidate.iconURL;
@@ -177,6 +178,8 @@ export function installationStatus(app, release) {
   }
   if (release.channel === 'nightly') {
     const rolling = release.rolling;
+    if ((app.preferredIPAName === 'LiveContainer+SideStore.ipa' || /livecontainer.*sidestore/i.test(app.name ?? '') ||
+        app.sourceURL?.endsWith('/apps_ss_lc.json')) && !rolling?.combinedVerified) return 'nightlyUnverified';
     if (!rolling) return 'nightlyUnverified';
     if (sameCommit(app.installedCommit, rolling.commit) ||
         (app.installedRollingFingerprint && app.installedRollingFingerprint === rolling.fingerprint)) return 'current';

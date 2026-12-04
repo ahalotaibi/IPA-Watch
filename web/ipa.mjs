@@ -174,6 +174,13 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
   const developerName = [data.CFBundleDeveloperName, data.DeveloperName].find(value => typeof value === 'string');
   const developerURL = [data.DeveloperWebsite, data.Homepage].find(value => typeof value === 'string' && /^https:\/\//i.test(value));
   const metadata = { bundleId: bundleId.trim(), name: String(name), importedVersion: version || null, importedBuild: build };
+  const folder = info.slice(0, -'Info.plist'.length);
+  const sideStore = entries.get(folder + 'Frameworks/SideStoreApp.framework/Info.plist');
+  if (metadata.bundleId === 'com.kdt.livecontainer' && sideStore) {
+    const nested = await extract(file, sideStore, maxPlist);
+    const framework = text.decode(nested.subarray(0, 8)) === 'bplist00' ? binaryPlist(nested) : xmlPlist(nested);
+    if (framework?.CFBundleIdentifier === 'com.SideStore.SideStore') metadata.preferredIPAName = 'LiveContainer+SideStore.ipa';
+  }
   const commit = [data.LCCommit, data.GitCommit, data.GIT_COMMIT, data.CommitHash, data.CFBundleVersion]
     .find(value => typeof value === 'string' && /^[a-f0-9]{7,40}$/i.test(value) && /[a-f]/i.test(value));
   const liveCommit = typeof data.LCVersionInfo === 'string' ?
@@ -188,7 +195,6 @@ export async function inspectIPA(file, { includeIcon = true, requireMarketingVer
     primary?.CFBundleIconName, data.CFBundleIconName, data.CFBundleIconFile]
     .flat().filter(value => typeof value === 'string')
     .map(value => value.toLowerCase().replace(/\.png$/, '').replace(/@[123]x(?:~(?:iphone|ipad))?$/, ''));
-  const folder = info.slice(0, -'Info.plist'.length);
   const candidates = [...entries].filter(([path]) => {
     if (!path.startsWith(folder)) return false;
     const basename = path.slice(folder.length).toLowerCase();

@@ -17,12 +17,15 @@ func isAppStoreURL(_ url: URL) -> Bool {
         url.user == nil && url.password == nil
 }
 
-enum WebsiteError: Error { case unavailable, invalid, rangeUnavailable, packageMetadata }
+enum WebsiteError: Error { case unavailable, invalid, rangeUnavailable, packageMetadata, packageIdentity, combinedAssetMissing }
 
 func ipaVerificationReason(_ error: Error) -> String {
     switch error as? WebsiteError {
     case .rangeUnavailable: return "ipa-package-server-range"
     case .packageMetadata: return "ipa-package-metadata-missing"
+    case .packageIdentity: return "ipa-package-mismatch"
+    case .combinedAssetMissing: return "combined-nightly-asset-missing"
+    case .unavailable: return "website-unavailable"
     default: return "ipa-package-unverified"
     }
 }
@@ -293,6 +296,26 @@ final class WebsiteClient {
         return VerifiedPackage(bundleID: bundle, version: version, build: build, assetURL: asset.url)
     }
 
+    func verifyCombinedNightly(_ release: Release) async throws -> Release {
+        guard let asset = release.assets.first(where: { TrackedApp.isCombinedNightlyIPA($0.url) }) else {
+            throw WebsiteError.combinedAssetMissing
+        }
+        let info = try await remotePlist(asset.url)
+        let sideStore = try await remotePlist(asset.url, nestedPath: "Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Info.plist")
+        guard info["CFBundleIdentifier"] as? String == "com.kdt.livecontainer",
+              sideStore["CFBundleIdentifier"] as? String == "com.SideStore.SideStore" else {
+            throw WebsiteError.packageIdentity
+        }
+        guard let version = declaredVersion(info["CFBundleShortVersionString"]),
+              let build = buildNumber(info["CFBundleVersion"]) else { throw WebsiteError.packageMetadata }
+        var checked = release
+        checked.assets = [asset]
+        checked.verifiedPackage = VerifiedPackage(bundleID: "com.kdt.livecontainer", version: version, build: build, assetURL: asset.url)
+        checked.rolling = NightlyBuild(fingerprint: asset.digest ?? asset.assetID.map(String.init),
+                                       commit: packageCommit(info), version: version, build: build, assetURL: asset.url)
+        return checked
+    }
+
     func enrichNightly(_ initial: NightlyBuild) async -> NightlyBuild {
         var result = initial
         if let url = result.manifestURL,
@@ -319,7 +342,7 @@ final class WebsiteClient {
     }
 
     // Rebuild just the Info.plist ZIP entry in memory, so a check never downloads the whole IPA.
-    private func remotePlist(_ url: URL) async throws -> [String: Any] {
+    private func remotePlist(_ url: URL, nestedPath: String? = nil) async throws -> [String: Any] {
         let (_, headers) = try await response(url, method: "HEAD")
         guard let length = headers.value(forHTTPHeaderField: "Content-Length"),
               let size = Int(length), size >= 22 else { throw WebsiteError.unavailable }
@@ -353,7 +376,9 @@ final class WebsiteClient {
             let end = cursor + 46 + nameLength + zipNumber(directory, cursor + 30, 2) + zipNumber(directory, cursor + 32, 2)
             guard end <= directory.count else { throw WebsiteError.invalid }
             let filename = String(decoding: directory[(cursor + 46)..<(cursor + 46 + nameLength)], as: UTF8.self)
-            if filename.range(of: #"^Payload/[^/]+\.app/Info\.plist$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            let matches = nestedPath.map { $0 == filename } ??
+                (filename.range(of: #"^Payload/[^/]+\.app/Info\.plist$"#, options: [.regularExpression, .caseInsensitive]) != nil)
+            if matches {
                 let flags = zipNumber(directory, cursor + 8, 2)
                 let compressed = zipNumber(directory, cursor + 20, 4)
                 let uncompressed = zipNumber(directory, cursor + 24, 4)

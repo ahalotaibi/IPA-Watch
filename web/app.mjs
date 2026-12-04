@@ -6,7 +6,7 @@ import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
 import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
-import { commitHash } from './nightly.mjs';
+import { commitHash, isCombinedLiveContainer, verifyCombinedNightly } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
 
 const words = {
@@ -117,6 +117,10 @@ const words = {
     websiteUnknown: 'تعذّر التحقق من آخر إصدار من هذا المصدر.',
     websiteNoDownload: 'لم يُعثر على رابط تنزيل IPA.', websiteOpen: 'افتح المصدر' }
 };
+const combinedErrors = {
+  en: { combinedAssetMissing: 'The official Nightly release has no combined IPA.', combinedIdentityMismatch: 'The IPA does not contain the expected LiveContainer and SideStore bundle IDs.', combinedMetadataMissing: 'The combined IPA is missing a version or build.', combinedBrowserBlocked: 'GitHub blocks reading the IPA in this browser. Download and import the official combined Nightly IPA, then validate again.' },
+  ar: { combinedAssetMissing: 'إصدار Nightly الرسمي ما فيه ملف IPA مدمج.', combinedIdentityMismatch: 'معرّفات LiveContainer وSideStore داخل الملف ما تطابق النسخة المطلوبة.', combinedMetadataMissing: 'الإصدار أو رقم البناء ناقص في الملف المدمج.', combinedBrowserBlocked: 'GitHub يمنع المتصفح من قراءة الملف. نزّل ملف Nightly المدمج الرسمي واستورده، ثم أعد التحقق.' }
+};
 
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
@@ -208,7 +212,7 @@ const libraryWords = {
     trackedApp: 'Tracked', removeCatalog: 'Remove source', keepTracked: 'Apps in My Apps will be kept.',
     missingSource: 'Update source is no longer available.', alreadyTracked: 'This app is already tracked.',
     noSources: 'No sources or imported files here.', addCatalog: 'Add entire catalog', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
-    ask: 'Ask each time', palette: 'Theme color', aurora: 'Aurora', orange: 'Orange', cyan: 'Cyan', black: 'Black',
+    ask: 'Ask each time', palette: 'Theme', aurora: 'Aurora', 'midnight-halo': 'Midnight Halo', orange: 'Orange', cyan: 'Cyan', black: 'Black',
     resetMyApps: 'Clear My Apps', resetMyAppsConfirm: 'Remove every app from My Apps? Your installed apps and imported catalogs will stay.',
     export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
@@ -225,14 +229,14 @@ const libraryWords = {
     trackedApp: 'متابَع', removeCatalog: 'إزالة المصدر', keepTracked: 'التطبيقات في «تطبيقاتي» راح تبقى.',
     missingSource: 'مصدر التحديث غير متاح.', alreadyTracked: 'هذا التطبيق متابَع بالفعل.',
     noSources: 'ما فيه مصادر أو ملفات مستوردة هنا.', addCatalog: 'إضافة الكتالوج بالكامل', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
-    ask: 'اسألني كل مرة', palette: 'لون الثيم', aurora: 'أورورا', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
+    ask: 'اسألني كل مرة', palette: 'الثيم', aurora: 'أورورا', 'midnight-halo': 'ميدنايت هالو', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
     resetMyApps: 'امسح قائمة تطبيقاتي', resetMyAppsConfirm: 'تشيل كل التطبيقات من «تطبيقاتي»؟ تطبيقات الآيفون والكتالوجات اللي استوردتها راح تبقى.',
     export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
     invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
     selected: 'استيراد المحدّد', cancel: 'إلغاء', smart: 'رابط GitHub أو مصدر أو موقع أو ملف IPA' }
 };
 const w = key => libraryWords[language][key];
-const t = key => inventoryWords[language][key] ?? words[language][key];
+const t = key => inventoryWords[language][key] ?? words[language][key] ?? combinedErrors[language][key];
 
 function appOrigin(item) {
   switch (item.provider) {
@@ -881,9 +885,22 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
         item.iconURL ??= imported.iconURL;
       }
       result = { release: imported.latest };
+      const release = imported.latest;
+      if (item.sourceURL === 'https://dl.strem.io/apple/altstore/source.json' &&
+          imported.bundleId === 'com.stremio.pal' && release.manifestURL && !release.assets?.length &&
+          /^\d+(\.\d+)+$/.test(release.tag) && /^\d+$/.test(release.build ?? '')) {
+        const url = `https://dl.strem.io/apple/${release.tag}b${release.build}/ios/stremio_iOS.ipa`;
+        const site = await websiteClient.check(url, true).catch(() => null);
+        if (site?.asset && site.bundleId === imported.bundleId && site.version === release.tag && site.build === release.build) {
+          result.release = { ...release, assets: [site.asset] };
+        }
+      }
     } else {
       result = await client.check(item.repo, item.latest, item.feed, item.channel, refresh);
       if (result.release?.rolling) {
+        if (isCombinedLiveContainer(item)) {
+          result.release = await verifyCombinedNightly(result.release, url => websiteClient.readPackage(url), item.combinedPackage);
+        }
         result.release = await client.verifyRolling(item.repo, result.release, item.installedCommit);
       }
     }
@@ -905,7 +922,7 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     }
   } catch (error) {
     if (isCurrent()) {
-      errors.set(item, Object.hasOwn(words[language], error.message) ? error.message : 'failed');
+      errors.set(item, t(error.message) ? error.message : 'failed');
       item.retry = error.message === 'limited';
     }
   } finally {
@@ -1275,7 +1292,7 @@ function renderManualSource() {
   byId('manual-source-save').disabled = draft.loading || !draft.selected;
   byId('manual-source-cancel').textContent = w('cancel');
   byId('manual-source-status').textContent = draft.conflict ? w('sourceConflict') : draft.loading ? w('validatingSource') :
-    draft.results?.length === 0 ? w('manualSourceFailed') : '';
+    (combinedErrors[language][draft.error] ?? (draft.results?.length === 0 ? w('manualSourceFailed') : ''));
   byId('manual-source-results').replaceChildren(...(draft.results ?? []).map(candidate => {
     const row = element('li');
     const radio = element('input');
@@ -1284,7 +1301,7 @@ function renderManualSource() {
     radio.checked = draft.selected === candidate;
     radio.onchange = () => { draft.selected = candidate; byId('manual-source-save').disabled = false; };
     const label = element('label');
-    label.append(radio, candidate.name + ' · ' + (candidate.release?.tag ?? w('unknownVersion')));
+    label.append(radio, candidate.name + ' · ' + (candidate.release?.rolling?.version ?? candidate.release?.tag ?? w('unknownVersion')));
     row.append(label, element('p', candidate.url));
     if (!candidate.reliable) row.append(element('p', w('reviewSource')));
     return row;
@@ -1295,7 +1312,7 @@ function resetManualSourceValidation() {
   const draft = manualSourceDraft;
   if (!draft) return;
   draft.request++;
-  Object.assign(draft, { loading: false, results: null, selected: null, conflict: false });
+  Object.assign(draft, { loading: false, results: null, selected: null, conflict: false, error: null });
   renderManualSource();
 }
 byId('manual-source-url').oninput = resetManualSourceValidation;
@@ -1310,12 +1327,13 @@ byId('manual-source-form').onsubmit = async event => {
   const input = byId('manual-source-url').value.trim();
   if (!draft || !input || draft.loading) return;
   const request = ++draft.request;
-  Object.assign(draft, { loading: true, results: null, selected: null, conflict: false });
+  Object.assign(draft, { loading: true, results: null, selected: null, conflict: false, error: null });
   renderManualSource();
   let results = [];
-  try { results = await discovery.find({ ...draft.item, channel: draft.channel }, items, input); } catch {}
+  let error;
+  try { results = await discovery.find({ ...draft.item, channel: draft.channel }, items, input); } catch (failure) { error = failure.message; }
   if (draft !== manualSourceDraft || request !== draft.request) return;
-  Object.assign(draft, { loading: false, results, selected: results.length === 1 ? results[0] : null });
+  Object.assign(draft, { loading: false, results, error, selected: results.length === 1 ? results[0] : null });
   renderManualSource();
 };
 byId('manual-source-save').onclick = () => {
@@ -1326,7 +1344,7 @@ byId('manual-source-save').onclick = () => {
     renderManualSource();
     return;
   }
-  if (draft.selected.kind === 'github') draft.item.channel = draft.channel;
+  if (draft.selected.kind === 'github') draft.item.channel = draft.selected.release?.channel ?? draft.channel;
   errors.delete(draft.item);
   byId('manual-source-dialog').close();
   page = 'home';
@@ -1606,7 +1624,18 @@ byId('ipa-file').onchange = async () => {
   for (const file of files) {
     try {
       const metadata = await inspectIPA(file);
-      const existing = installationMatch(items, metadata.bundleId, metadata.name);
+      if (metadata.preferredIPAName === 'LiveContainer+SideStore.ipa' && file.size <= 64 * 1024 * 1024) {
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+        metadata.combinedPackage = {
+          bundleId: metadata.bundleId, preferredIPAName: metadata.preferredIPAName,
+          importedVersion: metadata.importedVersion, importedBuild: metadata.importedBuild, importedCommit: metadata.importedCommit,
+          digest: 'sha256:' + Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+        };
+      }
+      const existing = metadata.bundleId === 'com.kdt.livecontainer'
+        ? items.find(item => item.bundleId === metadata.bundleId &&
+            Boolean(isCombinedLiveContainer(item)) === Boolean(metadata.preferredIPAName))
+        : installationMatch(items, metadata.bundleId, metadata.name);
       if (existing) {
         delete existing.officialStoreInstallation;
         existing.importedName = metadata.name;
@@ -1615,12 +1644,17 @@ byId('ipa-file').onchange = async () => {
         existing.importedVersion = metadata.importedVersion;
         existing.importedBuild = metadata.importedBuild;
         existing.importedCommit = metadata.importedCommit;
+        if (metadata.combinedPackage) {
+          existing.combinedPackage = metadata.combinedPackage;
+          existing.preferredIPAName = metadata.preferredIPAName;
+        }
         existing.developerName ??= metadata.developerName;
         existing.developerURL ??= metadata.developerURL;
         existing.icon ??= metadata.icon;
         if (existing.provider === 'ipa' || existing.sourceMissing) imported.push(existing);
       } else {
-        const item = { ...metadata, provider: 'ipa', key: 'ipa:' + sourceVariant(metadata.bundleId, metadata.name), installed: '', channel: 'stable' };
+        const name = metadata.preferredIPAName === 'LiveContainer+SideStore.ipa' ? 'LiveContainer + SideStore' : metadata.name;
+        const item = { ...metadata, name, provider: 'ipa', key: 'ipa:' + sourceVariant(metadata.bundleId, name), installed: '', channel: 'stable' };
         items.push(item);
         imported.push(item);
       }

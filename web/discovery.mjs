@@ -5,6 +5,9 @@ const verified = new Map([
   ['com.t4mag0.vidgrab', { name: 'vidgrab', repo: 'iamjhe08/vidgrab',
     catalog: 'https://iamjhe08.github.io/repo/vidgrab-source.json' }],
   ['com.husk.app', { name: 'husk', catalog: 'https://itslevii.dev/repo.json' }],
+  ['com.mori.downloader', { name: 'mori', repo: 'coflyn/mori' }],
+  ['app.stremioorigin.ios', { name: 'stremioorigin', repo: 'stremio-origin/ios' }],
+  ['com.xd.mbp31', { name: 'movieboxpro', website: 'https://www.movieboxpro.app/ipa' }],
   ['com.carcanvas.wq', { name: 'carcanvas', catalog: 'https://linkpass888.github.io/Sideload/source.json' }],
   ['com.ry0.ryp0', { name: 'ryp0', repo: 'sami-wali/ryp0' }],
   ['com.kuschqin.madeira.steamui', { name: 'ideck', repo: 'kuscholar/ideck' }],
@@ -107,7 +110,7 @@ export class SourceDiscovery {
   async #inspectURL(app, url) {
     const direct = /\.ipa(?:$|[?#])/i.test(url);
     try {
-      const entries = direct ? [] : await this.catalogs.read(url);
+      const entries = direct || url === verified.get('com.xd.mbp31')?.website ? [] : await this.catalogs.read(url);
       const matches = entries.map(entry => this.#catalogCandidate(app, entry)).filter(Boolean);
       if (url === verified.get('com.stremio.pal').catalog) {
         return (await Promise.all(matches.map(async candidate => {
@@ -150,11 +153,25 @@ export class SourceDiscovery {
     const manualRepo = manual && (repository(manual.trim()) ?? repository(publicURL(manual.trim())?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases(?:\/tag\/[^/?#]+)?\/?(?:[?#].*)?$/i)?.[1] ?? ''));
     const developerRepo = !manual && /^https:\/\/(?:www\.)?github\.com\//i.test(app.developerURL ?? '') && repository(app.developerURL);
     const manualURL = manual && publicURL(manual.trim());
+    if (isCombinedLiveContainer(app) && manualRepo === 'sidestore/sidestore') {
+      throw new Error('combinedIdentityMismatch');
+    }
+    if (isCombinedNightlyIPA(manualURL) || isCombinedLiveContainer(app) &&
+        (manualRepo === 'livecontainer/livecontainer' || !manual && app.channel === 'nightly')) {
+      if (app.bundleId !== 'com.kdt.livecontainer' && !(isCombinedLiveContainer(app) && !app.bundleId)) {
+        throw new Error('combinedIdentityMismatch');
+      }
+      const repo = 'livecontainer/livecontainer';
+      const checked = await this.releases.check(repo, null, null, 'nightly');
+      const release = await verifyCombinedNightly(checked.release, url => this.websites.readPackage(url), app.combinedPackage);
+      return [{ kind: 'github', url: 'https://github.com/LiveContainer/LiveContainer', repo,
+        name: 'LiveContainer + SideStore', bundleId: 'com.kdt.livecontainer', release, reliable: true }];
+    }
     if (manual && !manualRepo) return manualURL ? this.#inspectURL(app, manualURL) : [];
     if (!manual) {
       result.push(...items.map(item => this.#catalogCandidate(app, item))
         .filter(candidate => candidate && candidate.url !== verified.get('com.stremio.pal').catalog));
-      const urls = new Set([authoritative?.catalog, publicURL(app.developerURL)].filter(Boolean));
+      const urls = new Set([authoritative?.catalog, authoritative?.website, publicURL(app.developerURL)].filter(Boolean));
       for (const url of urls) if (!developerRepo || repository(url) !== developerRepo) result.push(...await this.#inspectURL(app, url));
     }
     let repositories = [];
@@ -204,3 +221,4 @@ export class SourceDiscovery {
     return [...new Map(result.map(candidate => [candidate.url, candidate])).values()];
   }
 }
+import { isCombinedLiveContainer, isCombinedNightlyIPA, verifyCombinedNightly } from './nightly.mjs';

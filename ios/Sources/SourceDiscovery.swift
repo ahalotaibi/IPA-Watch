@@ -45,6 +45,21 @@ final class SourceDiscovery {
         var website: String? = nil
     }
     private static let stremio = "https://dl.strem.io/apple/altstore/source.json"
+    static let stremioCatalog = URL(string: stremio)!
+
+    func combinedNightlyCandidate(_ app: TrackedApp, websites: WebsiteClient, releases: ReleaseClient) async throws -> DiscoveryCandidate {
+        guard app.bundleId?.lowercased() == "com.kdt.livecontainer" ||
+            app.bundleId == nil && app.isCombinedLiveContainer else { throw WebsiteError.packageIdentity }
+        let repo = "livecontainer/livecontainer"
+        let checked = await releases.check(repo, cached: nil, feed: nil, channel: .nightly)
+        guard let release = checked.release else {
+            throw checked.warning == .missing ? WebsiteError.combinedAssetMissing : WebsiteError.unavailable
+        }
+        let verified = try await websites.verifyCombinedNightly(release)
+        return DiscoveryCandidate(kind: .github, url: URL(string: "https://github.com/LiveContainer/LiveContainer")!,
+                                  name: "LiveContainer + SideStore", developer: "LiveContainer", iconURL: nil,
+                                  release: verified, repo: repo, reliable: true, bundleID: "com.kdt.livecontainer")
+    }
 
     private static let published = [
         "dev.esignreborn.app": Known(name: "esignreborn", catalog: "https://esignreborn.com/source.json"),
@@ -53,6 +68,9 @@ final class SourceDiscovery {
         "com.t4mag0.vidgrab": Known(name: "vidgrab", repo: "iamjhe08/vidgrab",
                                   catalog: "https://iamjhe08.github.io/repo/vidgrab-source.json"),
         "com.husk.app": Known(name: "husk", catalog: "https://itslevii.dev/repo.json"),
+        "com.mori.downloader": Known(name: "mori", repo: "coflyn/mori"),
+        "app.stremioorigin.ios": Known(name: "stremioorigin", repo: "stremio-origin/ios"),
+        "com.xd.mbp31": Known(name: "movieboxpro", website: "https://www.movieboxpro.app/ipa"),
         "com.carcanvas.wq": Known(name: "carcanvas", catalog: "https://linkpass888.github.io/Sideload/source.json"),
         "com.ry0.ryp0": Known(name: "ryp0", repo: "sami-wali/ryp0"),
         "com.kuschqin.madeira.steamui": Known(name: "ideck", repo: "kuscholar/ideck"),
@@ -177,7 +195,7 @@ final class SourceDiscovery {
 
     private func inspect(_ url: URL, app: TrackedApp, catalogs: SourceClient, websites: WebsiteClient) async -> [DiscoveryCandidate] {
         let direct = url.pathExtension.lowercased() == "ipa"
-        if !direct {
+        if !direct && url.absoluteString != Self.published["com.xd.mbp31"]?.website {
             let matches = (try? await catalogs.read(url))?.compactMap { catalogCandidate($0, for: app) } ?? []
             if url.absoluteString == Self.stremio {
                 var validated: [DiscoveryCandidate] = []
@@ -276,6 +294,11 @@ final class SourceDiscovery {
         )
         let manualRepo = repository(releaseURL)
         if app.rejectsStandaloneSideStore && manualRepo == "sidestore/sidestore" { return [] }
+        let explicitCombinedIPA = TrackedApp.isCombinedNightlyIPA(publicURL(manual))
+        if explicitCombinedIPA || app.isCombinedLiveContainer &&
+            (manualRepo == "livecontainer/livecontainer" || manual.isEmpty && app.selectedChannel == .nightly) {
+            return (try? await combinedNightlyCandidate(app, websites: websites, releases: releases)).map { [$0] } ?? []
+        }
         if app.isCombinedLiveContainer {
             guard manual.isEmpty || publicURL(manual) == TrackedApp.combinedSource else { return [] }
             var identity = app
