@@ -132,6 +132,25 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(SigningInstaller.lcSign.link(for: ipa))
         XCTAssertNil(SigningInstaller.sideStore.link(for: URL(fileURLWithPath: "/tmp/a.ipa")))
     }
+    func testStoreHandoffCanOpenCatalogWhenRemoteFilenameDiffersFromBundleIdentifier() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/releases/Husk.ipa"))
+        let asset = Release.Asset(name: "Husk.ipa", url: url)
+        let matchingURL = try XCTUnwrap(URL(string: "https://example.com/releases/com.husk.app.ipa?download=1"))
+        let matchingAsset = Release.Asset(name: "Husk.ipa", url: matchingURL)
+        let catalog = try XCTUnwrap(URL(string: "https://itslevii.dev/repo.json"))
+        for installer in [SigningInstaller.sideStore, .altStore] {
+            XCTAssertTrue(installer.needsLocalIPA(for: asset, bundleID: "com.husk.app"))
+            XCTAssertFalse(installer.needsLocalIPA(for: matchingAsset, bundleID: "com.husk.app"))
+            XCTAssertFalse(installer.needsLocalIPA(for: asset, bundleID: nil))
+            let link = try XCTUnwrap(installer.sourceLink(for: catalog))
+            let components = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(components.scheme, installer == .sideStore ? "sidestore" : "altstore")
+            XCTAssertEqual(components.host, "source")
+            XCTAssertEqual(components.queryItems, [URLQueryItem(name: "url", value: catalog.absoluteString)])
+        }
+        XCTAssertFalse(SigningInstaller.feather.needsLocalIPA(for: asset, bundleID: "com.husk.app"))
+    }
+
     func testPackageVariantSeparatesASJTokAndRejectsStandaloneSideStore() throws {
         let url = try XCTUnwrap(URL(string: "https://github.com/asjrx/ASJTok/releases/download/v1.4.1/ASJTok-1.4.1_47.6.0-plugins.ipa"))
         let asset = Release.Asset(name: "ASJTok-1.4.1_47.6.0-plugins.ipa", url: url)

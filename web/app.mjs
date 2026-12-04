@@ -489,7 +489,8 @@ function render() {
   const matching = items.filter(item => appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language)));
   renderCatalogs(matching);
   const shown = (appList === 'available' ? [] : matching.filter(item =>
-    appList === 'updates' ? hasUpdate(item) : inMyApps(item))).sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
+    appList === 'updates' ? hasUpdate(item) : inMyApps(item) || item.provider === 'ipa' && !canCheck(item)))
+    .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
   byId('empty').textContent = shown.length || appList === 'available' ? '' : originFilter !== 'all' ? originLabels[language].empty :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll;
@@ -508,7 +509,7 @@ function render() {
       + updateCount + (arabic ? ' تحديث' : ' updates');
   renderCheckResults(arabic, updateCount);
   byId('check-last').textContent = lastSuccess ? t('lastSuccess') + ' · ' + new Date(lastSuccess).toLocaleString(language) : '';
-  byId('list').replaceChildren(...shown.map(item => {
+  const cards = shown.map(item => {
     const row = element('li');
     row.dataset.appKey = appKey(item);
     row.tabIndex = -1;
@@ -785,7 +786,26 @@ function render() {
     row.append(details);
     if (page === 'home' && appList === 'installed') addRemoveSwipe(row, remove);
     return row;
-  }));
+  });
+  const needsSetup = appList === 'installed' ? cards.filter((_, index) => !canCheck(shown[index])) : [];
+  if (needsSetup.length) {
+    const group = element('li');
+    const disclosure = element('details');
+    disclosure.append(element('summary', (language === 'ar' ? 'يحتاج تجهيز' : 'Needs setup') + ' (' + needsSetup.length + ')'));
+    const entries = element('ul');
+    entries.append(...needsSetup);
+    disclosure.append(entries);
+    disclosure.open = openCatalogs.has('needs-update-source') || !!searchName;
+    disclosure.ontoggle = () => {
+      if (disclosure.open) openCatalogs.add('needs-update-source');
+      else openCatalogs.delete('needs-update-source');
+    };
+    group.append(disclosure);
+    const pendingCards = new Set(needsSetup);
+    byId('list').replaceChildren(group, ...cards.filter(card => !pendingCards.has(card)));
+  } else {
+    byId('list').replaceChildren(...cards);
+  }
   if (editor && selection) {
     editor.focus({ preventScroll: true });
     editor.setSelectionRange(...selection);
@@ -1208,7 +1228,14 @@ function discover(item, autoLink = false) {
     discoveryState.set(key, { loading: false, results });
     if (autoLink && items.includes(item) && !canCheck(item) && !item.sourceMissing && item.monitorUpdates !== false) {
       const source = verifiedAutomaticSource(item, results);
-      if (source && replaceUpdateSource(items, item, source)) { save(); render(); }
+      const sourceAlreadyTracked = source && items.some(other => other !== item && inMyApps(other) &&
+        (source.repo ? other.repo === source.repo : other.sourceURL === source.url &&
+          sourceVariant(other.bundleId, other.name) === sourceVariant(item.bundleId, item.name)));
+      if (source && !sourceAlreadyTracked && replaceUpdateSource(items, item, source)) {
+        save();
+        render();
+        await checkItem(item, true, true);
+      }
     }
     if (discoveryApp === item) renderDiscovery();
   });
@@ -1528,10 +1555,14 @@ byId('inventory-confirm').onclick = () => {
   const count = mergeInventory(items, { installedApps: selected });
   byId('inventory-dialog').close();
   finishImport(count, 0, 'installed');
+  const checked = new Set();
   for (const entry of selected) {
     const app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null);
-    if (app && !canCheck(app) && !app.sourceMissing && app.monitorUpdates !== false) discover(app, true);
+    if (!app || app.monitorUpdates === false) continue;
+    if (canCheck(app)) checked.add(app);
+    else if (!app.sourceMissing) discover(app, true);
   }
+  if (checked.size) void checkBatch([...checked], true);
 };
 
 byId('inventory-file').onchange = async event => {
@@ -1598,7 +1629,7 @@ byId('ipa-file').onchange = async () => {
   }
   if (imported.length) openCatalogs.add('local-ipa');
   finishImport(added, failed);
-  for (const item of imported) void discover(item);
+  for (const item of new Set(imported)) void discover(item, true);
 };
 
 function onCooldownTimer() {

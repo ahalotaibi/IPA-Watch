@@ -187,7 +187,7 @@ export class SourceDiscovery {
         release = update.release ?? update.feed;
       } catch {}
       let packageMatched = false;
-      if (release && !supportedRepository(app, repo)) {
+      if (release && (!supportedRepository(app, repo) || canonical === developerRepo)) {
         for (const asset of (release.assets ?? []).filter(asset => isAppIPA(asset.name) && publicURL(asset.url)).slice(0, 2)) {
           try {
             const metadata = await this.websites.check(asset.url, true);
@@ -197,8 +197,8 @@ export class SourceDiscovery {
       }
       if (supportedRepository(app, repo) && (release || !manual && authoritative?.repo === canonical) || packageMatched) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
         developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release,
-        reliable: authoritative?.repo === canonical,
-        bundleId: authoritative?.repo === canonical ? app.bundleId : undefined });
+        reliable: authoritative?.repo === canonical || (packageMatched && canonical === developerRepo && repo.fork !== true),
+        bundleId: authoritative?.repo === canonical || packageMatched ? app.bundleId : undefined });
       if (!manual && publicURL(repo.homepage)) result.push(...await this.#inspectURL(app, repo.homepage));
     }
     return [...new Map(result.map(candidate => [candidate.url, candidate])).values()];

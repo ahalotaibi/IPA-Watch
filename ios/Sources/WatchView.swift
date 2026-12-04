@@ -51,6 +51,7 @@ struct WatchView: View {
     @State private var directInventoryError: String?
     @State private var showingDirectPairingSetup = false
     @StateObject private var devicePairing = DevicePairing()
+    @State private var showPairingConfirmation = false
     @State private var directInventoryNetwork: DirectInventoryNetwork = .unknown
     @State private var offeringMobileInventory = false
     @State private var waitingForMobileInventory = false
@@ -138,6 +139,24 @@ struct WatchView: View {
             if scenePhase == .active, !showShortcutInventory() { presentPendingInstallIfPossible() }
         }
         #if IPA_WATCH_DIRECT_SCAN
+        .onChange(of: devicePairing.message) { message in
+            if message == "pairing-complete" { showPairingConfirmation = true }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showPairingConfirmation {
+                HStack {
+                    Label("pairing-complete", systemImage: "checkmark.circle.fill")
+                    Spacer()
+                    Button { showPairingConfirmation = false } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel(Text("version-cancel"))
+                }
+                .font(.subheadline)
+                .padding()
+                .background(.regularMaterial)
+            }
+        }
         .task {
             for await network in DirectInventoryNetwork.changes() {
                 directInventoryNetwork = network
@@ -1171,6 +1190,8 @@ struct WatchView: View {
         let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
         let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
         let ordered = orderedCards(matching, list: list)
+        let needsSetup = list == .installed ? matching.filter { !$0.canCheck && ($0.inMyApps || $0.kind == .ipa) } : []
+        let needsSetupIDs = Set(needsSetup.map(\.id))
         return Section {
             if page == .apps {
                 Picker("app-list", selection: $appList) {
@@ -1181,10 +1202,18 @@ struct WatchView: View {
             }
             if list == .available {
                 catalogFolders(matching).listRowBackground(cardBackground)
-            } else if ordered.isEmpty {
+            } else if ordered.isEmpty && needsSetup.isEmpty {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
-                ForEach(ordered) { app in
+                if !needsSetup.isEmpty {
+                    DisclosureGroup {
+                        ForEach(needsSetup) { app in removableAppRow(app) }
+                    } label: {
+                        Text("apps-needing-source \(needsSetup.count)")
+                    }
+                    .listRowBackground(cardBackground)
+                }
+                ForEach(ordered.filter { !needsSetupIDs.contains($0.id) }) { app in
                     Group {
                         if list == .installed { removableAppRow(app) }
                         else { appRow(app) }
@@ -1588,7 +1617,9 @@ struct WatchView: View {
     }
 
     private var installedAppsPreview: some View {
-        NavigationStack {
+        let scannedIDs = Set((store.inventoryPreview ?? []).map(\.bundleId))
+        let allSelected = scannedIDs.isSubset(of: selectedInventoryApps)
+        return NavigationStack {
             List {
                 Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
                 #if IPA_WATCH_DIRECT_SCAN
@@ -1598,6 +1629,11 @@ struct WatchView: View {
                 if directInventory && store.inventoryPreview?.isEmpty == true { Text("direct-scan-empty") }
                 #endif
                 if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
+                if !scannedIDs.isEmpty {
+                    Button(allSelected ? "inventory-deselect-all" : "inventory-select-all") {
+                        selectedInventoryApps = allSelected ? [] : scannedIDs
+                    }.buttonStyle(.borderless)
+                }
                 ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
                     Button {
                         if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
@@ -2134,6 +2170,22 @@ struct WatchView: View {
     }
     #endif
 
+    private func storeSourceHandoff(_ asset: Release.Asset, appID: String, installer: SigningInstaller) async -> URL? {
+        guard let app = store.apps.first(where: { $0.id == appID }),
+              app.kind == .source, app.sourceMissing != true, let catalog = app.sourceURL,
+              let bundleID = app.bundleId,
+              installer.needsLocalIPA(for: asset, bundleID: bundleID) else { return nil }
+        let cached = app.release?.verifiedPackage
+        let package: VerifiedPackage?
+        if cached?.assetURL == asset.url {
+            package = cached
+        } else {
+            package = await store.verifyInstallPackage(asset, for: appID)
+        }
+        guard let package, bundleID.caseInsensitiveCompare(package.bundleID) == .orderedSame else { return nil }
+        return installer.sourceLink(for: catalog)
+    }
+
     private func startDownload(_ asset: Release.Asset, appID: String, using installer: SigningInstaller) {
         guard downloadTasks[asset.url] == nil else { return }
         downloadErrors[asset.url] = nil
@@ -2143,9 +2195,11 @@ struct WatchView: View {
                 downloadTasks[asset.url] = nil
                 downloadProgress[asset.url] = nil
             }
-            if (installer == .sideStore || installer == .altStore), isAppIPA(asset.name),
-               let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
-                return
+            if (installer == .sideStore || installer == .altStore), isAppIPA(asset.name) {
+                let sourceLink = await storeSourceHandoff(asset, appID: appID, installer: installer)
+                guard !Task.isCancelled else { return }
+                if let link = sourceLink ?? installer.link(for: asset.url),
+                   await UIApplication.shared.open(link) { return }
             }
             if installer == .feather, let package = await store.verifyInstallPackage(asset, for: appID),
                !Task.isCancelled, let link = installer.handoff(for: asset, verified: package),

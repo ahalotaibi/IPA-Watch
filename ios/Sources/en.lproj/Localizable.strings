@@ -386,5 +386,8 @@
 "pairing-device-first" = "Pair this iPhone from Developer Mode. Keep LocalDevVPN on before scanning.";
 "pairing-settings-steps" = "Open Settings → Privacy & Security → Developer Mode and select IPA Watch under Other Devices. Return here to see the code.";
 "pairing-enter-code" = "Enter this code in the iPhone’s Developer Mode pairing prompt.";
-"pairing-complete" = "Pairing ready. Open Add → Scan Installed Apps.";
+"pairing-complete" = "Pairing confirmed. You can now scan installed apps.";
+"inventory-select-all" = "Select All";
+"inventory-deselect-all" = "Deselect All";
 "pairing-incomplete" = "Pairing didn’t finish. Check Local Network permission, then try again.";
+"apps-needing-source %lld" = "Needs setup (%lld)";

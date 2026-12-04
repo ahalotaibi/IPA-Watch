@@ -591,7 +591,7 @@ final class WatchStore: ObservableObject {
         }
         finishImport(count, failures: failures)
         Task {
-            for id in imported.sorted() { await findUpdateSource(id) }
+            for id in imported.sorted() { await discoverAndLinkSource(id) }
         }
     }
 
@@ -792,23 +792,21 @@ final class WatchStore: ObservableObject {
                 for id in selectedIDs {
                     guard let app = apps.first(where: { $0.id == id }), app.monitorUpdates != false else { continue }
                     if app.monitorsUpdates { await check(id, refresh: true) }
-                    else if app.sourceMissing != true { await discoverAndCheckScannedApp(id) }
+                    else if app.sourceMissing != true { await discoverAndLinkSource(id) }
                 }
             }
         }
         return entries.count
     }
 
-    private func discoverAndCheckScannedApp(_ id: String) async {
-        guard findingSources.contains(id) == false else { return }
+    private func discoverAndLinkSource(_ id: String) async {
+        guard !findingSources.contains(id),
+              let original = apps.first(where: { $0.id == id }), !original.canCheck,
+              original.sourceMissing != true, original.monitorUpdates != false else { return }
         await findUpdateSource(id)
         guard let app = apps.first(where: { $0.id == id }), !app.canCheck,
               app.sourceMissing != true, app.monitorUpdates != false,
-              let bundle = app.bundleId?.lowercased() else { return }
-        let candidates = (sourceSuggestions[id] ?? []).filter {
-            $0.release != nil && $0.bundleID?.lowercased() == bundle && !isAppStoreURL($0.url)
-        }
-        guard candidates.count == 1, let match = verifiedAutomaticSource(app, candidates: candidates),
+              let match = verifiedAutomaticSource(app, candidates: sourceSuggestions[id] ?? []),
               !apps.contains(where: { other in
                   guard other.id != id, other.inMyApps else { return false }
                   if let repo = match.repo { return other.repo == repo }
@@ -1181,7 +1179,7 @@ final class WatchStore: ObservableObject {
         let unlinked = apps.filter { $0.inventoryOnly == true && !$0.canCheck &&
             $0.sourceMissing != true && $0.monitorUpdates != false }.map(\.id)
         Task {
-            for id in unlinked { await findUpdateSource(id) }
+            for id in unlinked { await discoverAndLinkSource(id) }
         }
         await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
                          skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id))

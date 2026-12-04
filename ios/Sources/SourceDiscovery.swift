@@ -347,7 +347,7 @@ final class SourceDiscovery {
             releaseCache[key] = release
             let supported = supports(candidate, for: app, known: known)
             var packageMatched = false
-            if let found = release.release ?? release.feed, !supported || manualRepo != nil {
+            if let found = release.release ?? release.feed, !supported || manualRepo != nil || repo == developerRepo {
                 for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(6) {
                     if let metadata = try? await websites.check(asset.url, direct: true),
                        metadata.version != nil, let bundle = metadata.bundleID,
@@ -361,7 +361,8 @@ final class SourceDiscovery {
             if packageMatched || (manual.isEmpty && supported && (release.release != nil || release.feed != nil || known?.repo == repo)) {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
                     developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
-                    release: release.release ?? release.feed, repo: repo, reliable: known?.repo == repo,
+                    release: release.release ?? release.feed, repo: repo,
+                    reliable: known?.repo == repo || (packageMatched && repo == developerRepo && candidate.fork != true),
                     bundleID: known?.repo == repo || packageMatched ? app.bundleId : nil))
             }
         }

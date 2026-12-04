@@ -18,6 +18,23 @@ enum SigningInstaller: String, CaseIterable {
         return link(for: asset.url)
     }
 
+    func needsLocalIPA(for asset: Release.Asset, bundleID: String?) -> Bool {
+        guard self == .sideStore || self == .altStore, let bundleID else { return false }
+        // SideStore's remote install falls back to the URL filename for identity.
+        // Its file import instead reads the main application's Info.plist.
+        return asset.url.deletingPathExtension().lastPathComponent != bundleID
+    }
+
+    func sourceLink(for catalog: URL) -> URL? {
+        guard self == .sideStore || self == .altStore,
+              let source = publicURL(catalog.absoluteString) else { return nil }
+        var components = URLComponents()
+        components.scheme = self == .sideStore ? "sidestore" : "altstore"
+        components.host = "source"
+        components.queryItems = [URLQueryItem(name: "url", value: source.absoluteString)]
+        return components.url
+    }
+
     func link(for download: URL) -> URL? {
         guard let source = publicURL(download.absoluteString)?.absoluteString else { return nil }
         switch self {
