@@ -219,7 +219,11 @@ final class SourceDiscovery {
     }
 
     // Configure the publisher HTTPS endpoint once the service is deployed.
+    #if IPA_WATCH_BETA_SEARCH
+    static let publisherAIEndpoint = URL(string: "https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/")
+    #else
     static let publisherAIEndpoint: URL? = nil
+    #endif
 
     func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
                     websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
