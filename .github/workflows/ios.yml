@@ -36,7 +36,7 @@ jobs:
           export IPHONEOS_DEPLOYMENT_TARGET=16.0
           export CARGO_TARGET_DIR="$RUNNER_TEMP/ipawatch-device-target"
           export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
-          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios --no-default-features --features 'aws-lc,remote_pairing,tunnel_tcp_stack,rsd,tcp,xpc,core_device_proxy,installation_proxy,usbmuxd,futures'
+          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios --no-default-features --features 'aws-lc,remote_pairing,tunnel_tcp_stack,rsd,tcp,xpc,core_device_proxy,installation_proxy,usbmuxd,core_device'
       - name: Build and package unsigned device app
         shell: bash
         run: |
