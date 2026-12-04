@@ -604,7 +604,7 @@ final class WatchStore: ObservableObject {
 
     }
 
-    static func validSearchBundleID(_ input: String) -> String? {
+    nonisolated static func validSearchBundleID(_ input: String) -> String? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.utf8.count <= 180,
               value.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil else { return nil }
@@ -792,11 +792,29 @@ final class WatchStore: ObservableObject {
                 for id in selectedIDs {
                     guard let app = apps.first(where: { $0.id == id }), app.monitorUpdates != false else { continue }
                     if app.monitorsUpdates { await check(id, refresh: true) }
-                    else if app.sourceMissing != true { await findUpdateSource(id) }
+                    else if app.sourceMissing != true { await discoverAndCheckScannedApp(id) }
                 }
             }
         }
         return entries.count
+    }
+
+    private func discoverAndCheckScannedApp(_ id: String) async {
+        guard findingSources.contains(id) == false else { return }
+        await findUpdateSource(id)
+        guard let app = apps.first(where: { $0.id == id }), !app.canCheck,
+              app.sourceMissing != true, app.monitorUpdates != false,
+              let bundle = app.bundleId?.lowercased() else { return }
+        let candidates = (sourceSuggestions[id] ?? []).filter {
+            $0.release != nil && $0.bundleID?.lowercased() == bundle && !isAppStoreURL($0.url)
+        }
+        guard candidates.count == 1, let match = verifiedAutomaticSource(app, candidates: candidates),
+              !apps.contains(where: { other in
+                  guard other.id != id, other.inMyApps else { return false }
+                  if let repo = match.repo { return other.repo == repo }
+                  return other.sourceURL == match.url && other.catalogVariant == app.catalogVariant
+              }) else { return }
+        _ = replaceUpdateSource(match, for: id)
     }
 
     func importSelectedInventory(_ ids: Set<String>) {
@@ -808,6 +826,18 @@ final class WatchStore: ObservableObject {
     }
 
     func dismissInventoryPreview() { inventoryPreview = nil }
+
+    func previewShortcutInventory() -> Bool {
+        guard let input = defaults.string(forKey: InventoryShortcut.pendingKey) else { return false }
+        defaults.removeObject(forKey: InventoryShortcut.pendingKey)
+        do {
+            inventoryPreview = try InventoryShortcut.read(input)
+            notice = nil
+        } catch {
+            notice = "inventory-invalid"
+        }
+        return true
+    }
 
     func importSelectedSource(_ ids: Set<String>) {
         guard let sourcePreview else { return }

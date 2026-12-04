@@ -5,8 +5,8 @@ enum SigningInstaller: String, CaseIterable {
 
     var titleKey: String {
         switch self {
-        case .sideStore: return "installer-sidestore-file"
-        case .altStore: return "installer-altstore-file"
+        case .sideStore: return "installer-sidestore"
+        case .altStore: return "installer-altstore"
         case .feather: return "installer-feather"
         case .lcSign: return "installer-lcsign"
         case .share: return "installer-share"
@@ -21,10 +21,14 @@ enum SigningInstaller: String, CaseIterable {
     func link(for download: URL) -> URL? {
         guard let source = publicURL(download.absoluteString)?.absoluteString else { return nil }
         switch self {
+        case .sideStore, .altStore:
+            let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+            guard let url = source.addingPercentEncoding(withAllowedCharacters: unreserved) else { return nil }
+            return URL(string: (self == .sideStore ? "sidestore" : "altstore") + "://install?url=" + url)
         case .feather:
             // Feather reads the original HTTPS URL from the rest of the path, including its query string.
             return URL(string: "feather://install/" + source)
-        case .sideStore, .altStore, .lcSign, .share:
+        case .lcSign, .share:
             return nil
         }
     }

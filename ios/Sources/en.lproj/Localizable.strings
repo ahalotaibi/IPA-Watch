@@ -239,7 +239,7 @@
 "github-release-channel" = "GitHub release channel";
 
 "scan-installed" = "Scan Installed Apps";
-"scan-installed-help" = "Choose an installed-app list from a trusted USB scan. iOS does not give IPA Watch direct access to the phone’s app list.";
+"import-inventory-file" = "Import installed-app list from file";
 "track-selected-inventory" = "Track Selected Apps";
 
 "reset-my-apps" = "Clear My Apps";
@@ -266,6 +266,10 @@
 "ai-no-identity" = "AI search requires an app bundle ID.";
 "ai-bundle-id" = "App bundle ID";
 "ai-bundle-id-help" = "Enter the bundle ID from your IPA or installer. It is used for this search and saved only if you confirm a verified source.";
+"scan-installed-shortcut-help" = "Set up the IPA Watch Load Apps shortcut once with SideInstaller’s Get Sideloaded Apps and Review Scanned Apps in IPA Watch.";
+"refresh-sideloaded-apps" = "Refresh";
+"inventory-auto-source-help" = "Tracking selected apps links and checks a single verified update source when available.";
+"scan-shortcut-open-failed" = "Could not open Shortcuts. Check that Shortcuts and IPA Watch Load Apps are available.";
 
 "catalog-search-empty" = "No apps found";
 

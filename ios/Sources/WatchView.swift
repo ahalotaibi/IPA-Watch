@@ -41,6 +41,8 @@ struct WatchView: View {
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
     @State private var selectedInventoryApps = Set<String>()
+    @State private var shortcutInventory = false
+    @State private var shortcutOpenFailed = false
     @State private var selectedSourceApps = Set<String>()
     @State private var confirmingTrackedReset = false
     @State private var backupDocument: WatchBackup?
@@ -107,7 +109,7 @@ struct WatchView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
                 .background {
-                    (aurora ? palette.bar : Color(uiColor: .systemBackground)).ignoresSafeArea(edges: .bottom)
+                    navigationBarBackground.ignoresSafeArea(edges: .bottom)
                 }
             }
         }
@@ -115,7 +117,10 @@ struct WatchView: View {
         .preferredColorScheme(aurora ? .dark : nil)
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
-            if scenePhase == .active { presentPendingInstallIfPossible() }
+            if scenePhase == .active, !showShortcutInventory() { presentPendingInstallIfPossible() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: InventoryShortcut.received)) { _ in
+            _ = showShortcutInventory()
         }
         .onChange(of: page) { _ in
             field = nil
@@ -309,6 +314,8 @@ struct WatchView: View {
             .background { if aurora { AuroraBackground(palette: palette) } }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("IPA Watch")
+            .toolbarBackground(navigationBarBackground, for: .navigationBar)
+            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("refresh") {
@@ -644,6 +651,8 @@ struct WatchView: View {
             .background { if aurora { AuroraBackground(palette: palette) } }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
+            .toolbarBackground(navigationBarBackground, for: .navigationBar)
+            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
             .alert("suggested-installed-title", isPresented: $showSuggestedVersion) {
                 TextField("installed", text: $suggestedVersion)
                     .textInputAutocapitalization(.never)
@@ -711,6 +720,8 @@ struct WatchView: View {
             .scrollContentBackground(aurora ? .hidden : .visible)
             .background { if aurora { AuroraBackground(palette: palette) } }
             .navigationTitle("settings")
+            .toolbarBackground(navigationBarBackground, for: .navigationBar)
+            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
             .confirmationDialog("reset-my-apps", isPresented: $confirmingTrackedReset, titleVisibility: .visible) {
                 Button("reset-my-apps", role: .destructive) {
                     store.resetTrackedApps()
@@ -727,6 +738,10 @@ struct WatchView: View {
                 }
             }
         }
+    }
+
+    private var navigationBarBackground: Color {
+        aurora ? palette.bar : Color(uiColor: .systemBackground)
     }
 
     private var cardBackground: Color? {
@@ -820,11 +835,18 @@ struct WatchView: View {
             }
             .disabled(store.importing)
             importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
-            importButton("scan-installed", icon: "checklist", id: "ipa-watch-import-inventory") {
+            importButton("scan-installed", icon: "checklist", id: "ipa-watch-scan-installed-apps") {
+                runInventoryShortcut()
+            }
+            Text("scan-installed-shortcut-help").font(.caption).foregroundStyle(.secondary)
+            if shortcutOpenFailed {
+                Text("scan-shortcut-open-failed").font(.caption).foregroundStyle(.secondary)
+            }
+            importButton("import-inventory-file", icon: "doc.text", id: "ipa-watch-import-inventory") {
                 field = nil
+                shortcutInventory = false
                 presentation = .importFiles(.inventory)
             }
-            Text("scan-installed-help").font(.caption).foregroundStyle(.secondary)
             importButton("ipa-import", icon: "doc.zipper", id: "ipa-watch-import-ipa") { selectFile(isIPA: true) }
             if store.importing {
                 ProgressView("importing")
@@ -1462,6 +1484,8 @@ struct WatchView: View {
     private var installedAppsPreview: some View {
         NavigationStack {
             List {
+                Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
+                if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
                 ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
                     Button {
                         if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
@@ -1484,6 +1508,15 @@ struct WatchView: View {
                 }
             }
             .navigationTitle("scan-installed")
+            .toolbarBackground(navigationBarBackground, for: .navigationBar)
+            .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
+            .toolbar {
+                if shortcutInventory {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("refresh-sideloaded-apps", action: runInventoryShortcut)
+                    }
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Button("cancel-source") { store.dismissInventoryPreview() }
@@ -1845,6 +1878,26 @@ struct WatchView: View {
         installConfirmation = InstallConfirmation(id: pending.appID, version: pending.version, label: pending.label)
     }
 
+    @discardableResult
+    private func showShortcutInventory() -> Bool {
+        guard store.previewShortcutInventory() else { return false }
+        field = nil
+        if shortcutInventory {
+            selectedInventoryApps.formIntersection(store.inventoryPreview?.map(\.bundleId) ?? [])
+        } else {
+            selectedInventoryApps = []
+        }
+        shortcutInventory = true
+        page = .add
+        return true
+    }
+
+    private func runInventoryShortcut() {
+        guard let url = InventoryShortcut.runURL else { return }
+        field = nil
+        openURL(url) { accepted in shortcutOpenFailed = !accepted }
+    }
+
     private func startDownload(_ asset: Release.Asset, appID: String, using installer: SigningInstaller) {
         guard downloadTasks[asset.url] == nil else { return }
         downloadErrors[asset.url] = nil
@@ -1853,6 +1906,10 @@ struct WatchView: View {
             defer {
                 downloadTasks[asset.url] = nil
                 downloadProgress[asset.url] = nil
+            }
+            if (installer == .sideStore || installer == .altStore), isAppIPA(asset.name),
+               let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
+                return
             }
             if installer == .feather, let package = await store.verifyInstallPackage(asset, for: appID),
                !Task.isCancelled, let link = installer.handoff(for: asset, verified: package),

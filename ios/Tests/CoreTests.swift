@@ -2,6 +2,21 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testSideInstallerShortcutPreservesSignedIdentifiersAndUnknownMetadata() throws {
+        let entries = try InventoryShortcut.read("""
+        Husk | TEAM.com.husk.app.TEAM | 3.4
+        LiveContainer | TEAM.com.kdt.livecontainer.TEAM |
+        LiveContainer2 | TEAM.com.kdt.livecontainer2.TEAM | 3.8.14-Release
+        """)
+        XCTAssertEqual(entries.map(\.bundleId), [
+            "TEAM.com.husk.app.TEAM", "TEAM.com.kdt.livecontainer.TEAM", "TEAM.com.kdt.livecontainer2.TEAM"
+        ])
+        XCTAssertEqual(entries.map(\.installedVersion), ["3.4", nil, "3.8.14"])
+        XCTAssertTrue(entries.allSatisfy { $0.originalBundleIdentifier == nil && $0.installedBuildVersion == nil })
+        XCTAssertThrowsError(try InventoryShortcut.read("Invalid | not a bundle ID | 3.4"))
+        XCTAssertThrowsError(try InventoryShortcut.read("One|com.test.app|1\nTwo|COM.test.app|2"))
+    }
+
     @MainActor
     func testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether() throws {
         let suite = "ipa-watch-version-test-" + UUID().uuidString
@@ -83,6 +98,14 @@ final class CoreTests: XCTestCase {
 
     func testSigningDestinationsPreserveTheExactIPAURL() throws {
         let ipa = try XCTUnwrap(URL(string: "https://example.com/My+App.ipa?token=a%2Bb&data=1"))
+        for (installer, scheme) in [(SigningInstaller.sideStore, "sidestore"), (.altStore, "altstore")] {
+            let handoff = try XCTUnwrap(installer.link(for: ipa))
+            let target = try XCTUnwrap(URLComponents(url: handoff, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(target.scheme, scheme)
+            XCTAssertEqual(target.host, "install")
+            XCTAssertEqual(target.queryItems, [URLQueryItem(name: "url", value: ipa.absoluteString)])
+            XCTAssertNil(installer.link(for: URL(fileURLWithPath: "/tmp/Husk.ipa")))
+        }
         let asset = Release.Asset(name: "Husk.ipa", url: ipa)
         let package = VerifiedPackage(bundleID: "com.husk.app", version: "3.4", build: "149", assetURL: ipa)
         XCTAssertNil(SigningInstaller.sideStore.handoff(for: asset, verified: package))
