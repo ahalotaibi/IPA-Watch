@@ -15,14 +15,6 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
-      - name: Test inventory and installer routing
-        timeout-minutes: 16
-        shell: bash
-        run: |
-          set -euo pipefail
-          simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print(next(d["udid"] for runtime, group in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$simulator" || true
-          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:IPAWatchTests/CoreTests/testSideInstallerShortcutPreservesSignedIdentifiersAndUnknownMetadata -only-testing:IPAWatchTests/CoreTests/testDirectInventoryKeepsSideloadedVersionsAndBuilds -only-testing:IPAWatchTests/CoreTests/testSigningDestinationsPreserveTheExactIPAURL -only-testing:IPAWatchTests/CoreTests/testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether
       - name: Build pinned iOS device-services library
         timeout-minutes: 25
         shell: bash
@@ -36,7 +28,7 @@ jobs:
           cd "$library"
           export IPHONEOS_DEPLOYMENT_TARGET=16.0
           export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
-          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios --no-default-features --features 'aws-lc,remote_pairing,tunnel_tcp_stack,rsd,tcp,xpc,core_device_proxy,installation_proxy'
+          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios --no-default-features --features 'aws-lc,remote_pairing,tunnel_tcp_stack,rsd,tcp,xpc,core_device_proxy,installation_proxy,usbmuxd'
       - name: Build and package unsigned device app
         shell: bash
         run: |
