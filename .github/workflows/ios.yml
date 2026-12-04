@@ -1,7 +1,7 @@
-name: iOS beta IPA Build 34
+name: iOS beta IPA Build 35
 on:
   push:
-    branches: [validation/build-34]
+    branches: [validation/build-35]
 
 permissions:
   contents: read
@@ -47,7 +47,7 @@ jobs:
           test -s "$archive"
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=34 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=35 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
             SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
             OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
           app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -59,14 +59,14 @@ jobs:
           test -f "$app/idevice-LICENSE.txt"
           LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
           grep -Fq 'https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/' "$RUNNER_TEMP/ipa-watch-strings.txt"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 34
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 35
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/IPAWatch.app
           cd dist
-          /usr/bin/zip -q -r IPA-Watch-Build-34-unsigned.ipa Payload
-          /usr/bin/unzip -tq IPA-Watch-Build-34-unsigned.ipa
+          /usr/bin/zip -q -r IPA-Watch-Build-35-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-Build-35-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-Build-34-unsigned
-          path: dist/IPA-Watch-Build-34-unsigned.ipa
+          name: IPA-Watch-Build-35-unsigned
+          path: dist/IPA-Watch-Build-35-unsigned.ipa
           if-no-files-found: error

@@ -49,6 +49,12 @@ struct WatchView: View {
     @State private var directInventory = false
     @State private var scanningDirectInventory = false
     @State private var directInventoryError: String?
+    @State private var showingDirectPairingSetup = false
+    @State private var directInventoryNetwork: DirectInventoryNetwork = .unknown
+    @State private var offeringMobileInventory = false
+    @State private var waitingForMobileInventory = false
+    @State private var automaticallyResumeMobileInventory = false
+    @State private var completedMobileInventory = false
     #endif
     @AppStorage("ipa-watch-inventory-shortcut-ready") private var inventoryShortcutReady = false
     @State private var selectedSourceApps = Set<String>()
@@ -125,8 +131,29 @@ struct WatchView: View {
         .preferredColorScheme(aurora ? .dark : nil)
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
+            #if IPA_WATCH_DIRECT_SCAN
+            resumeMobileInventoryWhenReady()
+            #endif
             if scenePhase == .active, !showShortcutInventory() { presentPendingInstallIfPossible() }
         }
+        #if IPA_WATCH_DIRECT_SCAN
+        .task {
+            for await network in DirectInventoryNetwork.changes() {
+                directInventoryNetwork = network
+                resumeMobileInventoryWhenReady()
+            }
+        }
+        .alert("direct-scan-mobile-title", isPresented: $offeringMobileInventory) {
+            Button("direct-scan-mobile-continue") {
+                automaticallyResumeMobileInventory = directInventoryNetwork == .cellular
+                directInventoryError = nil
+                waitingForMobileInventory = true
+            }
+            Button("version-cancel", role: .cancel) {}
+        } message: {
+            Text("direct-scan-mobile-help")
+        }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: InventoryShortcut.received)) { _ in
             _ = showShortcutInventory()
         }
@@ -178,7 +205,7 @@ struct WatchView: View {
                         Task {
                             if mode == .pairing {
                                 #if IPA_WATCH_DIRECT_SCAN
-                                if let url = urls.first { await scanDeviceInventory(pairingFile: url) }
+                                if let url = urls.first { await importDirectPairing(url) }
                                 #endif
                                 return
                             }
@@ -854,19 +881,28 @@ struct WatchView: View {
             importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
             importButton("scan-installed", icon: "checklist", id: "ipa-watch-scan-installed-apps") {
                 #if IPA_WATCH_DIRECT_SCAN
-                if DirectInventory.hasPairing { Task { await scanDeviceInventory() } }
-                else { presentation = .importFiles(.pairing) }
+                if DirectInventory.hasPairing { requestDirectInventory() }
+                else { showingDirectPairingSetup = true }
                 #else
                 if inventoryShortcutReady { runInventoryShortcut() }
                 else { presentation = .inventoryShortcutSetup }
                 #endif
             }
+            #if IPA_WATCH_DIRECT_SCAN
+            .alert("direct-scan-setup-title", isPresented: $showingDirectPairingSetup) {
+                Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                Button("version-cancel", role: .cancel) {}
+            } message: {
+                Text("direct-scan-setup-message")
+            }
+            #endif
             Text("direct-scan-vpn").font(.caption).foregroundStyle(.secondary)
             #if IPA_WATCH_DIRECT_SCAN
             if !DirectInventory.hasPairing {
                 Text("direct-scan-pairing-help").font(.caption).foregroundStyle(.secondary)
             }
             if scanningDirectInventory { ProgressView("direct-scan-loading") }
+            mobileInventoryInstructions
             if let directInventoryError {
                 Text(LocalizedStringKey(directInventoryError)).font(.caption).foregroundStyle(.secondary)
                 Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
@@ -1528,6 +1564,7 @@ struct WatchView: View {
                 Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
                 #if IPA_WATCH_DIRECT_SCAN
                 if scanningDirectInventory { ProgressView("direct-scan-loading") }
+                mobileInventoryInstructions
                 if let directInventoryError { Text(LocalizedStringKey(directInventoryError)).foregroundStyle(.secondary) }
                 if directInventory && store.inventoryPreview?.isEmpty == true { Text("direct-scan-empty") }
                 #endif
@@ -1560,7 +1597,7 @@ struct WatchView: View {
                 #if IPA_WATCH_DIRECT_SCAN
                 if directInventory {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("refresh-sideloaded-apps") { Task { await scanDeviceInventory() } }
+                        Button("refresh-sideloaded-apps", action: requestDirectInventory)
                             .disabled(scanningDirectInventory)
                     }
                 }
@@ -1985,16 +2022,57 @@ struct WatchView: View {
     }
 
     #if IPA_WATCH_DIRECT_SCAN
-    private func scanDeviceInventory(pairingFile: URL? = nil) async {
+    private func requestDirectInventory() {
+        guard !scanningDirectInventory, !waitingForMobileInventory else { return }
+        directInventoryError = nil
+        if directInventoryNetwork == .cellular {
+            offeringMobileInventory = true
+        } else {
+            Task { await scanDeviceInventory() }
+        }
+    }
+
+    private func resumeMobileInventoryWhenReady() {
+        guard waitingForMobileInventory, automaticallyResumeMobileInventory, scenePhase == .active,
+              directInventoryNetwork == .other || directInventoryNetwork == .wiFi else { return }
+        waitingForMobileInventory = false
+        Task { await scanDeviceInventory(mobileMode: true) }
+    }
+
+    @ViewBuilder
+    private var mobileInventoryInstructions: some View {
+        if waitingForMobileInventory {
+            Text("direct-scan-mobile-wait").font(.caption).foregroundStyle(.secondary)
+            Button("direct-scan-mobile-retry") {
+                waitingForMobileInventory = false
+                Task { await scanDeviceInventory(mobileMode: true) }
+            }.buttonStyle(.borderless)
+            Button("version-cancel", role: .cancel) { waitingForMobileInventory = false }
+                .buttonStyle(.borderless)
+        } else if directInventoryError == DirectInventoryError.connection.rawValue && directInventoryNetwork != .wiFi {
+            Button("direct-scan-mobile-title") { offeringMobileInventory = true }
+                .buttonStyle(.borderless)
+        } else if completedMobileInventory && directInventoryNetwork == .other {
+            Text("direct-scan-mobile-online").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func importDirectPairing(_ url: URL) async {
+        do {
+            try await Task.detached(priority: .userInitiated) { try DirectInventory.importPairing(url) }.value
+            requestDirectInventory()
+        } catch {
+            directInventoryError = "direct-scan-invalid-pairing"
+        }
+    }
+
+    private func scanDeviceInventory(mobileMode: Bool = false) async {
         guard !scanningDirectInventory else { return }
         scanningDirectInventory = true
         directInventoryError = nil
         defer { scanningDirectInventory = false }
         do {
-            let records = try await Task.detached(priority: .userInitiated) {
-                if let pairingFile { try DirectInventory.importPairing(pairingFile) }
-                return try DirectInventory.scan()
-            }.value
+            let records = try await Task.detached(priority: .userInitiated) { try DirectInventory.scan() }.value
             if directInventory && store.inventoryPreview != nil {
                 selectedInventoryApps.formIntersection(records.map(\.bundleId))
             } else {
@@ -2002,11 +2080,11 @@ struct WatchView: View {
             }
             shortcutInventory = false
             directInventory = true
+            completedMobileInventory = mobileMode
             store.setDirectInventoryPreview(records)
             page = .add
         } catch {
-            directInventoryError = (error as? DirectInventoryError)?.rawValue ??
-                (pairingFile == nil ? "direct-scan-connection" : "direct-scan-invalid-pairing")
+            directInventoryError = (error as? DirectInventoryError)?.rawValue ?? "direct-scan-connection"
         }
     }
     #endif

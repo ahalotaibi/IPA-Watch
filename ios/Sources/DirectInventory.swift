@@ -31,6 +31,24 @@ enum DirectInventory {
 
 #if IPA_WATCH_DIRECT_SCAN
 import Darwin
+import Network
+
+enum DirectInventoryNetwork: Sendable {
+    case unknown, wiFi, cellular, other
+
+    static func changes() -> AsyncStream<Self> {
+        AsyncStream { stream in
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { path in
+                if path.usesInterfaceType(.wifi) { stream.yield(.wiFi) }
+                else if path.usesInterfaceType(.cellular) { stream.yield(.cellular) }
+                else { stream.yield(.other) }
+            }
+            stream.onTermination = { _ in monitor.cancel() }
+            monitor.start(queue: DispatchQueue(label: "org.ipawatch.inventory-network"))
+        }
+    }
+}
 
 extension DirectInventory {
     private static var pairingURL: URL {

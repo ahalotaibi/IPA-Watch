@@ -367,6 +367,8 @@
 "scan-shortcut-open-app" = "Open Shortcuts";
 "scan-shortcut-try" = "Run the shortcut I set up";
 "direct-scan-vpn" = "Turn on LocalDevVPN before scanning.";
+"direct-scan-setup-title" = "Set up scanning";
+"direct-scan-setup-message" = "Export this iPhone’s Remote Pairing file from SideInstaller and save it to Files. Choose the file once, then scan directly from IPA Watch.";
 "direct-scan-pairing" = "Choose pairing file";
 "direct-scan-pairing-help" = "First time only, import the Remote Pairing file for this iPhone from SideInstaller.";
 "direct-scan-loading" = "Scanning this iPhone…";
@@ -374,3 +376,9 @@
 "direct-scan-connection" = "Could not connect to this iPhone. Check that LocalDevVPN and Wi-Fi are on, then retry.";
 "direct-scan-inventory" = "Connected, but could not read the installed apps.";
 "direct-scan-empty" = "No sideloaded apps were found.";
+"direct-scan-mobile-title" = "Try Mobile Data Mode";
+"direct-scan-mobile-continue" = "Continue";
+"direct-scan-mobile-help" = "Turn on Airplane Mode in Control Center. Leave Wi-Fi off and LocalDevVPN connected, then return to IPA Watch.";
+"direct-scan-mobile-wait" = "Waiting for the local connection…";
+"direct-scan-mobile-retry" = "Scan now";
+"direct-scan-mobile-online" = "Turn off Airplane Mode to look up update sources for the apps you select.";

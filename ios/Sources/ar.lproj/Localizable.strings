@@ -369,6 +369,8 @@
 "scan-shortcut-open-app" = "افتح الاختصارات";
 "scan-shortcut-try" = "شغّل الاختصار اللي ضبطته";
 "direct-scan-vpn" = "شغّل LocalDevVPN قبل الفحص.";
+"direct-scan-setup-title" = "إعداد الفحص أول مرة";
+"direct-scan-setup-message" = "صدّر ملف Remote Pairing لهالآيفون من SideInstaller واحفظه في الملفات. اختَر الملف هنا مرة وحدة، وبعدها زر الفحص يفحص داخل IPA Watch.";
 "direct-scan-pairing" = "اختر ملف الاقتران";
 "direct-scan-pairing-help" = "أول مرة بس، استورد ملف الاقتران عن بُعد لهالآيفون من SideInstaller.";
 "direct-scan-loading" = "جارٍ فحص هالآيفون…";
@@ -376,3 +378,9 @@
 "direct-scan-connection" = "تعذّر الاتصال بالآيفون. تأكّد من تشغيل LocalDevVPN والواي فاي، وجرّب مرة ثانية.";
 "direct-scan-inventory" = "تم الاتصال، لكن تعذّرت قراءة التطبيقات المثبّتة.";
 "direct-scan-empty" = "ما لقينا تطبيقات سايدلود.";
+"direct-scan-mobile-title" = "جرّب وضع بيانات الجوال";
+"direct-scan-mobile-continue" = "متابعة";
+"direct-scan-mobile-help" = "شغّل وضع الطيران من مركز التحكم. خلّ الواي فاي مطفّي وLocalDevVPN متصل، وبعدين ارجع إلى IPA Watch.";
+"direct-scan-mobile-wait" = "بانتظار الاتصال المحلي…";
+"direct-scan-mobile-retry" = "افحص الحين";
+"direct-scan-mobile-online" = "طفّ وضع الطيران عشان يقدر التطبيق يبحث عن مصادر تحديث البرامج اللي تختارها.";
