@@ -50,6 +50,7 @@ struct WatchView: View {
     @State private var scanningDirectInventory = false
     @State private var directInventoryError: String?
     @State private var showingDirectPairingSetup = false
+    @StateObject private var devicePairing = DevicePairing()
     @State private var directInventoryNetwork: DirectInventoryNetwork = .unknown
     @State private var offeringMobileInventory = false
     @State private var waitingForMobileInventory = false
@@ -737,6 +738,15 @@ struct WatchView: View {
                     }.disabled(!aurora)
                 }.listRowBackground(cardBackground)
                 notificationSection.listRowBackground(cardBackground)
+                #if IPA_WATCH_DIRECT_SCAN
+                if #available(iOS 27.0, *) {
+                    Section("pairing-device") {
+                        Button("pairing-device") { devicePairing.start() }
+                            .disabled(devicePairing.running)
+                        devicePairingStatus
+                    }.listRowBackground(cardBackground)
+                }
+                #endif
                 Section("library-settings") {
                     Picker("preferred-signer", selection: $signer) {
                         Text("ask-each-time").tag("")
@@ -890,23 +900,42 @@ struct WatchView: View {
             }
             #if IPA_WATCH_DIRECT_SCAN
             .alert("direct-scan-setup-title", isPresented: $showingDirectPairingSetup) {
-                Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                if #available(iOS 27.0, *) {
+                    Button("pairing-device") { page = .settings; devicePairing.start() }
+                } else {
+                    Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                }
                 Button("version-cancel", role: .cancel) {}
             } message: {
-                Text("direct-scan-setup-message")
+                if #available(iOS 27.0, *) {
+                    Text("pairing-device-first")
+                } else {
+                    Text("direct-scan-setup-message")
+                }
             }
             #endif
             Text("direct-scan-vpn").font(.caption).foregroundStyle(.secondary)
             #if IPA_WATCH_DIRECT_SCAN
             if !DirectInventory.hasPairing {
-                Text("direct-scan-pairing-help").font(.caption).foregroundStyle(.secondary)
+                if #available(iOS 27.0, *) {
+                    Text("pairing-device-first").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("direct-scan-pairing-help").font(.caption).foregroundStyle(.secondary)
+                }
             }
             if scanningDirectInventory { ProgressView("direct-scan-loading") }
             mobileInventoryInstructions
             if let directInventoryError {
                 Text(LocalizedStringKey(directInventoryError)).font(.caption).foregroundStyle(.secondary)
-                Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
-                    .buttonStyle(.borderless)
+                if #available(iOS 27.0, *) {
+                    if directInventoryError == DirectInventoryError.pairing.rawValue {
+                        Button("pairing-device") { page = .settings; devicePairing.start() }
+                            .buttonStyle(.borderless)
+                    }
+                } else {
+                    Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                        .buttonStyle(.borderless)
+                }
             }
             #endif
             if inventoryShortcutReady {
@@ -2022,6 +2051,22 @@ struct WatchView: View {
     }
 
     #if IPA_WATCH_DIRECT_SCAN
+    @ViewBuilder
+    private var devicePairingStatus: some View {
+        if let code = devicePairing.code {
+            Text(code).font(.title.monospacedDigit())
+                .environment(\.layoutDirection, .leftToRight)
+                .privacySensitive()
+        } else if devicePairing.running {
+            ProgressView()
+        }
+        if let message = devicePairing.message {
+            Text(LocalizedStringKey(message)).font(.footnote).foregroundStyle(.secondary)
+        } else if DirectInventory.hasPairing {
+            Text("pairing-complete").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     private func requestDirectInventory() {
         guard !scanningDirectInventory, !waitingForMobileInventory else { return }
         directInventoryError = nil

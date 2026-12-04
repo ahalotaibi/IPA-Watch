@@ -68,6 +68,27 @@ extension DirectInventory {
         }
         let handle = try pairingHandle(data)
         rp_pairing_file_free(handle)
+        try savePairing(data)
+    }
+
+    static func saveGeneratedPairing(_ handle: OpaquePointer?, error: UnsafeMutablePointer<IdeviceFfiError>?) -> Bool {
+        defer { if let handle { rp_pairing_file_free(handle) } }
+        do {
+            try check(error, .pairing)
+            guard let handle else { return false }
+            var bytes: UnsafeMutablePointer<UInt8>?
+            var count: UInt = 0
+            try check(rp_pairing_file_to_bytes(handle, &bytes, &count), .pairing)
+            guard let bytes else { return false }
+            defer { idevice_data_free(bytes, count) }
+            try savePairing(Data(bytes: bytes, count: Int(count)))
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func savePairing(_ data: Data) throws {
         let directory = pairingURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var destination = pairingURL
