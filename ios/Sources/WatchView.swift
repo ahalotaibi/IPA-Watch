@@ -1956,30 +1956,26 @@ private struct WatchBackup: FileDocument {
     }
 }
 
+private struct InstalledVersionDraft: Identifiable {
+    let id = UUID()
+    var version: String
+    var build: String
+    var tweak: String
+    var tweakBuild: String
+}
+
 private struct InstalledVersionEditor: View {
     let app: TrackedApp
     let save: (String, String, String, String) -> String?
-    @State private var draft = Values()
-    @State private var editing = false
-    @State private var error: String?
+    @State private var draft: InstalledVersionDraft?
     @State private var saved = false
-    @FocusState private var focused: String?
-
-    private struct Values {
-        var version = ""
-        var build = ""
-        var tweak = ""
-        var tweakBuild = ""
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 saved = false
-                error = nil
-                draft = Values(version: app.installed, build: app.installedBuild ?? "",
+                draft = InstalledVersionDraft(version: app.installed, build: app.installedBuild ?? "",
                                tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? "")
-                editing = true
             } label: {
                 let version = app.installedVersionLabel
                 let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
@@ -2001,38 +1997,62 @@ private struct InstalledVersionEditor: View {
                     .accessibilityIdentifier("ipa-watch-version-saved")
             }
         }
-        .sheet(isPresented: $editing) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        editorField(app.tracksTweak ? "base-installed" : "installed", text: $draft.version)
-                        editorField("installed-build", text: $draft.build)
-                        if app.tracksTweak {
-                            editorField("tweak-installed", text: $draft.tweak)
-                            editorField("tweak-build", text: $draft.tweakBuild)
-                        }
-                        if let error {
-                            Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
-                                .accessibilityIdentifier("ipa-watch-version-error")
-                        }
-                    }.padding()
+        .sheet(item: $draft) { initial in
+            InstalledVersionForm(initial: initial, tracksTweak: app.tracksTweak, save: save) {
+                saved = true
+            }
+        }
+    }
+}
+
+private struct InstalledVersionForm: View {
+    let tracksTweak: Bool
+    let save: (String, String, String, String) -> String?
+    let onSaved: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: InstalledVersionDraft
+    @State private var error: String?
+    @FocusState private var focused: String?
+
+    init(initial: InstalledVersionDraft, tracksTweak: Bool,
+         save: @escaping (String, String, String, String) -> String?, onSaved: @escaping () -> Void) {
+        _draft = State(initialValue: initial)
+        self.tracksTweak = tracksTweak
+        self.save = save
+        self.onSaved = onSaved
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    editorField(tracksTweak ? "base-installed" : "installed", text: $draft.version)
+                    editorField("installed-build", text: $draft.build)
+                    if tracksTweak {
+                        editorField("tweak-installed", text: $draft.tweak)
+                        editorField("tweak-build", text: $draft.tweakBuild)
+                    }
+                    if let error {
+                        Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
+                            .accessibilityIdentifier("ipa-watch-version-error")
+                    }
+                }.padding()
+            }
+            .navigationTitle(Text("edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("version-cancel", role: .cancel) {
+                        focused = nil
+                        dismiss()
+                    }
                 }
-                .navigationTitle(Text("edit"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("version-cancel", role: .cancel) {
-                            focused = nil
-                            editing = false
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("version-save") { commit() }
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("version-save") { commit() }
                 }
             }
-            .interactiveDismissDisabled()
         }
+        .interactiveDismissDisabled()
     }
 
     private func editorField(_ label: String, text: Binding<String>) -> some View {
@@ -2074,9 +2094,8 @@ private struct InstalledVersionEditor: View {
             return
         }
         focused = nil
-        error = nil
-        saved = true
-        editing = false
+        onSaved()
+        dismiss()
     }
 }
 

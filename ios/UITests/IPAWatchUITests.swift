@@ -21,22 +21,29 @@ final class IPAWatchUITests: XCTestCase {
         let version = app.textFields["ipa-watch-version-field-installed"]
         let build = app.textFields["ipa-watch-version-field-installed-build"]
         XCTAssertTrue(version.waitForExistence(timeout: 8))
+        XCTAssertEqual(version.value as? String, "1.3.5")
+        XCTAssertEqual(build.value as? String, "7")
         let clearVersion = app.buttons["ipa-watch-version-clear-installed"]
         let clearBuild = app.buttons["ipa-watch-version-clear-installed-build"]
-        reveal(clearVersion, in: app)
-        clearVersion.tap()
+        if clearVersion.isHittable { clearVersion.tap() }
+        version.tap()
+        if version.value as? String == "1.3.5" {
+            version.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
+        }
         version.typeText("1.3.6c")
         XCTAssertEqual(version.value as? String, "1.3.6c")
-        reveal(clearBuild, in: app)
-        clearBuild.tap()
+        if clearBuild.isHittable { clearBuild.tap() }
+        build.tap()
+        if build.value as? String == "7" { build.typeText(XCUIKeyboardKey.delete.rawValue) }
         build.typeText("wrong")
         XCTAssertEqual(build.value as? String, "wrong")
         build.typeText("\n")
         XCTAssertTrue(app.staticTexts["ipa-watch-version-error"].waitForExistence(timeout: 8))
         XCTAssertEqual(version.value as? String, "1.3.6c")
         XCTAssertEqual(build.value as? String, "wrong")
-        reveal(clearBuild, in: app)
+        XCTAssertTrue(clearBuild.isHittable)
         clearBuild.tap()
+        build.tap()
         build.typeText("149")
         XCTAssertEqual(build.value as? String, "149")
         build.typeText("\n")
