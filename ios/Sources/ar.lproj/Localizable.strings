@@ -268,7 +268,6 @@
 "ai-no-identity" = "البحث بالذكاء الاصطناعي يحتاج معرّف حزمة التطبيق.";
 "ai-bundle-id" = "معرّف حزمة التطبيق";
 "ai-bundle-id-help" = "أدخل المعرّف من ملف IPA أو أداة التثبيت. يُستخدم للبحث ويُحفظ فقط إذا وافقت على ربط مصدر متحقّق منه.";
-"scan-installed-shortcut-help" = "اضبط اختصار IPA Watch Load Apps مرة وحدة باستخدام Get Sideloaded Apps من SideInstaller ثم Review Scanned Apps in IPA Watch.";
 "refresh-sideloaded-apps" = "حدّث القائمة";
 "inventory-auto-source-help" = "لما تتابع التطبيقات المحددة، يُربط مصدر تحديث واحد مطابق إذا تأكدنا منه، ويبدأ الفحص.";
 "scan-shortcut-open-failed" = "تعذّر فتح الاختصارات. تأكّد من توفر تطبيق الاختصارات واختصار IPA Watch Load Apps.";
@@ -361,3 +360,19 @@
 "ai-no-results" = "خلص البحث. ما لقينا رابط نقدر نتحقق منه لهالتطبيق وإصداره.";
 "ai-unavailable" = "تعذّر الاتصال بخدمة البحث. حاول مرة ثانية بعدين.";
 "ai-limited" = "وصلت خدمة البحث لحد الطلبات. حاول مرة ثانية بعدين.";
+"scan-shortcut-setup" = "إعداد فحص التطبيقات";
+"scan-shortcut-setup-intro" = "IPA Watch يستلم قائمة التطبيقات من SideInstaller عن طريق اختصار. تضبطه مرة وحدة على هالآيفون.";
+"scan-shortcut-step-one" = "١. أنشئ اختصارًا بهذا الاسم بالضبط:";
+"scan-shortcut-step-two" = "٢. أضف Get Sideloaded Apps من SideInstaller، وبعده Repeat with Each.";
+"scan-shortcut-step-three" = "٣. داخل التكرار، أضف إجراء نص وحط فيه الخصائص الثلاث بهذا الترتيب. خل الفاصل الأخير إذا الإصدار مفقود.";
+"scan-shortcut-step-four" = "٤. بعد التكرار، ادمج النتائج بفاصل سطر جديد، ومرّر النص إلى Review Scanned Apps in IPA Watch.";
+"scan-shortcut-open-app" = "افتح الاختصارات";
+"scan-shortcut-try" = "شغّل الاختصار اللي ضبطته";
+"direct-scan-vpn" = "شغّل LocalDevVPN قبل الفحص.";
+"direct-scan-pairing" = "اختر ملف الاقتران";
+"direct-scan-pairing-help" = "أول مرة بس، استورد ملف الاقتران عن بُعد لهالآيفون من SideInstaller.";
+"direct-scan-loading" = "جارٍ فحص هالآيفون…";
+"direct-scan-invalid-pairing" = "تعذّرت قراءة ملف الاقتران. اختر ملف الاقتران عن بُعد الخاص بهالآيفون.";
+"direct-scan-connection" = "تعذّر الاتصال بالآيفون. تأكّد من تشغيل LocalDevVPN والواي فاي، وجرّب مرة ثانية.";
+"direct-scan-inventory" = "تم الاتصال، لكن تعذّرت قراءة التطبيقات المثبّتة.";
+"direct-scan-empty" = "ما لقينا تطبيقات سايدلود.";

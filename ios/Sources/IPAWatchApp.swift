@@ -827,6 +827,12 @@ final class WatchStore: ObservableObject {
 
     func dismissInventoryPreview() { inventoryPreview = nil }
 
+    #if IPA_WATCH_DIRECT_SCAN
+    func setDirectInventoryPreview(_ records: [InstalledAppRecord]) {
+        inventoryPreview = records
+    }
+    #endif
+
     func previewShortcutInventory() -> Bool {
         guard let input = defaults.string(forKey: InventoryShortcut.pendingKey) else { return false }
         defaults.removeObject(forKey: InventoryShortcut.pendingKey)

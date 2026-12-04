@@ -7,12 +7,13 @@ struct WatchView: View {
     private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
-        case ipa, source, inventory, backup
+        case ipa, source, inventory, backup, pairing
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
         case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
         case installedVersion(InstalledVersionDraft)
+        case inventoryShortcutSetup
 
         var id: String {
             switch self {
@@ -20,6 +21,7 @@ struct WatchView: View {
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
             case .installedVersion(let draft): return "version:" + draft.appID
+            case .inventoryShortcutSetup: return "inventory-shortcut-setup"
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
             }
@@ -43,6 +45,12 @@ struct WatchView: View {
     @State private var selectedInventoryApps = Set<String>()
     @State private var shortcutInventory = false
     @State private var shortcutOpenFailed = false
+    #if IPA_WATCH_DIRECT_SCAN
+    @State private var directInventory = false
+    @State private var scanningDirectInventory = false
+    @State private var directInventoryError: String?
+    #endif
+    @AppStorage("ipa-watch-inventory-shortcut-ready") private var inventoryShortcutReady = false
     @State private var selectedSourceApps = Set<String>()
     @State private var confirmingTrackedReset = false
     @State private var backupDocument: WatchBackup?
@@ -160,6 +168,7 @@ struct WatchView: View {
             case .importFiles(let mode):
                 VStack(spacing: 0) {
                     Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" :
+                                            mode == .pairing ? "direct-scan-pairing" :
                                             mode == .backup ? "backup-restore" : "source-file"))
                         .font(.headline).padding()
                     Divider()
@@ -167,6 +176,12 @@ struct WatchView: View {
                         presentation = nil
                         guard let urls else { return }
                         Task {
+                            if mode == .pairing {
+                                #if IPA_WATCH_DIRECT_SCAN
+                                if let url = urls.first { await scanDeviceInventory(pairingFile: url) }
+                                #endif
+                                return
+                            }
                             if mode == .backup {
                                 if let url = urls.first { await store.restore(url) }
                                 return
@@ -230,6 +245,8 @@ struct WatchView: View {
                 discoverySheet(id)
             case .manualSource(let id):
                 manualSourceSheet(id)
+            case .inventoryShortcutSetup:
+                inventoryShortcutSetup
             case .installedVersion(let draft):
                 InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
                                      save: { version, build, tweak, tweakBuild in
@@ -836,15 +853,39 @@ struct WatchView: View {
             .disabled(store.importing)
             importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
             importButton("scan-installed", icon: "checklist", id: "ipa-watch-scan-installed-apps") {
-                runInventoryShortcut()
+                #if IPA_WATCH_DIRECT_SCAN
+                if DirectInventory.hasPairing { Task { await scanDeviceInventory() } }
+                else { presentation = .importFiles(.pairing) }
+                #else
+                if inventoryShortcutReady { runInventoryShortcut() }
+                else { presentation = .inventoryShortcutSetup }
+                #endif
             }
-            Text("scan-installed-shortcut-help").font(.caption).foregroundStyle(.secondary)
+            Text("direct-scan-vpn").font(.caption).foregroundStyle(.secondary)
+            #if IPA_WATCH_DIRECT_SCAN
+            if !DirectInventory.hasPairing {
+                Text("direct-scan-pairing-help").font(.caption).foregroundStyle(.secondary)
+            }
+            if scanningDirectInventory { ProgressView("direct-scan-loading") }
+            if let directInventoryError {
+                Text(LocalizedStringKey(directInventoryError)).font(.caption).foregroundStyle(.secondary)
+                Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                    .buttonStyle(.borderless)
+            }
+            #endif
+            if inventoryShortcutReady {
+                Button("scan-shortcut-setup") { presentation = .inventoryShortcutSetup }
+                    .font(.caption).buttonStyle(.borderless)
+            }
             if shortcutOpenFailed {
                 Text("scan-shortcut-open-failed").font(.caption).foregroundStyle(.secondary)
             }
             importButton("import-inventory-file", icon: "doc.text", id: "ipa-watch-import-inventory") {
                 field = nil
                 shortcutInventory = false
+                #if IPA_WATCH_DIRECT_SCAN
+                directInventory = false
+                #endif
                 presentation = .importFiles(.inventory)
             }
             importButton("ipa-import", icon: "doc.zipper", id: "ipa-watch-import-ipa") { selectFile(isIPA: true) }
@@ -1485,6 +1526,11 @@ struct WatchView: View {
         NavigationStack {
             List {
                 Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
+                #if IPA_WATCH_DIRECT_SCAN
+                if scanningDirectInventory { ProgressView("direct-scan-loading") }
+                if let directInventoryError { Text(LocalizedStringKey(directInventoryError)).foregroundStyle(.secondary) }
+                if directInventory && store.inventoryPreview?.isEmpty == true { Text("direct-scan-empty") }
+                #endif
                 if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
                 ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
                     Button {
@@ -1511,6 +1557,14 @@ struct WatchView: View {
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
             .toolbarBackground(aurora ? .visible : .automatic, for: .navigationBar)
             .toolbar {
+                #if IPA_WATCH_DIRECT_SCAN
+                if directInventory {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("refresh-sideloaded-apps") { Task { await scanDeviceInventory() } }
+                            .disabled(scanningDirectInventory)
+                    }
+                }
+                #endif
                 if shortcutInventory {
                     ToolbarItem(placement: .primaryAction) {
                         Button("refresh-sideloaded-apps", action: runInventoryShortcut)
@@ -1882,6 +1936,10 @@ struct WatchView: View {
     private func showShortcutInventory() -> Bool {
         guard store.previewShortcutInventory() else { return false }
         field = nil
+        if store.inventoryPreview != nil {
+            inventoryShortcutReady = true
+            if case .inventoryShortcutSetup? = presentation { presentation = nil }
+        }
         if shortcutInventory {
             selectedInventoryApps.formIntersection(store.inventoryPreview?.map(\.bundleId) ?? [])
         } else {
@@ -1892,11 +1950,66 @@ struct WatchView: View {
         return true
     }
 
+    private var inventoryShortcutSetup: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("scan-shortcut-setup-intro")
+                    Text("scan-shortcut-step-one")
+                    Text(verbatim: InventoryShortcut.name).textSelection(.enabled)
+                    Text("scan-shortcut-step-two")
+                    Text("scan-shortcut-step-three")
+                    Text(verbatim: "Name | Bundle ID | Version").font(.callout.monospaced())
+                    Text("scan-shortcut-step-four")
+                }
+                Button("scan-shortcut-open-app") {
+                    if let url = URL(string: "shortcuts://") { openURL(url) }
+                }
+                Button("scan-shortcut-try", action: runInventoryShortcut)
+                if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
+            }
+            .navigationTitle("scan-shortcut-setup")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("done") { presentation = nil }
+                }
+            }
+        }
+    }
+
     private func runInventoryShortcut() {
         guard let url = InventoryShortcut.runURL else { return }
         field = nil
         openURL(url) { accepted in shortcutOpenFailed = !accepted }
     }
+
+    #if IPA_WATCH_DIRECT_SCAN
+    private func scanDeviceInventory(pairingFile: URL? = nil) async {
+        guard !scanningDirectInventory else { return }
+        scanningDirectInventory = true
+        directInventoryError = nil
+        defer { scanningDirectInventory = false }
+        do {
+            let records = try await Task.detached(priority: .userInitiated) {
+                if let pairingFile { try DirectInventory.importPairing(pairingFile) }
+                return try DirectInventory.scan()
+            }.value
+            if directInventory && store.inventoryPreview != nil {
+                selectedInventoryApps.formIntersection(records.map(\.bundleId))
+            } else {
+                selectedInventoryApps = []
+            }
+            shortcutInventory = false
+            directInventory = true
+            store.setDirectInventoryPreview(records)
+            page = .add
+        } catch {
+            directInventoryError = (error as? DirectInventoryError)?.rawValue ??
+                (pairingFile == nil ? "direct-scan-connection" : "direct-scan-invalid-pairing")
+        }
+    }
+    #endif
 
     private func startDownload(_ asset: Release.Asset, appID: String, using installer: SigningInstaller) {
         guard downloadTasks[asset.url] == nil else { return }

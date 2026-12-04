@@ -18,6 +18,7 @@ targets:
       properties:
         CFBundleDisplayName: IPA Watch
         UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: IPA Watch reads installed app versions through the LocalDevVPN connection on this iPhone.
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [org.ipawatch.app.refresh]
     settings:

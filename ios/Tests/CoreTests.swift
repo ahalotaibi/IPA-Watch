@@ -2,6 +2,21 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testDirectInventoryKeepsSideloadedVersionsAndBuilds() {
+        let records = DirectInventory.records(from: [
+            ["CFBundleIdentifier": "com.animecloud.rm", "CFBundleDisplayName": "Anime Cloud",
+             "CFBundleShortVersionString": "6.5", "CFBundleVersion": "1", "ProfileValidated": true],
+            ["CFBundleIdentifier": "com.example.store", "CFBundleShortVersionString": "9.0"],
+            ["CFBundleIdentifier": "com.example.beta", "ProfileValidated": true,
+             "Entitlements": ["beta-reports-active": true]],
+            ["CFBundleIdentifier": "com.husk.app", "ProfileValidated": true]
+        ])
+        XCTAssertEqual(Set(records.map(\.bundleId)), ["com.animecloud.rm", "com.husk.app"])
+        XCTAssertEqual(records.first(where: { $0.bundleId == "com.animecloud.rm" })?.installedVersion, "6.5")
+        XCTAssertEqual(records.first(where: { $0.bundleId == "com.animecloud.rm" })?.installedBuildVersion, "1")
+        XCTAssertNil(records.first(where: { $0.bundleId == "com.husk.app" })?.installedVersion)
+    }
+
     func testSideInstallerShortcutPreservesSignedIdentifiersAndUnknownMetadata() throws {
         let entries = try InventoryShortcut.read("""
         Husk | TEAM.com.husk.app.TEAM | 3.4
