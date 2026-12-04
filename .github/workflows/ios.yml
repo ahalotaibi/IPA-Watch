@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
@@ -21,7 +21,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ${{ runner.temp }}/ipawatch-device-target
-          key: idevice-7bd551c16-ios-arm64-upstream-v1
+          key: idevice-7bd551c16-ios-arm64-${{ runner.arch }}-v1
       - name: Build pinned iOS device-services library
         timeout-minutes: 25
         shell: bash
