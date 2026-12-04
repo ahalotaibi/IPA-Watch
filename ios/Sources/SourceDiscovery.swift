@@ -219,12 +219,21 @@ final class SourceDiscovery {
     }
 
     // Configure the publisher HTTPS endpoint once the service is deployed.
+    #if IPA_WATCH_BETA_SEARCH
+    static let publisherAIEndpoint = URL(string: "https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/")
+    #else
     static let publisherAIEndpoint: URL? = nil
+    #endif
+
+    enum AIRequestError: String, Error {
+        case unavailable = "ai-unavailable"
+        case limited = "ai-limited"
+    }
 
     func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
-                    websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
+                    websites: WebsiteClient, releases: ReleaseClient) async throws -> [DiscoveryCandidate] {
         var results: [DiscoveryCandidate] = []
-        for url in await aiLinks(for: app) {
+        for url in try await aiLinks(for: app) {
             let verified = await find(app, items: items, input: url.absoluteString, catalogs: catalogs,
                                       websites: websites, releases: releases)
             for var candidate in verified where candidate.release != nil &&
@@ -238,7 +247,7 @@ final class SourceDiscovery {
         return results
     }
 
-    private func aiLinks(for app: TrackedApp) async -> [URL] {
+    private func aiLinks(for app: TrackedApp) async throws -> [URL] {
         guard let id = app.bundleId, let endpoint = Self.publisherAIEndpoint else { return [] }
         var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
@@ -248,10 +257,13 @@ final class SourceDiscovery {
         identity["developerName"] = app.developerName
         request.httpBody = try? JSONEncoder().encode(identity)
         guard let (data, response) = try? await session.data(for: request, delegate: NoRedirect()),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), data.count <= 16_384 else { return [] }
+              let http = response as? HTTPURLResponse else { throw AIRequestError.unavailable }
+        if http.statusCode == 429 { throw AIRequestError.limited }
         struct Suggestions: Decodable { let urls: [String] }
+        guard http.statusCode == 200, data.count <= 16_384,
+              let suggestions = try? JSONDecoder().decode(Suggestions.self, from: data) else { throw AIRequestError.unavailable }
         var seen = Set<URL>()
-        return Array(((try? JSONDecoder().decode(Suggestions.self, from: data))?.urls ?? [])
+        return Array(suggestions.urls
             .compactMap { publicURL($0) }.filter { seen.insert($0).inserted }.prefix(3))
     }
 

@@ -604,18 +604,32 @@ final class WatchStore: ObservableObject {
 
     }
 
-    func findUpdateSourceWithAI(_ id: String) async -> Bool {
-        guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return false }
+    static func validSearchBundleID(_ input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.utf8.count <= 180,
+              value.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil else { return nil }
+        return value
+    }
+
+    func findUpdateSourceWithAI(_ id: String, bundleIDHint: String = "") async -> String? {
+        guard var app = apps.first(where: { $0.id == id }) else { return nil }
+        if app.bundleId == nil { app.bundleId = Self.validSearchBundleID(bundleIDHint) }
+        guard app.bundleId != nil, findingSources.insert(id).inserted else { return nil }
         defer { findingSources.remove(id) }
-        let results = await discovery.findWithAI(app, items: apps, catalogs: sources,
-                                                  websites: websites, releases: client)
-        guard apps.contains(where: { $0.id == id }) else { return false }
+        let results: [DiscoveryCandidate]
+        do {
+            results = try await discovery.findWithAI(app, items: apps, catalogs: sources,
+                                                     websites: websites, releases: client)
+        } catch {
+            return (error as? SourceDiscovery.AIRequestError ?? .unavailable).rawValue
+        }
+        guard apps.contains(where: { $0.id == id }) else { return nil }
         var suggestions = sourceSuggestions[id] ?? []
         suggestions.append(contentsOf: results.filter { candidate in
             !suggestions.contains(where: { $0.url == candidate.url })
         })
         sourceSuggestions[id] = suggestions
-        return !results.isEmpty
+        return results.isEmpty ? "ai-no-results" : nil
     }
 
     func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> [DiscoveryCandidate] {

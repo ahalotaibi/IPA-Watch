@@ -264,7 +264,8 @@
 "search-with-ai" = "Search with AI";
 
 "ai-no-identity" = "AI search requires an app bundle ID.";
-"ai-no-results" = "AI search returned no verified suggestions. Check your service or enter a source manually.";
+"ai-bundle-id" = "App bundle ID";
+"ai-bundle-id-help" = "Enter the bundle ID from your IPA or installer. It is used for this search and saved only if you confirm a verified source.";
 
 "catalog-search-empty" = "No apps found";
 
@@ -336,7 +337,7 @@
 
 "ipa-verified-version" = "Verified IPA version and build";
 "ipa-verified-bundle" = "Verified IPA bundle identifier";
-"installer-lcsign" = "Save or share IPA";
+"installer-lcsign" = "Share IPA to LCSign";
 "installer-sidestore-file" = "Save IPA for SideStore";
 "installer-altstore-file" = "Save IPA for AltStore";
 "downloading-ipa" = "Downloading IPA…";
@@ -351,3 +352,6 @@
 "ipa-package-server-range" = "The download host does not allow reading the IPA metadata in sections.";
 "ipa-package-metadata-missing" = "Could not read a valid bundle ID, version and build from the IPA.";
 "ignore-ipa-review" = "Ignore this review";
+"ai-no-results" = "Search finished. No suggestion matched this app and a verifiable version.";
+"ai-unavailable" = "Could not reach the search service. Try again later.";
+"ai-limited" = "The search service reached its request limit. Try again later.";

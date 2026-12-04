@@ -266,7 +266,8 @@
 "search-with-ai" = "البحث بالذكاء الاصطناعي";
 
 "ai-no-identity" = "البحث بالذكاء الاصطناعي يحتاج معرّف حزمة التطبيق.";
-"ai-no-results" = "بحث الذكاء الاصطناعي ما رجّع اقتراحات قابلة للتحقق. تأكد من الخدمة أو أدخل المصدر يدويًا.";
+"ai-bundle-id" = "معرّف حزمة التطبيق";
+"ai-bundle-id-help" = "أدخل المعرّف من ملف IPA أو أداة التثبيت. يُستخدم للبحث ويُحفظ فقط إذا وافقت على ربط مصدر متحقّق منه.";
 
 "catalog-search-empty" = "ما لقينا تطبيقات";
 
@@ -338,7 +339,7 @@
 
 "ipa-verified-version" = "إصدار وبناء ملف IPA بعد التحقق";
 "ipa-verified-bundle" = "معرّف حزمة IPA بعد التحقق";
-"installer-lcsign" = "احفظ أو شارك ملف IPA";
+"installer-lcsign" = "شارك ملف IPA مع LCSign";
 "installer-sidestore-file" = "احفظ ملف IPA للتثبيت في SideStore";
 "installer-altstore-file" = "احفظ ملف IPA للتثبيت في AltStore";
 "downloading-ipa" = "جارٍ تنزيل ملف IPA…";
@@ -353,3 +354,6 @@
 "ipa-package-server-range" = "خادم التنزيل لا يسمح بقراءة أجزاء ملف IPA للتحقق.";
 "ipa-package-metadata-missing" = "تعذّرت قراءة معرّف الحزمة والإصدار والبناء من ملف IPA.";
 "ignore-ipa-review" = "تجاهل هالمراجعة";
+"ai-no-results" = "خلص البحث. ما لقينا رابط نقدر نتحقق منه لهالتطبيق وإصداره.";
+"ai-unavailable" = "تعذّر الاتصال بخدمة البحث. حاول مرة ثانية بعدين.";
+"ai-limited" = "وصلت خدمة البحث لحد الطلبات. حاول مرة ثانية بعدين.";

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import UserNotifications
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, website }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source, inventory, backup
@@ -12,12 +12,14 @@ struct WatchView: View {
     }
     private enum Presentation: Identifiable {
         case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
+        case installedVersion(InstalledVersionDraft)
 
         var id: String {
             switch self {
             case .importFiles(let mode): return "import:" + mode.rawValue
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
+            case .installedVersion(let draft): return "version:" + draft.appID
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
             }
@@ -44,7 +46,8 @@ struct WatchView: View {
     @State private var backupDocument: WatchBackup?
     @State private var exportingBackup = false
     @FocusState private var field: Field?
-    @State private var aiEmptyAppID: String?
+    @State private var aiSearchMessage: String?
+    @State private var discoveryBundle = ""
     @State private var openUpdateSources: Set<String> = []
     @State private var catalogSearch: [String: String] = [:]
     @State private var page = Page.apps
@@ -62,6 +65,7 @@ struct WatchView: View {
     @State private var originFilter: AppOrigin?
     @State private var revealedRemovalID: String?
     @State private var focusedUpdate: String?
+    @State private var savedVersionID: String?
     @State private var versionEditOrder: [String] = []
     @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
@@ -221,6 +225,13 @@ struct WatchView: View {
                 discoverySheet(id)
             case .manualSource(let id):
                 manualSourceSheet(id)
+            case .installedVersion(let draft):
+                InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
+                                     save: { version, build, tweak, tweakBuild in
+                    saveVersion(draft.appID, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+                }) {
+                    savedVersionID = draft.appID
+                }
             case .shareIPA(let file):
                 ActivitySheet(file: file)
                     .presentationDetents([.medium, .large])
@@ -1067,6 +1078,15 @@ struct WatchView: View {
         }
     }
 
+    private func saveVersion(_ id: String, version: String, build: String, tweak: String, tweakBuild: String) -> String? {
+        let list: AppList = page == .updates ? .updates : .installed
+        let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
+        let order = orderedCards(matching, list: list).map(\.id)
+        let error = store.saveInstalledVersion(id, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+        if error == nil { versionEditOrder = order }
+        return error
+    }
+
     private func orderedCards(_ apps: [TrackedApp], list: AppList) -> [TrackedApp] {
         let retained = Set(versionEditOrder)
         let cards = apps.filter { list == .updates ? $0.hasUpdate || retained.contains($0.id) : $0.inMyApps }
@@ -1321,14 +1341,12 @@ struct WatchView: View {
                 .pickerStyle(.menu)
                 .disabled(store.pending.contains(app.id))
             }
-            InstalledVersionEditor(app: app) { version, build, tweak, tweakBuild in
-                let list: AppList = page == .updates ? .updates : .installed
-                let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
-                let order = orderedCards(matching, list: list).map(\.id)
-                let error = store.saveInstalledVersion(app.id, version: version, build: build,
-                                                       tweak: tweak, tweakBuild: tweakBuild)
-                if error == nil { versionEditOrder = order }
-                return error
+            InstalledVersionEditor(app: app, saved: savedVersionID == app.id) {
+                field = nil
+                savedVersionID = nil
+                presentation = .installedVersion(InstalledVersionDraft(appID: app.id, tracksTweak: app.tracksTweak,
+                    version: app.installed, build: app.installedBuild ?? "",
+                    tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? ""))
             }
             if !app.isInstalled {
                 Button("confirm-unknown") {
@@ -1494,6 +1512,8 @@ struct WatchView: View {
     private func openDiscovery(_ id: String) {
         field = nil
         discoveryInput = ""
+        discoveryBundle = ""
+        aiSearchMessage = nil
         focusDiscovery = nil
         sourceConflict = false
         presentation = .discovery(id)
@@ -1514,17 +1534,26 @@ struct WatchView: View {
                    !results.contains(where: { $0.reliable && $0.release != nil }),
                    !store.findingSources.contains(id) {
                     Section {
+                        let missingBundleID = store.apps.first(where: { $0.id == id })?.bundleId == nil
+                        if SourceDiscovery.publisherAIEndpoint != nil && missingBundleID {
+                            TextField("ai-bundle-id", text: $discoveryBundle)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
+                                .focused($field, equals: .discoveryBundle)
+                            Text("ai-bundle-id-help").font(.caption).foregroundStyle(.secondary)
+                        }
                         Button("search-with-ai") {
-                            Task { aiEmptyAppID = await store.findUpdateSourceWithAI(id) ? nil : id }
+                            field = nil
+                            let hint = discoveryBundle
+                            Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
                         }
                         .disabled(SourceDiscovery.publisherAIEndpoint == nil ||
-                                  store.apps.first(where: { $0.id == id })?.bundleId == nil)
+                                  (missingBundleID && WatchStore.validSearchBundleID(discoveryBundle) == nil))
                         if SourceDiscovery.publisherAIEndpoint == nil {
                             Text("ai-not-configured").foregroundStyle(.secondary)
-                        } else if store.apps.first(where: { $0.id == id })?.bundleId == nil {
-                            Text("ai-no-identity").foregroundStyle(.secondary)
-                        } else if aiEmptyAppID == id {
-                            Text("ai-no-results").foregroundStyle(.secondary)
+                        } else if let aiSearchMessage {
+                            Text(LocalizedStringKey(aiSearchMessage)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -2037,8 +2066,9 @@ private struct WatchBackup: FileDocument {
     }
 }
 
-private struct InstalledVersionDraft: Identifiable {
-    let id = UUID()
+private struct InstalledVersionDraft {
+    let appID: String
+    let tracksTweak: Bool
     var version: String
     var build: String
     var tweak: String
@@ -2047,17 +2077,12 @@ private struct InstalledVersionDraft: Identifiable {
 
 private struct InstalledVersionEditor: View {
     let app: TrackedApp
-    let save: (String, String, String, String) -> String?
-    @State private var draft: InstalledVersionDraft?
-    @State private var saved = false
+    let saved: Bool
+    let edit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                saved = false
-                draft = InstalledVersionDraft(version: app.installed, build: app.installedBuild ?? "",
-                               tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? "")
-            } label: {
+            Button(action: edit, label: {
                 let version = app.installedVersionLabel
                 let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
                 VStack(alignment: .leading, spacing: 4) {
@@ -2071,18 +2096,14 @@ private struct InstalledVersionEditor: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }.buttonStyle(.borderless)
+            }).buttonStyle(.borderless)
                 .accessibilityIdentifier("ipa-watch-edit-version")
             if saved {
                 Text("version-saved").font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("ipa-watch-version-saved")
             }
         }
-        .sheet(item: $draft) { initial in
-            InstalledVersionForm(initial: initial, tracksTweak: app.tracksTweak, save: save) {
-                saved = true
-            }
-        }
+
     }
 }
 
@@ -2150,18 +2171,18 @@ private struct InstalledVersionForm: View {
                     .focused($focused, equals: label)
                     .submitLabel(.done)
                     .onSubmit(commit)
-                if !text.wrappedValue.isEmpty {
-                    Button {
-                        text.wrappedValue = ""
-                        focused = label
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(Text("version-clear-field"))
-                    .accessibilityIdentifier("ipa-watch-version-clear-" + label)
+                Button {
+                    text.wrappedValue = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
+                .buttonStyle(.borderless)
+                .opacity(text.wrappedValue.isEmpty ? 0 : 1)
+                .disabled(text.wrappedValue.isEmpty)
+                .accessibilityHidden(text.wrappedValue.isEmpty)
+                .accessibilityLabel(Text("version-clear-field"))
+                .accessibilityIdentifier("ipa-watch-version-clear-" + label)
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)

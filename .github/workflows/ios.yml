@@ -1,7 +1,7 @@
-name: iOS installer and review regression tests
+name: iOS installed version editor tests
 on:
   push:
-    branches: [validation/ipa-install-review]
+    branches: [validation/version-keyboard]
   pull_request:
   workflow_dispatch:
 
@@ -25,4 +25,4 @@ jobs:
           simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in sorted(devices.items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
           xcrun simctl boot "$simulator" || true
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
-            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO -only-testing:IPAWatchTests/CoreTests/testVerifiedIPAVersionIsIndependentOfGitHubTag -only-testing:IPAWatchTests/CoreTests/testITorrentStableTagIncludesBuildNumber -only-testing:IPAWatchTests/CoreTests/testSigningDestinationsPreserveTheExactIPAURL -only-testing:IPAWatchTests/CoreTests/testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether -only-testing:IPAWatchTests/CoreTests/testPackageVariantSeparatesASJTokAndRejectsStandaloneSideStore
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 CODE_SIGNING_ALLOWED=NO -only-testing:IPAWatchTests/CoreTests/testVerifiedIPAVersionIsIndependentOfGitHubTag -only-testing:IPAWatchTests/CoreTests/testITorrentStableTagIncludesBuildNumber -only-testing:IPAWatchTests/CoreTests/testSigningDestinationsPreserveTheExactIPAURL -only-testing:IPAWatchTests/CoreTests/testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorEnglish -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorArabic
