@@ -263,6 +263,13 @@ final class SourceDiscovery {
             with: "$1", options: [.regularExpression, .caseInsensitive]
         )
         let manualRepo = repository(releaseURL)
+        if app.rejectsStandaloneSideStore && manualRepo == "sidestore/sidestore" { return [] }
+        if app.isCombinedLiveContainer {
+            guard manual.isEmpty || publicURL(manual) == TrackedApp.combinedSource else { return [] }
+            var identity = app
+            identity.name = "LiveContainer + SideStore"
+            return await inspect(TrackedApp.combinedSource, app: identity, catalogs: catalogs, websites: websites)
+        }
         let developerRepo = manual.isEmpty && app.developerURL?.host?.lowercased() == "github.com"
             ? app.developerURL.flatMap { repository($0.absoluteString) } : nil
         let name = discoveryIdentity(app.displayName)

@@ -48,6 +48,7 @@ struct TrackedApp: Identifiable, Codable {
     var sourceDisplayName: String? = nil
     var sourceIconURL: URL? = nil
     var preferredIPAName: String? = nil
+    var ignoredIPAReview: String? = nil
     var downloadedPackageVerified: Bool? = nil
     var sourceAddedBundleID: Bool? = nil
     var websiteDirect: Bool? = nil
@@ -70,7 +71,9 @@ struct TrackedApp: Identifiable, Codable {
         importedVersion == nil && importedBundleId == nil && !tracksTweak
     }
     var comparesOfficialVersion: Bool { officialStoreInstallation == true && canConfirmStoreInstallation }
-    var canCheck: Bool { kind == .github || sourceURL != nil }
+    var canCheck: Bool { !isLCSign && (kind == .github || sourceURL != nil) }
+    var isLCSign: Bool { displayName.lowercased() == "lcsign" }
+    static let lcSignSite = URL(string: "https://www.sign.lc/")!
     var untrackedCatalogEntry: TrackedApp? {
         guard catalogGroup != nil else { return nil }
         return TrackedApp(repo: "", installed: "", latest: latest, key: id,
@@ -145,6 +148,7 @@ struct TrackedApp: Identifiable, Codable {
     }
     var isInstalled: Bool { installationConfirmed == true || !installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || installedTweak?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
     func comparison(with release: Release) -> VersionStatus {
+        if isLCSign || packageVariantReview(release) != nil { return .unknown }
         if isAppStoreSource {
             return comparesOfficialVersion ? compareVersionParts(VersionParts(installed), VersionParts(release.tag), nil, nil) : .unknown
         }
@@ -163,14 +167,68 @@ struct TrackedApp: Identifiable, Codable {
         return [.update, .unknown, .ahead, .buildUnverified, .current].first { results.contains($0) } ?? .unknown
     }
     var isRyukGramRepository: Bool { repo.lowercased() == "faroukbmiled/ryukgram" }
+    var isASJTok: Bool { repo.lowercased() == "asjrx/asjtok" || displayName.lowercased() == "asjtok" }
+    var isCombinedLiveContainer: Bool {
+        let identity = displayName.lowercased()
+        return identity.contains("livecontainer") && identity.contains("sidestore") ||
+            sourceURL?.lastPathComponent == "apps_ss_lc.json" ||
+            preferredIPAName?.lowercased() == "livecontainer+sidestore.ipa"
+    }
+    var rejectsStandaloneSideStore: Bool {
+        isCombinedLiveContainer || bundleId?.lowercased() == "com.kdt.livecontainer"
+    }
+    static let combinedSource = URL(string: "https://raw.githubusercontent.com/LiveContainer/LiveContainer/main/.github/apps_ss_lc.json")!
+
+    func selectedPackage(_ release: Release) -> Release.Asset? {
+        if isCombinedLiveContainer {
+            return release.assets.first { $0.name.lowercased() == "livecontainer+sidestore.ipa" }
+        }
+        if let name = preferredIPAName {
+            if isASJTok, let variant = asjTokAssetVariant(name) {
+                return release.assets.first { asjTokAssetVariant($0.name) == variant }
+            }
+            return release.assets.first { $0.name == name }
+        }
+        return release.assets.count == 1 && !isASJTok ? release.assets.first : nil
+    }
+
+    func packageVariantReview(_ release: Release) -> String? {
+        if rejectsStandaloneSideStore && repo.lowercased() == "sidestore/sidestore" { return "combined-source-required" }
+        if isCombinedLiveContainer {
+            guard let asset = selectedPackage(release), asset.url.host?.lowercased() == "github.com",
+                  asset.url.path.lowercased().hasPrefix("/livecontainer/livecontainer/releases/download/"),
+                  release.verifiedPackage?.assetURL == asset.url,
+                  release.verifiedPackage?.bundleID.lowercased() == "com.kdt.livecontainer",
+                  release.channel != .nightly else { return "combined-package-unverified" }
+        }
+        if isASJTok {
+            guard let asset = selectedPackage(release) else { return "ipa-package-selection-needed" }
+            guard let package = release.verifiedPackage, package.assetURL == asset.url,
+                  asset.url.host?.lowercased() == "github.com",
+                  asset.url.path.lowercased().hasPrefix("/asjrx/asjtok/releases/download/"),
+                  package.bundleID.lowercased() == "com.zhiliaoapp.musically",
+                  let expected = asjTokAssetVersions(asset.name),
+                  let base = VersionParts(package.version), let tag = VersionParts(release.tag),
+                  compareVersionParts(VersionParts(expected.base), base, nil, nil) == .buildUnverified,
+                  compareVersionParts(VersionParts(expected.tweak), tag, nil, nil) == .buildUnverified,
+                  !isInstalled || (VersionParts(installed) != nil && VersionParts(installedTweak ?? "") != nil)
+            else { return "asjtok-versions-unverified" }
+        }
+        return nil
+    }
+
     var tracksTweak: Bool {
-        isRyukGramRepository || installedTweak?.isEmpty == false || release?.tweakVersion != nil ||
+        isRyukGramRepository || isASJTok || installedTweak?.isEmpty == false || release?.tweakVersion != nil ||
             (sourceURL?.host == "source.ryuksign.com" &&
              name?.range(of: #"^RyukGram(?:$|\s*\()"#, options: [.regularExpression, .caseInsensitive]) != nil)
     }
 
     func releaseVersions(_ release: Release) -> (base: VersionParts?, tweak: VersionParts?) {
-        (release.verifiedPackage.flatMap { VersionParts($0.label) } ?? iTorrentReleaseVersion(release.tag, repo: repo) ?? VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
+        if isASJTok {
+            return (release.verifiedPackage.flatMap { VersionParts($0.label) },
+                    selectedPackage(release).flatMap { asjTokAssetVersions($0.name) }.flatMap { VersionParts($0.tweak) })
+        }
+        return (release.verifiedPackage.flatMap { VersionParts($0.label) } ?? iTorrentReleaseVersion(release.tag, repo: repo) ?? VersionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository ? "" : release.tag)),
          VersionParts(release.tweakVersion ?? (isRyukGramRepository ? release.tag : "")))
     }
 
@@ -212,6 +270,28 @@ struct TrackedApp: Identifiable, Codable {
            bundleId.caseInsensitiveCompare(verified.bundleID) != .orderedSame { return false }
         return isInstalled && comparison(with: release) == .update
     }
+
+    func ipaReviewKey(_ reason: String) -> String? {
+        guard ["ipa-package-unverified", "ipa-package-server-range", "ipa-package-metadata-missing"].contains(reason),
+              let release, !release.assets.isEmpty else { return nil }
+        let source = sourceURL?.absoluteString ?? repo
+        let assets = release.assets.map { asset in
+            [asset.url.absoluteString, asset.digest ?? "", asset.updatedAt ?? "", asset.assetID.map(String.init) ?? ""].joined(separator: "|")
+        }
+        return ([reason, source, selectedChannel.rawValue, release.tag, preferredIPAName ?? ""] + assets.sorted()).joined(separator: "\n")
+    }
+}
+
+func asjTokAssetVersions(_ name: String) -> (tweak: String, base: String)? {
+    let stem = name.lowercased().replacingOccurrences(of: "-plugins.ipa", with: ".ipa")
+    guard stem.hasPrefix("asjtok-"), stem.hasSuffix(".ipa") else { return nil }
+    let parts = stem.dropFirst(7).dropLast(4).split(separator: "_").map(String.init)
+    guard parts.count == 2, parts.allSatisfy({ $0.range(of: #"^[0-9]+(?:\.[0-9]+)+$"#, options: .regularExpression) != nil }) else { return nil }
+    return (parts[0], parts[1])
+}
+
+func asjTokAssetVariant(_ name: String) -> Bool? {
+    asjTokAssetVersions(name) == nil ? nil : name.lowercased().hasSuffix("-plugins.ipa")
 }
 
 enum AppOrigin: String, CaseIterable {

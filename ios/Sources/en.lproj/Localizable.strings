@@ -116,7 +116,6 @@
 "choose-installer" = "Choose a signing app or share the IPA.";
 "installer-sidestore" = "Open in SideStore";
 "installer-feather" = "Open in Feather";
-"installer-lcsign" = "Share IPA to LCSign";
 "installer-share" = "Share or save IPA";
 "edit" = "Edit installed version";
 
@@ -337,3 +336,18 @@
 
 "ipa-verified-version" = "Verified IPA version and build";
 "ipa-verified-bundle" = "Verified IPA bundle identifier";
+"installer-lcsign" = "Save or share IPA";
+"installer-sidestore-file" = "Save IPA for SideStore";
+"installer-altstore-file" = "Save IPA for AltStore";
+"downloading-ipa" = "Downloading IPA…";
+"download-invalid-file" = "This link did not return an IPA file.";
+"lcsign-official-download" = "Download from the official site";
+"lcsign-in-app" = "Updates in the app · Official site";
+"lcsign-manual" = "Download and install manually from the official site.";
+"choose-ipa-variant" = "Choose a variant to track";
+"asjtok-versions-unverified" = "Confirm the ASJTok tweak and TikTok base versions separately in App details.";
+"combined-source-required" = "Choose the official LiveContainer + SideStore source for this package.";
+"combined-package-unverified" = "Could not verify the combined LiveContainer + SideStore IPA for this channel.";
+"ipa-package-server-range" = "The download host does not allow reading the IPA metadata in sections.";
+"ipa-package-metadata-missing" = "Could not read a valid bundle ID, version and build from the IPA.";
+"ignore-ipa-review" = "Ignore this review";

@@ -75,7 +75,9 @@ struct WatchView: View {
     @State private var focusDiscovery: DiscoveryCandidate?
     @State private var pendingUnlink: String?
     @State private var sourceConflict = false
-    @State private var downloading = Set<URL>()
+    @State private var downloadTasks: [URL: Task<Void, Never>] = [:]
+    @State private var downloadProgress: [URL: (received: Int64, total: Int64)] = [:]
+    @State private var downloadErrors: [URL: (message: String, installer: SigningInstaller)] = [:]
     @State private var installConfirmation: InstallConfirmation?
 
     var body: some View {
@@ -550,7 +552,12 @@ struct WatchView: View {
 
     @ViewBuilder
     private func suggestedAppControls(name: String, bundleID: String, source: String) -> some View {
-        if let url = publicURL(source), isAppStoreURL(url) {
+        if name == "LCSign" {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold))
+                lcSignAction(installed: store.apps.contains { $0.isLCSign && $0.isInstalled })
+            }
+        } else if let url = publicURL(source), isAppStoreURL(url) {
             HStack {
                 Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Spacer()
@@ -926,7 +933,7 @@ struct WatchView: View {
                 Text("check-no-apps").foregroundStyle(.secondary)
             } else {
                 let checked = progress.checkedIDs.compactMap { id in store.apps.first { $0.id == id } }
-                let failed = checked.filter { store.errors[$0.id] != nil }
+                let failed = checked.filter { store.showsReview($0) }
                 let successful = checked.filter { store.errors[$0.id] == nil }
                 let verifiedUpdates = successful.filter(\.hasUpdate).count
                 Text("Checked \(progress.completed) apps · \(verifiedUpdates) updates")
@@ -971,6 +978,15 @@ struct WatchView: View {
                 Text(app.displayName).font(.headline)
             }
             if let error = reason ?? store.errors[app.id] { Text(LocalizedStringKey(error)) }
+            if reason == nil {
+                if store.errors[app.id] == "ipa-package-selection-needed" {
+                    ipaVariantPicker(app)
+                }
+                if let error = store.errors[app.id], app.ipaReviewKey(error) != nil {
+                    Button("ignore-ipa-review") { store.ignoreIPAReview(app.id) }
+                        .buttonStyle(.borderless)
+                }
+            }
             if let source = app.sourceURL?.absoluteString ?? (app.kind == .github ? "https://github.com/" + app.repo : nil) {
                 Text(source).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -1168,6 +1184,7 @@ struct WatchView: View {
     }
 
     private func cardStatus(_ app: TrackedApp) -> Text {
+        if app.isLCSign { return Text(LocalizedStringKey(app.isInstalled ? "lcsign-in-app" : "lcsign-manual")) }
         if let error = store.errors[app.id] { return Text(LocalizedStringKey(error)) }
         if store.pending.contains(app.id) { return Text("checking") }
         guard app.canCheck else {
@@ -1204,21 +1221,45 @@ struct WatchView: View {
 
     @ViewBuilder
     private func cardAction(_ app: TrackedApp) -> some View {
-        if !app.canCheck {
+        if app.isLCSign {
+            lcSignAction(installed: app.isInstalled)
+        } else if store.errors[app.id] == "ipa-package-selection-needed" ||
+                    (app.isASJTok && app.preferredIPAName == nil && app.release?.assets.isEmpty == false) {
+            ipaVariantPicker(app)
+        } else if !app.canCheck {
             Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
         } else if store.errors[app.id] == nil, let release = app.release,
                   !app.isInstalled || app.hasUpdate {
             let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+            let selection = app.selectedPackage(release)?.name ?? app.preferredIPAName
             if let asset = assets.first(where: {
-                (app.preferredIPAName == nil || $0.name == app.preferredIPAName) &&
+                (selection == nil || selection == $0.name) &&
                 isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil &&
-                (app.repo != "livecontainer/livecontainer" || $0.name.lowercased() == "livecontainer.ipa") &&
-                (app.repo != "asjrx/asjtok" || !$0.name.lowercased().hasSuffix("-plugins.ipa")) &&
+                (app.repo != "livecontainer/livecontainer" || app.isCombinedLiveContainer || $0.name.lowercased() == "livecontainer.ipa") &&
                 (app.repo != "mengangs/ipadn" || !$0.name.lowercased().contains("-lite-"))
             }) {
                 downloadButton(asset, appID: app.id, version: release.tag, simple: true,
                                action: app.hasUpdate ? "update" : "install-card")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func ipaVariantPicker(_ app: TrackedApp) -> some View {
+        if let assets = app.release?.assets, assets.count > 1 || (app.isASJTok && !assets.isEmpty) {
+            Menu("choose-ipa-variant") {
+                ForEach(assets) { asset in
+                    Button(asset.name) { Task { await store.selectIPA(asset.name, for: app.id) } }
+                }
+            }
+            .disabled(store.pending.contains(app.id))
+        }
+    }
+
+    @ViewBuilder
+    private func lcSignAction(installed: Bool) -> some View {
+        Link(destination: TrackedApp.lcSignSite) {
+            Text(LocalizedStringKey(installed ? "lcsign-in-app" : "lcsign-official-download"))
         }
     }
 
@@ -1247,6 +1288,9 @@ struct WatchView: View {
                 cardAction(app)
                     .font(.caption.weight(.semibold))
                     .fixedSize(horizontal: app.canCheck, vertical: false)
+            }
+            ForEach(app.release?.assets ?? app.websiteAsset.map { [$0] } ?? []) { asset in
+                ipaTransferStatus(asset, appID: app.id)
             }
             DisclosureGroup("app-details") {
             if let version = app.markableVersion {
@@ -1341,11 +1385,7 @@ struct WatchView: View {
             }
             if let release = app.release {
                 if app.kind == .github && release.assets.count > 1 {
-                    Menu("ipa-package-selection-needed") {
-                        ForEach(release.assets) { asset in
-                            Button(asset.name) { Task { await store.selectIPA(asset.name, for: app.id) } }
-                        }
-                    }
+                    ipaVariantPicker(app)
                 }
                 if let package = release.verifiedPackage {
                     LabeledContent("ipa-verified-version", value: package.label)
@@ -1693,22 +1733,22 @@ struct WatchView: View {
     @ViewBuilder
     private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false, action: LocalizedStringKey = "update") -> some View {
         if simple, let preferred = SigningInstaller.allCases.first(where: { String(describing: $0) == signer }) {
-            Button(action) { Task { await install(asset, appID: appID, version: version, using: preferred) } }
-                .buttonStyle(.borderless).disabled(downloading.contains(asset.url))
+            Button(action) { startDownload(asset, appID: appID, using: preferred) }
+                .buttonStyle(.borderless).disabled(downloadTasks[asset.url] != nil)
         } else {
         Menu {
             ForEach(SigningInstaller.allCases, id: \.self) { installer in
                 Button(LocalizedStringKey(installer.titleKey)) {
                     field = nil
-                    Task { await install(asset, appID: appID, version: version, using: installer) }
+                    startDownload(asset, appID: appID, using: installer)
                 }
             }
         } label: {
-            if downloading.contains(asset.url) { ProgressView() }
+            if downloadTasks[asset.url] != nil { ProgressView() }
             else if simple { Text(action).fontWeight(.semibold) }
             else { Label("Install \(asset.name)", systemImage: "square.and.arrow.down") }
         }
-        .disabled(downloading.contains(asset.url))
+        .disabled(downloadTasks[asset.url] != nil)
         .accessibilityHint(Text("choose-installer"))
         }
     }
@@ -1776,22 +1816,63 @@ struct WatchView: View {
         installConfirmation = InstallConfirmation(id: pending.appID, version: pending.version, label: pending.label)
     }
 
-    private func install(_ asset: Release.Asset, appID: String, version: String?, using installer: SigningInstaller) async {
-        guard downloading.insert(asset.url).inserted else { return }
-        defer { downloading.remove(asset.url) }
-        let metadata = await store.verifyInstallPackage(asset, for: appID)
-        if let metadata, let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
-            store.recordVerifiedInstallation(metadata, for: appID)
-            return
+    private func startDownload(_ asset: Release.Asset, appID: String, using installer: SigningInstaller) {
+        guard downloadTasks[asset.url] == nil else { return }
+        downloadErrors[asset.url] = nil
+        downloadProgress[asset.url] = (0, 0)
+        downloadTasks[asset.url] = Task {
+            defer {
+                downloadTasks[asset.url] = nil
+                downloadProgress[asset.url] = nil
+            }
+            if installer == .feather, let package = await store.verifyInstallPackage(asset, for: appID),
+               !Task.isCancelled, let link = installer.handoff(for: asset, verified: package),
+               await UIApplication.shared.open(link) {
+                store.recordVerifiedInstallation(package, for: appID)
+                return
+            }
+            do {
+                let file = try await downloadIPA(asset) { received, total in
+                    Task { @MainActor in
+                        guard downloadTasks[asset.url] != nil else { return }
+                        downloadProgress[asset.url] = (received, total)
+                    }
+                }
+                try Task.checkCancellation()
+                _ = await store.verifyDownloadedPackage(file, asset: asset, for: appID)
+                try Task.checkCancellation()
+                presentation = .shareIPA(file)
+            } catch {
+                if !Task.isCancelled {
+                    let message = error is ImportError ? String(localized: "download-invalid-file") : error.localizedDescription
+                    downloadErrors[asset.url] = (message, installer)
+                }
+            }
         }
-        do {
-            let file = try await downloadIPA(asset)
-            let downloaded = await store.verifyDownloadedPackage(file, asset: asset, for: appID)
-            if let downloaded { store.recordVerifiedInstallation(downloaded, for: appID) }
-            presentation = .shareIPA(file)
-        }
-        catch { store.notice = "download-failed" }
     }
+
+    @ViewBuilder
+    private func ipaTransferStatus(_ asset: Release.Asset, appID: String) -> some View {
+        if let progress = downloadProgress[asset.url] {
+            VStack(alignment: .leading, spacing: 5) {
+                if progress.total > 0 {
+                    ProgressView(value: min(Double(progress.received) / Double(progress.total), 1)) {
+                        Text("downloading-ipa")
+                    }
+                } else {
+                    ProgressView { Text("downloading-ipa") }
+                }
+                Text(ByteCountFormatter.string(fromByteCount: progress.received, countStyle: .file))
+                    .font(.caption.monospacedDigit())
+                Button("version-cancel") { downloadTasks[asset.url]?.cancel() }.buttonStyle(.borderless)
+            }
+        } else if let error = downloadErrors[asset.url] {
+            Text(error.message).font(.caption).foregroundStyle(.secondary)
+            Button("retry-source") { startDownload(asset, appID: appID, using: error.installer) }
+                .buttonStyle(.borderless)
+        }
+    }
+
 }
 
 private enum AuroraPalette: String, CaseIterable {

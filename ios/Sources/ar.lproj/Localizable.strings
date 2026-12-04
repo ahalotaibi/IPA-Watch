@@ -116,7 +116,6 @@
 "choose-installer" = "اختر تطبيق التوقيع أو شارك ملف IPA.";
 "installer-sidestore" = "افتح في SideStore";
 "installer-feather" = "افتح في Feather";
-"installer-lcsign" = "شارك ملف IPA مع LCSign";
 "installer-share" = "شارك أو احفظ ملف IPA";
 "edit" = "عدّل الإصدار المثبّت";
 "Latest release: %@" = "آخر إصدار: %@";
@@ -339,3 +338,18 @@
 
 "ipa-verified-version" = "إصدار وبناء ملف IPA بعد التحقق";
 "ipa-verified-bundle" = "معرّف حزمة IPA بعد التحقق";
+"installer-lcsign" = "احفظ أو شارك ملف IPA";
+"installer-sidestore-file" = "احفظ ملف IPA للتثبيت في SideStore";
+"installer-altstore-file" = "احفظ ملف IPA للتثبيت في AltStore";
+"downloading-ipa" = "جارٍ تنزيل ملف IPA…";
+"download-invalid-file" = "الرابط ما رجّع ملف IPA.";
+"lcsign-official-download" = "نزّل من الموقع الرسمي";
+"lcsign-in-app" = "يتحدّث من داخل التطبيق · الموقع الرسمي";
+"lcsign-manual" = "نزّل وثبّت يدويًا من الموقع الرسمي.";
+"choose-ipa-variant" = "اختر نسخة للمتابعة";
+"asjtok-versions-unverified" = "أكّد إصدار ASJTok وإصدار TikTok الأساسي بشكل منفصل في تفاصيل التطبيق.";
+"combined-source-required" = "اختر مصدر LiveContainer + SideStore الرسمي لهالحزمة.";
+"combined-package-unverified" = "تعذّر التحقق من ملف LiveContainer + SideStore المدمج لهالقناة.";
+"ipa-package-server-range" = "خادم التنزيل لا يسمح بقراءة أجزاء ملف IPA للتحقق.";
+"ipa-package-metadata-missing" = "تعذّرت قراءة معرّف الحزمة والإصدار والبناء من ملف IPA.";
+"ignore-ipa-review" = "تجاهل هالمراجعة";

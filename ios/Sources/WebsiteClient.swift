@@ -17,7 +17,15 @@ func isAppStoreURL(_ url: URL) -> Bool {
         url.user == nil && url.password == nil
 }
 
-enum WebsiteError: Error { case unavailable, invalid }
+enum WebsiteError: Error { case unavailable, invalid, rangeUnavailable, packageMetadata }
+
+func ipaVerificationReason(_ error: Error) -> String {
+    switch error as? WebsiteError {
+    case .rangeUnavailable: return "ipa-package-server-range"
+    case .packageMetadata: return "ipa-package-metadata-missing"
+    default: return "ipa-package-unverified"
+    }
+}
 
 private func websiteText(_ value: Any?) -> String? {
     guard let string = value as? String else { return nil }
@@ -27,7 +35,7 @@ private func websiteText(_ value: Any?) -> String? {
 
 private func declaredVersion(_ value: Any?) -> String? {
     guard let string = websiteText(value),
-          string.range(of: #"^[vV]?\d+(?:\.\d+)*(?:[-+][0-9a-zA-Z.-]+)*$"#, options: .regularExpression) != nil else {
+          string.range(of: #"^[vV]?\d+(?:\.\d+)*(?:[a-zA-Z][0-9]*)?(?:[-+][0-9a-zA-Z.-]+)*$"#, options: .regularExpression) != nil else {
         return nil
     }
     return string
@@ -198,8 +206,9 @@ final class WebsiteClient {
         let (bytes, response) = try await session.bytes(for: request)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, let final = http.url,
-              publicURL(final.absoluteString) != nil,
-              (range == nil ? http.statusCode == 200 : http.statusCode == 206) else { throw WebsiteError.unavailable }
+              publicURL(final.absoluteString) != nil else { throw WebsiteError.unavailable }
+        if range != nil, http.statusCode == 200 || http.statusCode == 416 { throw WebsiteError.rangeUnavailable }
+        guard range == nil ? http.statusCode == 200 : http.statusCode == 206 else { throw WebsiteError.unavailable }
         if method == "HEAD" || (skipRedirectedIPA && isIPAURL(final)) { return (Data(), http) }
         guard http.expectedContentLength <= Int64(limit) else { throw WebsiteError.unavailable }
         var data = Data()
@@ -277,9 +286,10 @@ final class WebsiteClient {
     }
 
     func verifyPackage(_ asset: Release.Asset) async throws -> VerifiedPackage {
-        let metadata = try await check(asset.url, direct: true)
-        guard let bundle = metadata.bundleID, let version = metadata.version,
-              let build = buildNumber(metadata.build) else { throw WebsiteError.invalid }
+        let info = try await remotePlist(asset.url)
+        guard let bundle = websiteText(info["CFBundleIdentifier"]),
+              let version = declaredVersion(info["CFBundleShortVersionString"]),
+              let build = buildNumber(info["CFBundleVersion"]) else { throw WebsiteError.packageMetadata }
         return VerifiedPackage(bundleID: bundle, version: version, build: build, assetURL: asset.url)
     }
 

@@ -365,10 +365,23 @@ final class WatchStore: ObservableObject {
 
     func selectIPA(_ name: String, for id: String) async {
         guard let index = apps.firstIndex(where: { $0.id == id }),
+              !pending.contains(id),
               apps[index].release?.assets.contains(where: { $0.name == name }) == true else { return }
         apps[index].preferredIPAName = name
         save()
         await check(id, refresh: true)
+    }
+
+    func ignoreIPAReview(_ id: String) {
+        guard let index = apps.firstIndex(where: { $0.id == id }),
+              let reason = errors[id], let key = apps[index].ipaReviewKey(reason) else { return }
+        apps[index].ignoredIPAReview = key
+        save()
+    }
+
+    func showsReview(_ app: TrackedApp) -> Bool {
+        guard let error = errors[app.id] else { return false }
+        return app.ipaReviewKey(error).map { $0 != app.ignoredIPAReview } ?? true
     }
 
     func verifyInstallPackage(_ asset: Release.Asset, for id: String) async -> VerifiedPackage? {
@@ -986,6 +999,11 @@ final class WatchStore: ObservableObject {
             pending.remove(id)
             scheduleRetry()
         }
+        if app.rejectsStandaloneSideStore && app.repo.lowercased() == "sidestore/sidestore" {
+            errors[id] = "combined-source-required"
+            return
+        }
+        var verificationError: String?
         let result: ReleaseResult
         var sourceMetadata: TrackedApp?
         var websiteMetadata: WebsiteRelease?
@@ -1002,8 +1020,9 @@ final class WatchStore: ObservableObject {
                 }
                 if checkingAll { checkedSourceURLs.insert(url) }
                 if let entry = sourceMetadata, var release = entry.latest {
-                    if release.assets.count == 1, let asset = release.assets.first {
-                        release.verifiedPackage = try? await websites.verifyPackage(asset)
+                    if let asset = app.selectedPackage(release) {
+                        do { release.verifiedPackage = try await websites.verifyPackage(asset) }
+                        catch { verificationError = ipaVerificationReason(error) }
                     }
                     result = ReleaseResult(release: release)
                 } else { result = ReleaseResult(warning: .missing) }
@@ -1015,11 +1034,11 @@ final class WatchStore: ObservableObject {
                 checked.release = await client.verifyNightly(release, repo: app.repo, installed: app.installedCommit)
             }
             if var release = checked.release, release.rolling == nil {
-                let selected = app.preferredIPAName.flatMap { name in release.assets.first { $0.name == name } }
-                    ?? (release.assets.count == 1 ? release.assets.first : nil)
+                let selected = app.selectedPackage(release)
                 release.verifiedPackage = nil
                 if let selected {
-                    release.verifiedPackage = try? await websites.verifyPackage(selected)
+                    do { release.verifiedPackage = try await websites.verifyPackage(selected) }
+                    catch { verificationError = ipaVerificationReason(error) }
                 }
                 checked.release = release
             }
@@ -1081,8 +1100,12 @@ final class WatchStore: ObservableObject {
                     errors[id] = "ipa-package-mismatch"
                 }
             } else {
-                errors[id] = release.assets.count > 1 ? "ipa-package-selection-needed" : "ipa-package-unverified"
+                errors[id] = verificationError ?? (release.assets.count > 1 ? "ipa-package-selection-needed" : "ipa-package-unverified")
             }
+        }
+        if let release = result.release, let variantError = app.packageVariantReview(release),
+           errors[id] != "ipa-package-mismatch" {
+            errors[id] = verificationError ?? variantError
         }
         let packageError = errors[id]
         errors[id] = packageError ?? (websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :

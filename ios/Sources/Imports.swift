@@ -195,11 +195,26 @@ struct IPAMetadata {
     }
 }
 
-func downloadIPA(_ asset: Release.Asset) async throws -> URL {
+private final class IPADownloadProgress: NSObject, URLSessionDownloadDelegate, Sendable {
+    let update: @Sendable (Int64, Int64) -> Void
+    init(_ update: @escaping @Sendable (Int64, Int64) -> Void) { self.update = update }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        update(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {}
+}
+
+func downloadIPA(_ asset: Release.Asset, progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }) async throws -> URL {
     guard isAppIPA(asset.name), publicURL(asset.url.absoluteString) != nil else { throw ImportError.invalidDownload }
-    let (temporary, response) = try await URLSession.shared.download(for: URLRequest(url: asset.url, timeoutInterval: 90))
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+    let (temporary, response) = try await URLSession.shared.download(
+        for: URLRequest(url: asset.url, timeoutInterval: 90), delegate: IPADownloadProgress(progress))
+    try Task.checkCancellation()
+    guard let http = response as? HTTPURLResponse,
           let final = http.url, publicURL(final.absoluteString) != nil else { throw ImportError.invalidDownload }
+    guard (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
     let handle = try FileHandle(forReadingFrom: temporary)
     defer { try? handle.close() }
     guard try handle.read(upToCount: 4) == Data([0x50, 0x4B, 0x03, 0x04]) else { throw ImportError.invalidDownload }
