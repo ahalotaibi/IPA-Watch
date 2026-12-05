@@ -13,7 +13,7 @@
 </head>
 <body>
 <main>
-<header><h1>IPA Watch</h1><button id="language" type="button" lang="ar">العربية</button></header>
+<header><h1>IPA Watch</h1></header>
 <div id="add-panel" hidden><p id="intro"></p>
 <div class="actions" id="add-type">
 <button type="button" id="add-github" aria-pressed="true"></button>
@@ -64,11 +64,18 @@
 </div>
 <details id="settings-panel" hidden open>
 <summary id="settings"></summary>
+<label><span id="language-label"></span><select id="language">
+<option value="en" lang="en">English</option><option value="ar" lang="ar" dir="rtl">العربية</option>
+<option value="es" lang="es">Español</option><option value="fr" lang="fr">Français</option>
+<option value="de" lang="de">Deutsch</option><option value="ja" lang="ja">日本語</option>
+<option value="ko" lang="ko">한국어</option><option value="hi" lang="hi">हिन्दी</option>
+<option value="ur" lang="ur" dir="rtl">اردو</option>
+</select></label>
 <label><span id="signer-label"></span><select id="signer">
 <option value=""></option><option value="sidestore">SideStore</option><option value="feather">Feather</option>
 </select></label>
 <label><span id="palette-label"></span><select id="palette">
-<option value="aurora"></option><option value="midnight-halo"></option><option value="orange"></option><option value="cyan"></option><option value="black"></option>
+<option value="aurora"></option><option value="midnight-halo"></option><option value="neon-pulse"></option><option value="orange"></option><option value="cyan"></option><option value="black"></option>
 </select></label>
 <button id="backup-export" type="button"></button>
 <label><span id="backup-label"></span><input type="file" id="backup-file" accept=".json,application/json"></label>
@@ -109,7 +116,7 @@
 <option value="file"></option><option value="link"></option><option value="website"></option><option value="inventory"></option>
 </select></label>
 <div aria-live="polite"><progress id="check-progress" hidden></progress>
-<p id="check-summary"></p><div id="check-counts" hidden><span id="checks-success"></span> · <button type="button" id="checks-updates"></button></div><details id="check-errors" hidden><summary id="check-errors-title"></summary><ul id="check-errors-list"></ul></details><p id="check-last"></p></div>
+<p id="check-summary"></p><div id="check-counts" hidden><span id="checks-success"></span> · <span id="checks-current"></span> · <button type="button" id="checks-updates"></button></div><details id="check-errors" hidden><summary id="check-errors-title"></summary><ul id="check-errors-list"></ul></details><p id="check-last"></p></div>
 <p id="empty"></p>
 <ul id="list"></ul>
 <div id="catalogs" hidden></div>

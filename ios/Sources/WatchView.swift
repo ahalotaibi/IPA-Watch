@@ -40,10 +40,17 @@ struct WatchView: View {
     @AppStorage("ipa-watch-palette") private var auroraPalette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
     @AppStorage("ipa-watch-theme") private var themeSelection = ""
+    @AppStorage(WatchLanguage.preference) private var languageChoice = ""
 
     private var theme: WatchTheme { WatchTheme(rawValue: themeSelection) ?? (legacyAuroraEnabled ? .aurora : .system) }
     private var usesCustomTheme: Bool { theme != .system }
-    private var palette: AuroraPalette { theme == .midnightHalo ? .aurora : auroraPalette }
+    private var palette: AuroraPalette {
+        switch theme {
+        case .neonPulse: .neonPulse
+        case .midnightHalo: .aurora
+        case .system, .aurora: auroraPalette
+        }
+    }
 
     @ViewBuilder
     private var themeBackground: some View {
@@ -51,6 +58,15 @@ struct WatchView: View {
         case .system: EmptyView()
         case .aurora: AuroraBackground(palette: palette)
         case .midnightHalo: MidnightHaloBackground()
+        case .neonPulse:
+            LinearGradient(
+                colors: [Color(red: 0.045, green: 0.063, blue: 0.12), palette.base,
+                         Color(red: 0.08, green: 0.041, blue: 0.13)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -364,7 +380,9 @@ struct WatchView: View {
                     }
                 Text(title)
                     .font(.caption.weight(page == target ? .semibold : .regular))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 42)
             .contentShape(Rectangle())
@@ -765,14 +783,23 @@ struct WatchView: View {
         NavigationStack {
             List {
                 Section("appearance-settings") {
+                    Picker("settings-language", selection: Binding(
+                        get: { WatchLanguage.resolve(languageChoice) },
+                        set: { languageChoice = $0.rawValue }
+                    )) {
+                        ForEach(WatchLanguage.allCases, id: \.self) { language in
+                            Text(verbatim: language.name).tag(language)
+                        }
+                    }.accessibilityIdentifier("ipa-watch-language-picker")
                     Picker("theme-selection", selection: Binding(get: { theme }, set: { themeSelection = $0.rawValue })) {
                         Text("theme-system").tag(WatchTheme.system)
                         Text("palette-aurora").tag(WatchTheme.aurora)
                         Text("theme-midnight-halo").tag(WatchTheme.midnightHalo)
+                        Text(verbatim: "Neon Pulse").tag(WatchTheme.neonPulse)
                     }
                     if theme == .aurora {
                         Picker("theme-color", selection: $auroraPalette) {
-                            ForEach(AuroraPalette.allCases, id: \.self) { option in
+                            ForEach(AuroraPalette.allCases.filter { $0 != .neonPulse }, id: \.self) { option in
                                 Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
                             }
                         }
@@ -1114,25 +1141,23 @@ struct WatchView: View {
                 Text("check-no-apps").foregroundStyle(.secondary)
             } else {
                 let checked = progress.checkedIDs.compactMap { id in store.apps.first { $0.id == id } }
-                let failed = checked.filter { store.showsReview($0) }
-                let successful = checked.filter { store.errors[$0.id] == nil }
+                let failed = checked.filter { store.checkReviewReason($0) != nil }
+                let successful = checked.filter {
+                    app in store.errors[app.id] == nil && store.checkReviewReason(app) == nil && app.release != nil
+                }
                 let verifiedUpdates = successful.filter(\.hasUpdate).count
                 Text("Checked \(progress.completed) apps · \(verifiedUpdates) updates")
                     .accessibilityIdentifier("ipa-watch-check-summary")
-                let incomparable = successful.filter { app in
-                    guard let release = app.release else { return true }
-                    return ![VersionStatus.current, .update, .ahead].contains(app.comparison(with: release))
-                }
                 let skipped = progress.skippedIDs.compactMap { id in
                     store.apps.first { $0.id == id && !progress.checkedIDs.contains(id) }
-                } + incomparable
-                Text("Successful checks: \(successful.count - incomparable.count)")
+                }
+                Text("Successful checks: \(successful.count)")
                 Text("Up to date: \(successful.filter { app in app.release.map { app.comparison(with: $0) == .current } == true }.count)")
                 Button("Available updates: \(verifiedUpdates)") { page = .updates }
                     .buttonStyle(.borderless)
                 if !failed.isEmpty {
-                    DisclosureGroup("\(failed.count) checks need attention") {
-                        ForEach(failed) { app in checkFailureRow(app) }
+                    DisclosureGroup("\(failed.count) checks could not be verified") {
+                        ForEach(failed) { app in checkFailureRow(app, reason: store.checkReviewReason(app)) }
                     }
                     .accessibilityIdentifier("ipa-watch-check-errors")
                 }
@@ -1159,11 +1184,11 @@ struct WatchView: View {
                 Text(app.displayName).font(.headline)
             }
             if let error = reason ?? store.errors[app.id] { Text(LocalizedStringKey(error)) }
-            if reason == nil {
-                if store.errors[app.id] == "ipa-package-selection-needed" {
+            if let error = store.errors[app.id] {
+                if error == "ipa-package-selection-needed" || error == "combined-package-unverified" {
                     ipaVariantPicker(app)
                 }
-                if let error = store.errors[app.id], app.ipaReviewKey(error) != nil {
+                if app.ipaReviewKey(error) != nil {
                     Button("ignore-ipa-review") { store.ignoreIPAReview(app.id) }
                         .buttonStyle(.borderless)
                 }
@@ -1180,7 +1205,17 @@ struct WatchView: View {
             } else {
                 LabeledContent("channel") { Text("source-channel") }
             }
-            HStack {
+            VStack(alignment: .leading, spacing: 6) {
+                if reason == "installed-unknown" || reason == "buildUnverified" || reason == "nightlyUnverified" ||
+                    reason == "comparison-unavailable" {
+                    InstalledVersionEditor(app: app, saved: savedVersionID == app.id) {
+                        field = nil
+                        savedVersionID = nil
+                        presentation = .installedVersion(InstalledVersionDraft(appID: app.id, tracksTweak: app.tracksTweak,
+                            version: app.installed, build: app.installedBuild ?? "",
+                            tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? ""))
+                    }
+                }
                 Button("retry-check") { Task { await store.retryReportedCheck(app.id) } }
                     .disabled(store.pending.contains(app.id) || !app.canCheck)
                 Button(LocalizedStringKey(!app.canCheck && store.sourceSuggestions[app.id]?.isEmpty == false ? "review-update-sources" : "find-source")) { openDiscovery(app.id) }
@@ -1420,6 +1455,24 @@ struct WatchView: View {
     }
 
     @ViewBuilder
+    private func cardActionChrome<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if theme == .neonPulse {
+            content()
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .overlay {
+                    Capsule().strokeBorder(
+                        LinearGradient(colors: [palette.accent.opacity(0.72), palette.secondary.opacity(0.72)],
+                                       startPoint: .leading, endPoint: .trailing)
+                    )
+                    .allowsHitTesting(false)
+                }
+        } else {
+            content()
+        }
+    }
+
+    @ViewBuilder
     private func cardAction(_ app: TrackedApp) -> some View {
         if app.isLCSign {
             lcSignAction(installed: app.isInstalled)
@@ -1427,7 +1480,9 @@ struct WatchView: View {
                     (app.isASJTok && app.preferredIPAName == nil && app.release?.assets.isEmpty == false) {
             ipaVariantPicker(app)
         } else if !app.canCheck {
-            Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+            cardActionChrome {
+                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+            }
         } else if store.errors[app.id] == nil, let release = app.release,
                   !app.isInstalled || app.hasUpdate {
             let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
@@ -1438,8 +1493,10 @@ struct WatchView: View {
                 (app.repo != "livecontainer/livecontainer" || app.isCombinedLiveContainer || $0.name.lowercased() == "livecontainer.ipa") &&
                 (app.repo != "mengangs/ipadn" || !$0.name.lowercased().contains("-lite-"))
             }) {
-                downloadButton(asset, appID: app.id, version: release.tag, simple: true,
-                               action: app.hasUpdate ? "update" : "install-card")
+                cardActionChrome {
+                    downloadButton(asset, appID: app.id, version: release.tag, simple: true,
+                                   action: app.hasUpdate ? "update" : "install-card")
+                }
             }
         }
     }
@@ -1485,10 +1542,11 @@ struct WatchView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                cardAction(app)
-                    .font(.caption.weight(.semibold))
-                    .fixedSize(horizontal: app.canCheck, vertical: false)
             }
+            cardAction(app)
+                .font(.caption.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             ForEach(app.release?.assets ?? app.websiteAsset.map { [$0] } ?? []) { asset in
                 ipaTransferStatus(asset, appID: app.id)
             }
@@ -1784,7 +1842,7 @@ struct WatchView: View {
                                 if let developer = candidate.developer { Text(developer).font(.caption) }
                             }
                         }
-                        LabeledContent("latest-version", value: candidate.release?.versionLabel ?? String(localized: "unknown-version"))
+                        LabeledContent("latest-version", value: candidate.release?.versionLabel ?? WatchLanguage.text("unknown-version"))
                         Link(candidate.entry?.catalogLabel ?? candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
                         Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
                             .font(.caption).foregroundStyle(.secondary)
@@ -1948,8 +2006,8 @@ struct WatchView: View {
             let parts = app.releaseVersions(release)
             let base = parts.base.map { versionLabel($0, build: release.build) }
             let tweak = parts.tweak.map { versionLabel($0, build: release.tweakBuild) }
-            LabeledContent("base-latest", value: base ?? String(localized: "unknown-version"))
-            LabeledContent("tweak-latest", value: tweak ?? String(localized: "unknown-version"))
+            LabeledContent("base-latest", value: base ?? WatchLanguage.text("unknown-version"))
+            LabeledContent("tweak-latest", value: tweak ?? WatchLanguage.text("unknown-version"))
         } else {
             Text("Latest release: \(release.versionLabel)")
         }
@@ -2248,7 +2306,7 @@ struct WatchView: View {
                 presentation = .shareIPA(file)
             } catch {
                 if !Task.isCancelled {
-                    let message = error is ImportError ? String(localized: "download-invalid-file") : error.localizedDescription
+                    let message = error is ImportError ? WatchLanguage.text("download-invalid-file") : error.localizedDescription
                     downloadErrors[asset.url] = (message, installer)
                 }
             }
@@ -2280,7 +2338,7 @@ struct WatchView: View {
 }
 
 private enum WatchTheme: String, Hashable {
-    case system, aurora, midnightHalo
+    case system, aurora, midnightHalo, neonPulse
 }
 
 private struct MidnightHaloBackground: View {
@@ -2318,11 +2376,12 @@ private struct MidnightHaloBackground: View {
 }
 
 private enum AuroraPalette: String, CaseIterable {
-    case aurora, orange, cyan, black
+    case aurora, orange, cyan, black, neonPulse
 
     var accent: Color {
         switch self {
         case .aurora, .cyan: return Color(red: 0.36, green: 0.78, blue: 1)
+        case .neonPulse: return Color(red: 0.50, green: 0.75, blue: 1)
         case .orange: return Color(red: 1, green: 0.61, blue: 0.32)
         case .black: return Color(white: 0.85)
         }
@@ -2331,6 +2390,7 @@ private enum AuroraPalette: String, CaseIterable {
     var secondary: Color {
         switch self {
         case .aurora: return Color(red: 0.66, green: 0.36, blue: 1)
+        case .neonPulse: return Color(red: 0.69, green: 0.47, blue: 1)
         case .orange: return Color(red: 0.90, green: 0.31, blue: 0.13)
         case .cyan: return Color(red: 0.10, green: 0.66, blue: 0.70)
         case .black: return Color(white: 0.36)
@@ -2344,9 +2404,18 @@ private enum AuroraPalette: String, CaseIterable {
         self == .aurora ? Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48) : secondary.opacity(0.32)
     }
     var highlight: Color { self == .aurora ? Color(red: 0.24, green: 0.90, blue: 0.55) : accent }
-    var base: Color { self == .black ? Color(white: 0.025) : Color(red: 0.025, green: 0.042, blue: 0.09) }
-    var card: Color { self == .black ? Color(white: 0.11) : Color(red: 0.09, green: 0.12, blue: 0.21) }
-    var bar: Color { self == .black ? Color(white: 0.08) : Color(red: 0.06, green: 0.08, blue: 0.15) }
+    var base: Color {
+        if self == .neonPulse { return Color(red: 0.025, green: 0.027, blue: 0.048) }
+        return self == .black ? Color(white: 0.025) : Color(red: 0.025, green: 0.042, blue: 0.09)
+    }
+    var card: Color {
+        if self == .neonPulse { return Color(red: 0.065, green: 0.077, blue: 0.13) }
+        return self == .black ? Color(white: 0.11) : Color(red: 0.09, green: 0.12, blue: 0.21)
+    }
+    var bar: Color {
+        if self == .neonPulse { return Color(red: 0.037, green: 0.045, blue: 0.083) }
+        return self == .black ? Color(white: 0.08) : Color(red: 0.06, green: 0.08, blue: 0.15)
+    }
 }
 
 private struct AuroraBackground: View {

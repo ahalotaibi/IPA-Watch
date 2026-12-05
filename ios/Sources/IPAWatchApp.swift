@@ -6,6 +6,7 @@ import UserNotifications
 @main
 struct IPAWatchApp: App {
     @StateObject private var store = Self.makeStore()
+    @AppStorage(WatchLanguage.preference) private var languageChoice = ""
 
     @MainActor
     private static func makeStore() -> WatchStore {
@@ -51,8 +52,11 @@ struct IPAWatchApp: App {
     @UIApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
 
     var body: some Scene {
+        let language = WatchLanguage.resolve(languageChoice)
         WindowGroup {
             WatchView(store: store)
+                .environment(\.locale, Locale(identifier: language.rawValue))
+                .environment(\.layoutDirection, language.rightToLeft ? .rightToLeft : .leftToRight)
                 .onReceive(appDelegate.$selectedUpdate) { id in
                     if let id { store.openUpdate(id) }
                 }
@@ -382,6 +386,22 @@ final class WatchStore: ObservableObject {
     func showsReview(_ app: TrackedApp) -> Bool {
         guard let error = errors[app.id] else { return false }
         return app.ipaReviewKey(error).map { $0 != app.ignoredIPAReview } ?? true
+    }
+
+    func checkReviewReason(_ app: TrackedApp) -> String? {
+        if let error = errors[app.id] { return showsReview(app) ? error : nil }
+        guard !app.installedVersionLabel.isEmpty else { return "installed-unknown" }
+        guard let release = app.release else { return "unchecked-card" }
+        if app.kind == .github, release.rolling == nil, release.verifiedPackage == nil {
+            return "ipa-package-unverified"
+        }
+        if app.isAppStoreSource && !app.comparesOfficialVersion { return "app-store-reference" }
+        switch app.comparison(with: release) {
+        case .current, .update, .ahead: return nil
+        case .buildUnverified: return "buildUnverified"
+        case .nightlyUnverified: return "nightlyUnverified"
+        case .unknown: return "comparison-unavailable"
+        }
     }
 
     func verifyInstallPackage(_ asset: Release.Asset, for id: String) async -> VerifiedPackage? {
@@ -1170,12 +1190,6 @@ final class WatchStore: ObservableObject {
             apps[index].name = found.url.pathComponents[2]
                 .replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
         }
-        if let checked = (result.release ?? result.feed)?.checked ??
-            websiteMetadata.flatMap({ $0.version == nil ? nil : $0.checked }),
-           lastSuccessfulCheck.map({ $0 < checked }) ?? true {
-            lastSuccessfulCheck = checked
-            defaults.set(checked, forKey: "ipa-watch-last-success")
-        }
         if let release = result.release, release.rolling == nil,
            app.kind == .github || (app.kind == .source && !release.assets.isEmpty) {
             if let package = release.verifiedPackage {
@@ -1193,6 +1207,12 @@ final class WatchStore: ObservableObject {
         let packageError = errors[id]
         errors[id] = packageError ?? (websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
             websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue)
+        if errors[id] == nil, checkReviewReason(apps[index]) == nil,
+           let checked = (result.release ?? result.feed)?.checked ?? websiteMetadata?.checked,
+           lastSuccessfulCheck.map({ $0 < checked }) ?? true {
+            lastSuccessfulCheck = checked
+            defaults.set(checked, forKey: "ipa-watch-last-success")
+        }
         apps[index].retry = result.warning == .limited
         save()
         if result.release != nil || result.feed != nil || websiteMetadata?.version != nil {

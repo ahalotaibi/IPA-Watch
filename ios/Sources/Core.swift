@@ -93,7 +93,7 @@ struct TrackedApp: Identifiable, Codable {
         return catalogID ?? sourceURL?.absoluteString ?? "legacy-local-catalog"
     }
     var catalogTitle: String {
-        catalogLabel ?? sourceURL?.host ?? String(localized: "local-catalog")
+        catalogLabel ?? sourceURL?.host ?? WatchLanguage.text("local-catalog")
     }
     var catalogVariant: String? { bundleId.map { sourceVariant($0, name ?? "") } }
 
@@ -359,7 +359,7 @@ struct Release: Codable {
     var manifestURL: URL? = nil
     var versionLabel: String {
         if let rolling {
-            let version = rolling.version ?? String(localized: "unknown-version")
+            let version = rolling.version ?? WatchLanguage.text("unknown-version")
             return rolling.build.map { version + " (" + $0 + ")" } ?? version
         }
         let parts = VersionParts(tag)

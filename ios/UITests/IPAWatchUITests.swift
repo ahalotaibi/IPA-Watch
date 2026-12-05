@@ -1,6 +1,36 @@
 import XCTest
 
 final class IPAWatchUITests: XCTestCase {
+    func testLanguagePickerPersistsSupportedLanguages() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--test-version-editor", UUID().uuidString]
+        let languages: [(name: String, rtl: Bool)] = [
+            ("العربية", true), ("Español", false), ("Français", false), ("Deutsch", false),
+            ("日本語", false), ("한국어", false),
+            ("हिन्दी", false), ("اردو", true), ("English", false)
+        ]
+        app.launch()
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        let home = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
+        let picker = app.descendants(matching: .any)["ipa-watch-language-picker"].firstMatch
+        for (name, rtl) in languages {
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            reveal(picker, in: app)
+            picker.tap()
+            let option = app.buttons[name].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5), name)
+            option.tap()
+            XCTAssertEqual(home.frame.midX > settings.frame.midX, rtl, name)
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(home.waitForExistence(timeout: 10))
+            XCTAssertEqual(home.frame.midX > settings.frame.midX, rtl, name)
+            XCTAssertTrue(app.staticTexts["Version Test"].exists, name)
+            XCTAssertFalse(home.frame.intersects(settings.frame), name)
+        }
+    }
+
     func testInstalledVersionEditorEnglish() { assertInstalledVersionEditor(language: "en") }
 
     func testInstalledVersionEditorArabic() { assertInstalledVersionEditor(language: "ar") }

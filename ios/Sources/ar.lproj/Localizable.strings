@@ -398,3 +398,5 @@
 "pairing-incomplete" = "الاقتران ما اكتمل. تأكد من إذن الشبكة المحلية وحاول مرة ثانية.";
 "apps-needing-source %lld" = "يحتاج تجهيز (%lld)";
 "combined-nightly-asset-missing" = "إصدار Nightly الرسمي ما فيه ملف IPA مدمج لـLiveContainer وSideStore.";
+"settings-language" = "اللغة";
+"%lld checks could not be verified"= "تعذّر التحقق من %lld فحص";

@@ -2,6 +2,15 @@ import XCTest
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testLanguageSelectionAndWritingDirection() {
+        let codes = ["en", "ar", "es", "fr", "de", "ja", "ko", "hi", "ur"]
+        XCTAssertEqual(WatchLanguage.allCases.map(\.rawValue), codes)
+        XCTAssertEqual(WatchLanguage.allCases.filter(\.rightToLeft).map(\.rawValue), ["ar", "ur"])
+        XCTAssertEqual(WatchLanguage.resolve("ja", preferred: ["ar-KW"]), .ja)
+        XCTAssertEqual(WatchLanguage.resolve("", preferred: ["ur-PK"]), .ur)
+        XCTAssertEqual(WatchLanguage.resolve("invalid", preferred: ["fr-FR"]), .en)
+    }
+
     func testDirectInventoryKeepsSideloadedVersionsAndBuilds() {
         let records = DirectInventory.records(from: [
             ["CFBundleIdentifier": "com.animecloud.rm", "CFBundleDisplayName": "Anime Cloud",

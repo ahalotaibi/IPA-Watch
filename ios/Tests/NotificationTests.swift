@@ -3,6 +3,31 @@ import XCTest
 
 final class NotificationTests: XCTestCase {
     @MainActor
+    func testITorrentMatchingPackageIsQuietAndVerifiedUpdateAlertsOnlyOnce() async throws {
+        let url = try XCTUnwrap(URL(string: "https://github.com/XITRIX/iTorrent/releases/download/v2.3.0-1/iTorrent.ipa"))
+        let bundle = "com.xitrix.iTorrent2"
+        let release = Release(tag: "2.3.0-1", url: url, assets: [.init(name: "iTorrent.ipa", url: url)],
+                              channel: .stable,
+                              verifiedPackage: .init(bundleID: bundle, version: "2.3.0", build: "1", assetURL: url))
+        for (installed, count) in [("2.3.0", 0), ("2.2.0", 1)] {
+            let defaults = try makeDefaults()
+            let delivery = FakeNotifications()
+            delivery.access = FakeNotifications.allowed
+            defaults.set(true, forKey: "ipa-watch-notifications")
+            let app = TrackedApp(repo: "xitrix/itorrent", installed: installed, latest: release,
+                                 bundleId: bundle, installedBuild: "1")
+            defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
+            let store = WatchStore(defaults: defaults, notificationDelivery: delivery)
+            XCTAssertEqual(store.updateCount, count)
+            await store.syncNotifications(alerting: [app.id]).value
+            await store.syncNotifications(alerting: [app.id]).value
+            let reopened = WatchStore(defaults: defaults, notificationDelivery: delivery)
+            await reopened.syncNotifications(alerting: [app.id]).value
+            XCTAssertEqual(delivery.submittedVersions, count == 0 ? [] : ["2.3.0 (1)"])
+        }
+    }
+
+    @MainActor
     func testPermissionAndTestNotification() async throws {
         let defaults = try makeDefaults()
         let delivery = FakeNotifications()

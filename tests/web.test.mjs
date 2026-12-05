@@ -684,3 +684,23 @@ test('combined Nightly accepts an encoded official asset and rejects standalone 
   assert.equal(checked.rolling.build, '3.8.14');
   assert.equal(checked.rolling.assetURL, url);
 });
+test('iTorrent matches the publisher package metadata, not the GitHub tag', async () => {
+  const { installationStatus, verifyITorrentRelease } = await import('../web/inventory.mjs');
+  const { matchesChannel } = await import('../web/releases.mjs');
+  const repo = 'xitrix/itorrent';
+  const bundleId = 'com.xitrix.iTorrent2';
+  const url = 'https://github.com/XITRIX/iTorrent/releases/download/v2.3.0-1/iTorrent.ipa';
+  const release = { tag: '2.3.0-1', channel: 'stable', assets: [{url}] };
+  assert.equal(matchesChannel(release.tag, 'stable', false, '', repo), true);
+  assert.equal(matchesChannel(release.tag, 'beta', false, '', repo), false);
+  assert.equal(matchesChannel(release.tag, 'stable', true, '', repo), false);
+  const catalog = { apps: [{ bundleIdentifier: bundleId,
+    versions: [{ version: '2.3.0', buildVersion: '1', downloadURL: url }] }] };
+  const installed = { repo, bundleId, installed: '2.3.0', installedBuild: '1' };
+  assert.equal(installationStatus(installed, release), 'unknown');
+  const verified = verifyITorrentRelease(installed, release, catalog);
+  assert.equal(installationStatus(installed, verified), 'current');
+  assert.equal(installationStatus({...installed, installed: '2.2.0'}, verified), 'update');
+  assert.equal(verifyITorrentRelease({...installed, bundleId: 'ru.nonamedude.iTorrent'}, release, catalog), null);
+  assert.equal(verifyITorrentRelease(installed, {...release, assets: [{url: url.replace('iTorrent.ipa','Other.ipa')}]}, catalog), null);
+});

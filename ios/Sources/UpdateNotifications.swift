@@ -83,8 +83,8 @@ struct SystemNotificationDelivery: NotificationDelivery {
     func postUpdate(_ update: UpdateNotice) async throws {
         let content = UNMutableNotificationContent()
         content.title = update.name
-        let installed = update.installed.isEmpty ? NSLocalizedString("unknown-version", comment: "") : update.installed
-        content.body = String(format: NSLocalizedString("Installed %@ · Update %@", comment: ""), installed, update.version)
+        let installed = update.installed.isEmpty ? WatchLanguage.text("unknown-version") : update.installed
+        content.body = String(format: WatchLanguage.text("Installed %@ · Update %@"), installed, update.version)
         content.sound = .default
         content.threadIdentifier = "ipa-watch-updates"
         content.userInfo = ["updateAppID": update.appID]
@@ -131,8 +131,8 @@ struct SystemNotificationDelivery: NotificationDelivery {
 
     func postTest() async throws {
         let content = UNMutableNotificationContent()
-        content.title = NSLocalizedString("notification-test-title", comment: "")
-        content.body = NSLocalizedString("notification-test-body", comment: "")
+        content.title = WatchLanguage.text("notification-test-title")
+        content.body = WatchLanguage.text("notification-test-body")
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
         try await center.add(UNNotificationRequest(identifier: Self.testID, content: content, trigger: trigger))

@@ -143,6 +143,22 @@ export function tracksTweak(app, release = app.feed ?? app.latest) {
       /^RyukGram(?:$|\s*\()/i.test(app.name ?? ''));
 }
 
+export const isITorrentRepository = repo => repo?.toLowerCase() === 'xitrix/itorrent';
+
+export function verifyITorrentRelease(app, release, catalog) {
+  const tag = /^v?(\d+(?:\.\d+)+)-(\d+)$/.exec(release.tag);
+  const bundle = 'com.xitrix.itorrent2';
+  if (!tag || !isITorrentRepository(app.repo) ||
+      app.bundleId && app.bundleId.toLowerCase() !== bundle) return null;
+  const expected = 'https://github.com/XITRIX/iTorrent/releases/download/';
+  const asset = release.assets?.find(candidate => candidate.url === expected + 'v' + tag[1] + '-' + tag[2] + '/iTorrent.ipa');
+  const record = catalog.apps?.find(item => item.bundleIdentifier?.toLowerCase() === bundle);
+  const version = record?.versions?.find(entry => entry.downloadURL === asset?.url &&
+    entry.version === tag[1] && buildNumber(entry.buildVersion) === tag[2]);
+  if (!asset || !version) return null;
+  return { ...release, baseVersion: tag[1], build: tag[2], verifiedITorrent: true };
+}
+
 export function releaseVersions(app, release) {
   return {
     base: versionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository(app.repo) ? null : release.tag)),
@@ -170,6 +186,8 @@ export function recordConfirmedInstallation(item, release) {
 }
 
 export function installationStatus(app, release) {
+  if (isITorrentRepository(app.repo) && release.channel !== 'nightly' &&
+      (!release.verifiedITorrent || app.bundleId && app.bundleId.toLowerCase() !== 'com.xitrix.itorrent2')) return 'unknown';
   if (isAppStoreURL(app.sourceURL)) {
     if (app.officialStoreInstallation !== true || app.importedVersion || app.importedBundleId || app.installedTweak || app.versionLayout === 'split') {
       return 'appStoreReference';

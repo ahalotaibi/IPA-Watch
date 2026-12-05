@@ -1,5 +1,5 @@
 import { isAppStoreURL } from './website.mjs';
-import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
+import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak, isITorrentRepository, verifyITorrentRelease,
   sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, readInventory, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
@@ -8,6 +8,28 @@ import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
 import { commitHash, isCombinedLiveContainer, verifyCombinedNightly } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
+import { translations } from './translations.mjs';
+
+const languages = new Set(['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur']);
+const rtlLanguages = new Set(['ar', 'ur']);
+const extras = {
+  en: {
+    language: 'Language', editSource: 'Edit Source', needsSetup: 'Needs setup', githubAuthenticated: 'GitHub authenticated',
+    requestsRemaining: 'requests remaining', checkingProgress: 'Checking {current} of {total} apps',
+    checkedProgress: 'Checked {current} apps · {total} updates', checkSuccessCount: 'Successful checks: {count}',
+    checkAvailableCount: 'Available updates: {count}', checkFailedCount: 'Could not verify: {count}',
+    sourceChannel: 'Provided by source', retryCheck: 'Retry',
+    iTorrentUnverified: 'The iTorrent release could not be matched to the official catalog. Check the source and app variant, then retry.'
+  },
+  ar: {
+    language: 'اللغة', editSource: 'عدّل المصدر', needsSetup: 'يحتاج تجهيز', githubAuthenticated: 'تم التحقق من GitHub',
+    requestsRemaining: 'طلب متبقي', checkingProgress: 'جاري فحص {current} من {total} تطبيق',
+    checkedProgress: 'تم فحص {current} تطبيق · {total} تحديث', checkSuccessCount: 'عمليات الفحص الناجحة: {count}',
+    checkAvailableCount: 'التحديثات المتاحة: {count}', checkFailedCount: 'تعذّر التحقق: {count}',
+    sourceChannel: 'يحددها المصدر', retryCheck: 'أعد الفحص',
+    iTorrentUnverified: 'تعذّرت مطابقة إصدار iTorrent مع الكتالوج الرسمي. تأكد من المصدر ونسخة التطبيق وأعد الفحص.'
+  }
+};
 
 const words = {
   en: { intro: 'Track stable GitHub releases for the iOS apps you sideload.', repo: 'GitHub repository',
@@ -145,7 +167,8 @@ let resetTimer;
 try {
   installer = localStorage.getItem('ipa-watch-signer') ?? '';
   theme = localStorage.getItem('ipa-watch-palette') ?? 'aurora';
-  language = localStorage.getItem('ipa-watch-language') === 'ar' ? 'ar' : 'en';
+  const savedLanguage = localStorage.getItem('ipa-watch-language');
+  language = languages.has(savedLanguage) ? savedLanguage : 'en';
   items = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]');
   if (!Array.isArray(items)) items = [];
   let normalized = false;
@@ -157,7 +180,7 @@ try {
     const legacy = !channels.includes(item.channel);
     if (legacy) item.channel = 'stable';
     if (item.provider === 'github' && item.latest?.channel !== item.channel &&
-        !matchesChannel(item.latest?.tag, item.channel)) item.latest = null;
+        !matchesChannel(item.latest?.tag, item.channel, undefined, '', item.repo)) item.latest = null;
     if (item.provider === 'github' && item.feed?.channel !== item.channel) item.feed = null;
     if (legacy && !item.latest) item.retry = true;
   }
@@ -212,7 +235,7 @@ const libraryWords = {
     trackedApp: 'Tracked', removeCatalog: 'Remove source', keepTracked: 'Apps in My Apps will be kept.',
     missingSource: 'Update source is no longer available.', alreadyTracked: 'This app is already tracked.',
     noSources: 'No sources or imported files here.', addCatalog: 'Add entire catalog', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
-    ask: 'Ask each time', palette: 'Theme', aurora: 'Aurora', 'midnight-halo': 'Midnight Halo', orange: 'Orange', cyan: 'Cyan', black: 'Black',
+    ask: 'Ask each time', palette: 'Theme', aurora: 'Aurora', 'midnight-halo': 'Midnight Halo', 'neon-pulse': 'Neon Pulse', orange: 'Orange', cyan: 'Cyan', black: 'Black',
     resetMyApps: 'Clear My Apps', resetMyAppsConfirm: 'Remove every app from My Apps? Your installed apps and imported catalogs will stay.',
     export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
@@ -229,14 +252,19 @@ const libraryWords = {
     trackedApp: 'متابَع', removeCatalog: 'إزالة المصدر', keepTracked: 'التطبيقات في «تطبيقاتي» راح تبقى.',
     missingSource: 'مصدر التحديث غير متاح.', alreadyTracked: 'هذا التطبيق متابَع بالفعل.',
     noSources: 'ما فيه مصادر أو ملفات مستوردة هنا.', addCatalog: 'إضافة الكتالوج بالكامل', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
-    ask: 'اسألني كل مرة', palette: 'الثيم', aurora: 'أورورا', 'midnight-halo': 'ميدنايت هالو', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
+    ask: 'اسألني كل مرة', palette: 'الثيم', aurora: 'أورورا', 'midnight-halo': 'ميدنايت هالو', 'neon-pulse': 'Neon Pulse', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
     resetMyApps: 'امسح قائمة تطبيقاتي', resetMyAppsConfirm: 'تشيل كل التطبيقات من «تطبيقاتي»؟ تطبيقات الآيفون والكتالوجات اللي استوردتها راح تبقى.',
     export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
     invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
     selected: 'استيراد المحدّد', cancel: 'إلغاء', smart: 'رابط GitHub أو مصدر أو موقع أو ملف IPA' }
 };
-const w = key => libraryWords[language][key];
-const t = key => inventoryWords[language][key] ?? words[language][key] ?? combinedErrors[language][key];
+const localized = (table, entries, key) => translations[language]?.[table]?.[key] ?? entries[language]?.[key] ?? entries.en[key];
+const w = key => localized('libraryWords', libraryWords, key);
+const t = key => localized('inventoryWords', inventoryWords, key) ?? localized('words', words, key) ??
+  localized('combinedErrors', combinedErrors, key) ?? localized('extras', extras, key);
+const origin = key => localized('originLabels', originLabels, key);
+const message = (key, values = {}) => localized('extras', extras, key)
+  .replace(/\{(\w+)\}/g, (_, field) => values[field] ?? '');
 
 function appOrigin(item) {
   switch (item.provider) {
@@ -407,9 +435,9 @@ function render() {
   const selection = editing ? [active.selectionStart, active.selectionEnd] : null;
   let editor;
   document.documentElement.lang = language;
-  document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
-  byId('language').textContent = language === 'en' ? 'العربية' : 'English';
-  byId('language').lang = language === 'en' ? 'ar' : 'en';
+  document.documentElement.dir = rtlLanguages.has(language) ? 'rtl' : 'ltr';
+  byId('language-label').textContent = message('language');
+  byId('language').value = language;
   for (const [id, key] of Object.entries({
     intro: 'intro', 'repo-label': 'repo', 'version-label': 'installed', 'add-label': 'add', 'channel-label': 'channel',
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
@@ -455,8 +483,8 @@ function render() {
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
   byId('updates-tab').setAttribute('aria-pressed', String(appList === 'updates'));
   byId('tracked').textContent = appList === 'updates' ? t('updates') : w(appList === 'installed' ? 'tracked' : 'sources');
-  byId('source-filter-label').textContent = originLabels[language].filter;
-  for (const option of byId('source-filter').options) option.textContent = originLabels[language][option.value];
+  byId('source-filter-label').textContent = origin('filter');
+  for (const option of byId('source-filter').options) option.textContent = origin(option.value);
   byId('source-filter').value = originFilter;
   byId('automatic').checked = automatic;
   const available = supportsNotifications();
@@ -477,8 +505,7 @@ function render() {
   byId('token-save').disabled ||= testingToken;
   byId('test-token').disabled = !client.hasToken || testingToken;
   byId('token-test-state').textContent = testingToken ? t('checking') : tokenError ? t(tokenError) : tokenQuota ?
-    (language === 'ar' ? 'تم التحقق من GitHub · ' + tokenQuota.remaining + ' من ' + tokenQuota.limit + ' طلب متبقي' :
-      'GitHub authenticated · ' + tokenQuota.remaining + ' of ' + tokenQuota.limit + ' requests remaining') +
+    (message('githubAuthenticated') + ' · ' + tokenQuota.remaining + '/' + tokenQuota.limit + ' ' + message('requestsRemaining')) +
       ' · ' + t('tokenReset') + ' ' + new Date(tokenQuota.reset * 1000).toLocaleString(language) : '';
   const remaining = client.blockedUntil - Date.now();
   byId('rate').textContent = remaining > 0
@@ -495,7 +522,7 @@ function render() {
   const shown = (appList === 'available' ? [] : matching.filter(item =>
     appList === 'updates' ? hasUpdate(item) : inMyApps(item) || item.provider === 'ipa' && !canCheck(item)))
     .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
-  byId('empty').textContent = shown.length || appList === 'available' ? '' : originFilter !== 'all' ? originLabels[language].empty :
+  byId('empty').textContent = shown.length || appList === 'available' ? '' : originFilter !== 'all' ? origin('empty') :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll;
   const progress = byId('check-progress');
@@ -504,14 +531,11 @@ function render() {
     progress.max = batchStatus.total;
     progress.value = batchStatus.completed;
   }
-  const arabic = language === 'ar';
-  const updateCount = items.filter(hasUpdate).length;
+  const checkedUpdates = batchStatus?.checked.filter(item => items.includes(item) && !errors.has(item) && hasUpdate(item)).length ?? 0;
   byId('check-summary').textContent = !batchStatus ? '' : !batchStatus.total ? t('noMonitored') : checkingAll
-    ? (arabic ? 'جاري فحص ' : 'Checking ') + Math.min(batchStatus.completed + 1, batchStatus.total)
-      + (arabic ? ' من ' : ' of ') + batchStatus.total + (arabic ? ' تطبيق' : ' apps')
-    : (arabic ? 'تم فحص ' : 'Checked ') + batchStatus.completed + (arabic ? ' تطبيق · ' : ' apps · ')
-      + updateCount + (arabic ? ' تحديث' : ' updates');
-  renderCheckResults(arabic, updateCount);
+    ? message('checkingProgress', { current: Math.min(batchStatus.completed + 1, batchStatus.total), total: batchStatus.total })
+    : message('checkedProgress', { current: batchStatus.completed, total: checkedUpdates });
+  renderCheckResults();
   byId('check-last').textContent = lastSuccess ? t('lastSuccess') + ' · ' + new Date(lastSuccess).toLocaleString(language) : '';
   const cards = shown.map(item => {
     const row = element('li');
@@ -521,7 +545,7 @@ function render() {
     const title = appHeader(item);
     const details = element('details');
     details.append(element('summary', w('details')));
-    const type = element('small', originLabels[language][appOrigin(item)]);
+    const type = element('small', origin(appOrigin(item)));
     const identity = appOrigin(item) === 'github' ? item.repo : item.bundleId;
     details.append(type);
     if (identity) details.append(element('p', identity));
@@ -795,7 +819,7 @@ function render() {
   if (needsSetup.length) {
     const group = element('li');
     const disclosure = element('details');
-    disclosure.append(element('summary', (language === 'ar' ? 'يحتاج تجهيز' : 'Needs setup') + ' (' + needsSetup.length + ')'));
+    disclosure.append(element('summary', message('needsSetup') + ' (' + needsSetup.length + ')'));
     const entries = element('ul');
     entries.append(...needsSetup);
     disclosure.append(entries);
@@ -874,7 +898,9 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       }
       result = {};
       if (!site.version) errors.set(item, 'websiteUnknown');
-      else lastSuccess = Math.max(lastSuccess, Date.parse(site.checked) || 0);
+      else if (['current', 'ahead', 'update'].includes(installationStatus(item, item.latest))) {
+        lastSuccess = Math.max(lastSuccess, Date.parse(site.checked) || 0);
+      }
     } else if (item.provider === 'source') {
       if (!catalogRequests.has(item.sourceURL)) catalogRequests.set(item.sourceURL, sourceClient.read(item.sourceURL, refresh));
       const imported = (await catalogRequests.get(item.sourceURL)).find(entry =>
@@ -897,6 +923,18 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       }
     } else {
       result = await client.check(item.repo, item.latest, item.feed, item.channel, refresh);
+      if (isITorrentRepository(item.repo) && result.release && result.release.channel !== 'nightly') {
+        const catalogURL = 'https://xitrix.github.io/iTorrent/AltStore.json';
+        if (!catalogRequests.has(catalogURL)) catalogRequests.set(catalogURL, fetch(catalogURL, {
+          credentials: 'omit', signal: AbortSignal.timeout(8000)
+        }).then(response => {
+          if (!response.ok) throw new Error('websiteUnavailable');
+          return response.json();
+        }));
+        const verified = verifyITorrentRelease(item, result.release, await catalogRequests.get(catalogURL));
+        if (!verified) throw new Error('iTorrentUnverified');
+        result.release = verified;
+      }
       if (result.release?.rolling) {
         if (isCombinedLiveContainer(item)) {
           result.release = await verifyCombinedNightly(result.release, url => websiteClient.readPackage(url), item.combinedPackage);
@@ -911,7 +949,9 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       }
       if (result.feed) item.feed = result.feed;
       const found = result.release ?? result.feed;
-      if (found) lastSuccess = Math.max(lastSuccess, Date.parse(found.checked) || 0);
+      if (found && !result.warning && ['current', 'ahead', 'update'].includes(installationStatus(item, found))) {
+        lastSuccess = Math.max(lastSuccess, Date.parse(found.checked) || 0);
+      }
       if (!item.name && found && item.provider === 'github' && githubURL(found.url)) {
         item.name = new URL(found.url).pathname.split('/')[2]?.replace(/[-_]+/g, ' ');
       }
@@ -943,21 +983,32 @@ function changeReleaseChannel(item, value) {
   void checkItem(item, true, true);
 }
 
-function renderCheckResults(arabic, updateCount) {
+function renderCheckResults() {
   const checked = batchStatus?.checked.filter(item => items.includes(item) && canCheck(item)) ?? [];
-  const failures = checked.filter(item => errors.has(item));
+  const outcomes = new Map(checked.map(item => {
+    const release = visibleRelease(item);
+    const status = release && installationStatus(item, release);
+    return [item, { status, reason: errors.get(item) ?? (!isInstalled(item) ? 'versionUnknown' :
+      ['current', 'ahead', 'update'].includes(status) ? null : status || 'missing') }];
+  }));
+  const failures = checked.filter(item => outcomes.get(item).reason);
   const counts = byId('check-counts');
   counts.hidden = checkingAll || !checked.length;
-  byId('checks-success').textContent = (arabic ? 'عمليات الفحص الناجحة: ' : 'Successful checks: ') + (checked.length - failures.length);
+  byId('checks-success').textContent = message('checkSuccessCount', { count: checked.length - failures.length });
+  byId('checks-current').textContent = t('current') + ' · ' +
+    checked.filter(item => !outcomes.get(item).reason && outcomes.get(item).status === 'current').length;
   const updates = byId('checks-updates');
-  updates.textContent = (arabic ? 'التحديثات المتاحة: ' : 'Available updates: ') + updateCount;
+  updates.textContent = message('checkAvailableCount', {
+    count: checked.filter(item => !outcomes.get(item).reason && outcomes.get(item).status === 'update').length
+  });
   updates.onclick = () => { page = 'updates'; appList = 'updates'; render(); };
   byId('check-errors').hidden = checkingAll || !failures.length;
-  byId('check-errors-title').textContent = failures.length + (arabic ? ' فحص يحتاج مراجعة' : ' checks need attention');
+  byId('check-errors-title').textContent = message('checkFailedCount', { count: failures.length });
   byId('check-errors-list').replaceChildren(...failures.map(item => {
     const row = element('li');
     const source = item.sourceURL || (item.provider === 'github' ? 'https://github.com/' + item.repo : '');
-    row.append(appHeader(item), element('p', t(errors.get(item))));
+    const reason = outcomes.get(item).reason;
+    row.append(appHeader(item), element('p', t(reason) ?? t('unknown')));
     if (source) row.append(element('p', source));
     const label = element('label', t('channel') + ' ');
     if (item.provider === 'github') {
@@ -971,14 +1022,32 @@ function renderCheckResults(arabic, updateCount) {
       select.disabled = pending.has(item);
       select.onchange = () => changeReleaseChannel(item, select.value);
       label.append(select);
-    } else label.append(arabic ? 'يحددها المصدر' : 'Provided by source');
-    const retry = element('button', arabic ? 'أعد الفحص' : 'Retry');
+    } else label.append(message('sourceChannel'));
+    const retry = element('button', message('retryCheck'));
     retry.disabled = pending.has(item);
     retry.onclick = () => checkItem(item, true, true);
     const edit = element('button');
     edit.onclick = () => openManualSource(item, true);
-    edit.textContent = arabic ? 'عدّل المصدر' : 'Edit Source';
+    edit.textContent = message('editSource');
     row.append(label, retry, edit);
+    if (['versionUnknown', 'unknown', 'buildUnverified', 'nightlyUnverified'].includes(reason)) {
+      const editVersion = element('button', t('edit'));
+      editVersion.onclick = () => {
+        page = 'home';
+        appList = 'installed';
+        searchName = '';
+        render();
+        const input = [...byId('list').querySelectorAll('[data-installed-repo]')]
+          .find(field => field.dataset.installedRepo === appKey(item));
+        if (input) {
+          for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+            if (parent.tagName === 'DETAILS') parent.open = true;
+          }
+          input.focus();
+        }
+      };
+      row.append(editVersion);
+    }
     return row;
   }));
 }
@@ -1021,7 +1090,7 @@ async function notifyUpdates(candidates = items) {
       .filter(Boolean).join('\n');
   };
   for (const item of candidates) {
-    if (!items.includes(item) || !monitors(item) || !hasUpdate(item)) continue;
+    if (!items.includes(item) || errors.has(item) || !monitors(item) || !hasUpdate(item)) continue;
     const key = appKey(item);
     const version = releaseKey(item);
     if (sendingNotifications.has(key) || item.lastNotified === version ||
@@ -1036,7 +1105,7 @@ async function notifyUpdates(candidates = items) {
       const icon = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon :
         publicURL(item.iconURL) ?? new URL('./icon-192.png', location.href).href;
       const submit = async () => {
-        if (!items.includes(item) || !hasUpdate(item) || releaseKey(item) !== version) return;
+        if (!items.includes(item) || errors.has(item) || !hasUpdate(item) || releaseKey(item) !== version) return;
         const persisted = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]').find(app => appKey(app) === key);
         if (persisted?.lastNotified === version || persisted?.notifiedReleases?.includes(version)) return;
         await registration.showNotification(appName(item), {
@@ -1174,8 +1243,8 @@ function updateSourceActions(item) {
   actions.className = 'source-actions';
   actions.append(element('strong', w('sourceHeading')));
   if (canCheck(item)) {
-    actions.append(element('span', item.provider === 'github' ? originLabels[language].github : item.sourceURL));
-    const edit = element('button', language === 'ar' ? 'عدّل المصدر' : 'Edit Source');
+    actions.append(element('span', item.provider === 'github' ? origin('github') : item.sourceURL));
+    const edit = element('button', message('editSource'));
     edit.onclick = () => openManualSource(item, true);
     actions.append(edit);
   }
@@ -1292,7 +1361,7 @@ function renderManualSource() {
   byId('manual-source-save').disabled = draft.loading || !draft.selected;
   byId('manual-source-cancel').textContent = w('cancel');
   byId('manual-source-status').textContent = draft.conflict ? w('sourceConflict') : draft.loading ? w('validatingSource') :
-    (combinedErrors[language][draft.error] ?? (draft.results?.length === 0 ? w('manualSourceFailed') : ''));
+    (localized('combinedErrors', combinedErrors, draft.error) ?? (draft.results?.length === 0 ? w('manualSourceFailed') : ''));
   byId('manual-source-results').replaceChildren(...(draft.results ?? []).map(candidate => {
     const row = element('li');
     const radio = element('input');
@@ -1699,7 +1768,12 @@ byId('token-remove').onclick = () => {
   errors.clear();
   render();
 };
-byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; save(); render(); };
+byId('language').onchange = event => {
+  if (!languages.has(event.target.value)) return;
+  language = event.target.value;
+  save();
+  render();
+};
 byId('refresh').onclick = () => {
   void checkBatch(items.filter(monitors), true);
   for (const app of items) {

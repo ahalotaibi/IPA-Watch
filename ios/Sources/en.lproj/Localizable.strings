@@ -396,3 +396,5 @@
 "pairing-incomplete" = "Pairing didn’t finish. Check Local Network permission, then try again.";
 "apps-needing-source %lld" = "Needs setup (%lld)";
 "combined-nightly-asset-missing" = "The official Nightly release has no LiveContainer + SideStore IPA.";
+"settings-language" = "Language";
+"%lld checks could not be verified"= "%lld checks could not be verified";
