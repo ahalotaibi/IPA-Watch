@@ -143,7 +143,10 @@ struct WatchView: View {
                 case .apps, .updates: appsPage
                 case .settings: settingsPage
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            // Recreate UIKit-backed lists when their writing direction changes.
+            .id(layoutDirection)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if field == nil {
                 HStack(spacing: 12) {
                     pageButton(.apps, title: "home-tab", icon: "house", identifier: "ipa-watch-apps-tab")
@@ -1461,11 +1464,7 @@ struct WatchView: View {
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .overlay {
-                    Capsule().strokeBorder(
-                        LinearGradient(colors: [palette.accent.opacity(0.72), palette.secondary.opacity(0.72)],
-                                       startPoint: .leading, endPoint: .trailing)
-                    )
-                    .allowsHitTesting(false)
+                    NeonPulseEdge(shape: Capsule(), palette: palette)
                 }
         } else {
             content()
@@ -1686,7 +1685,9 @@ struct WatchView: View {
             }
         }
         .overlay {
-            if usesCustomTheme {
+            if theme == .neonPulse {
+                NeonPulseEdge(shape: shape, palette: palette)
+            } else if usesCustomTheme {
                 shape.strokeBorder(
                     LinearGradient(colors: [palette.accent.opacity(0.48), palette.secondary.opacity(0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -2341,6 +2342,36 @@ private enum WatchTheme: String, Hashable {
     case system, aurora, midnightHalo, neonPulse
 }
 
+private struct NeonPulseEdge<Outline: InsettableShape>: View {
+    let shape: Outline
+    let palette: AuroraPalette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        Group {
+            if reduceMotion || scenePhase != .active {
+                edge(strength: 0.60)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
+                    let phase = timeline.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: 12) / 12
+                    edge(strength: 0.60 + 0.12 * sin(phase * 2 * .pi))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func edge(strength: Double) -> some View {
+        shape.strokeBorder(
+            LinearGradient(colors: [palette.accent.opacity(strength), palette.secondary.opacity(strength)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        )
+    }
+}
+
 private struct MidnightHaloBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -2508,6 +2539,11 @@ private struct AppIcon: View {
             RoundedRectangle(cornerRadius: 10).fill(Color.accentColor)
             Text(String(app.displayName.prefix(2)).uppercased())
                 .font(.caption.bold()).foregroundStyle(.white)
+            // Publisher catalog entry com.xitrix.iTorrent2 (XITRIX/iTorrent).
+            if app.bundleId?.lowercased() == "com.xitrix.itorrent2" ||
+                (app.bundleId == nil && app.repo.lowercased() == "xitrix/itorrent") {
+                Image("ITorrentIcon").resizable().scaledToFill()
+            }
             if let data = app.iconData, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if let url = app.displayIconURL, publicURL(url.absoluteString) != nil {

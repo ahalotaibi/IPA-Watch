@@ -353,16 +353,23 @@ function appHeader(item) {
   header.className = 'app-title';
   const name = appName(item);
   const iconURL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon : publicURL(item.iconURL);
+  // Publisher catalog entry com.xitrix.iTorrent2 (XITRIX/iTorrent).
+  const hasITorrentIcon = item.bundleId?.toLowerCase() === 'com.xitrix.itorrent2' ||
+    (!item.bundleId && isITorrentRepository(item.repo));
+  const bundledIcon = hasITorrentIcon ? './icons/itorrent.png' : null;
   const image = element('span', name.slice(0, 2).toUpperCase());
   image.className = 'app-icon';
   image.setAttribute('aria-hidden', 'true');
-  if (iconURL) {
+  if (iconURL || bundledIcon) {
     const icon = element('img');
-    icon.src = iconURL;
+    icon.src = iconURL ?? bundledIcon;
     icon.alt = '';
     icon.referrerPolicy = 'no-referrer';
     icon.loading = 'lazy';
-    icon.addEventListener('error', () => icon.remove(), { once: true });
+    icon.addEventListener('error', () => {
+      if (bundledIcon && icon.getAttribute('src') !== bundledIcon) icon.src = bundledIcon;
+      else icon.remove();
+    });
     image.append(icon);
   }
   const text = element('div');

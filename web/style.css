@@ -148,6 +148,14 @@ li p { margin: .65rem 0; }
   border-color: #4b64b5 #7755a9 #7755a9 #4b64b5;
 }
 :root[data-palette="neon-pulse"] .dashboard > * { border: 1px solid var(--border); }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-palette="neon-pulse"] :is(li, form, .dashboard > *, button) {
+    animation: neon-edge-pulse 12s ease-in-out infinite;
+  }
+}
+@keyframes neon-edge-pulse {
+  50% { border-color: #6381db #9b71ce #9b71ce #6381db; }
+}
 :root[data-palette="neon-pulse"] form button { background: #192447; }
 :root[data-palette="neon-pulse"] :focus-visible { outline: 2px solid #a3b8ff; }
 @keyframes midnight-halo-drift {

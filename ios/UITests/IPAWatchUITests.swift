@@ -13,14 +13,34 @@ final class IPAWatchUITests: XCTestCase {
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
         let home = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
         let picker = app.descendants(matching: .any)["ipa-watch-language-picker"].firstMatch
-        for (name, rtl) in languages {
-            XCTAssertTrue(settings.waitForExistence(timeout: 10))
-            settings.tap()
+        func selectLanguage(_ name: String) {
             reveal(picker, in: app)
             picker.tap()
             let option = app.buttons[name].firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 5), name)
             option.tap()
+        }
+
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        for (name, label, rtl) in [
+            ("English", "Appearance", false),
+            ("العربية", "المظهر", true),
+            ("English", "Appearance", false),
+            ("اردو", "ظاہری شکل", true),
+            ("English", "Appearance", false)
+        ] {
+            selectLanguage(name)
+            XCTAssertEqual(home.frame.midX > settings.frame.midX, rtl, name)
+            let rowText = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+            XCTAssertTrue(rowText.waitForExistence(timeout: 5), name)
+            XCTAssertEqual(rowText.frame.midX > app.frame.midX, rtl, name)
+        }
+
+        for (name, rtl) in languages {
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            selectLanguage(name)
             XCTAssertEqual(home.frame.midX > settings.frame.midX, rtl, name)
             app.terminate()
             app.launch()
