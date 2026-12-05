@@ -985,7 +985,6 @@ final class WatchStore: ObservableObject {
             ? apps.firstIndex { $0.bundleId == metadata.bundleId && $0.isCombinedLiveContainer == metadata.combinedLiveContainer }
             : installationMatch(bundleID: metadata.bundleId, name: metadata.name)
         if let index = matched {
-            apps[index].officialStoreInstallation = nil
             apps[index].importedName = metadata.name
             apps[index].importedBundleId = metadata.bundleId
             apps[index].inventoryOnly = nil

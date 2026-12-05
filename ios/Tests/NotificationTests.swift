@@ -33,7 +33,7 @@ final class NotificationTests: XCTestCase {
         _ = store.syncNotifications(alerting: [app.id, app.id])
         await initial.value
         await store.syncNotifications(alerting: [app.id]).value
-        XCTAssertEqual(delivery.submittedVersions, ["2.0"])
+        XCTAssertEqual(delivery.submittedVersions, ["2.0 (1)"])
         XCTAssertEqual(delivery.badges, [1])
         store.recordVersionForInstallation("v2.0", for: app.id)
         XCTAssertEqual(store.apps.first?.markableVersion, "v2.0")
@@ -44,7 +44,8 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(delivery.badges, [1, 0])
         let restored = WatchStore(defaults: defaults, notificationDelivery: delivery)
         XCTAssertEqual(restored.apps.first?.installed, "2.0")
-        XCTAssertTrue(restored.apps.first?.wasNotified(about: "2.0.0") == true)
+        XCTAssertTrue(restored.apps.first?.wasNotified(about: "v2.0\n1") == true)
+        XCTAssertFalse(restored.apps.first?.wasNotified(about: "v2.0\n2") == true)
         XCTAssertTrue(restored.notifications)
     }
 
@@ -127,7 +128,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertFalse(reopened.homeScreenBadge)
         await reopened.syncNotifications(alerting: [app.id]).value
         XCTAssertEqual(delivery.badges.last, 0)
-        XCTAssertEqual(delivery.submittedVersions, ["2.0"])
+        XCTAssertEqual(delivery.submittedVersions, ["2.0 (1)"])
         XCTAssertEqual(reopened.updateCount, 1)
 
         delivery.access = NotificationAccess(authorization: .authorized, alerts: true,

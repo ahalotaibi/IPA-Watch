@@ -525,8 +525,16 @@ extension CoreTests {
         XCTAssertEqual(versionStatus("1.3.6b2", "1.3.6b10"), .update)
         XCTAssertEqual(versionStatus("1.3.6b10", "1.3.6"), .update)
         XCTAssertTrue(ReleaseChannel.stable.matches("1.3.6c"))
-        let latest = Release(tag: "1.3.6c", url: url, assets: [], channel: .stable)
-        let app = TrackedApp(repo: "iamjhe08/vidgrab", installed: "1.3.5", latest: latest)
+        let asset = Release.Asset(name: "VidGrab.ipa", url: try XCTUnwrap(URL(
+            string: "https://github.com/iamjhe08/VidGrab/releases/download/1.3.6c/VidGrab.ipa"
+        )))
+        var latest = Release(tag: "1.3.6c", url: url, assets: [asset], channel: .stable)
+        var app = TrackedApp(repo: "iamjhe08/vidgrab", installed: "1.3.5", latest: latest,
+                             bundleId: "com.t4mag0.vidgrab")
+        XCTAssertFalse(app.hasUpdate)
+        latest.verifiedPackage = VerifiedPackage(bundleID: "com.t4mag0.vidgrab", version: "1.3.6c",
+                                                  build: "1", assetURL: asset.url)
+        app.latest = latest
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "ipawatch.vidgrab." + UUID().uuidString))
         defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
         let store = WatchStore(defaults: defaults)
@@ -535,7 +543,7 @@ extension CoreTests {
         XCTAssertEqual(store.apps.first?.installed, "1.3.5")
         let prompt = try XCTUnwrap(store.takePendingInstall())
         XCTAssertNil(store.takePendingInstall())
-        XCTAssertEqual(prompt.label, "1.3.6c")
+        XCTAssertEqual(prompt.label, "1.3.6c (1)")
         store.markInstalled(prompt.appID, version: prompt.version)
         XCTAssertEqual(store.apps.first?.installed, "1.3.6c")
         XCTAssertEqual(store.apps.first?.comparison(with: latest), .current)

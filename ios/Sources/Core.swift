@@ -60,7 +60,7 @@ struct TrackedApp: Identifiable, Codable {
     var release: Release? { feed ?? latest }
     var isAppStoreSource: Bool { sourceURL.map(isAppStoreURL) == true }
     var canUseImportedVersion: Bool {
-        guard let importedVersion else { return false }
+        guard officialStoreInstallation != true, let importedVersion else { return false }
         let confirmed = installed.trimmingCharacters(in: .whitespacesAndNewlines)
         if confirmed.isEmpty { return true }
         let sameVersion = (VersionParts(confirmed)?.version ?? confirmed) ==
