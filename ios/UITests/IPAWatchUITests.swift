@@ -156,14 +156,18 @@ final class IPAWatchUITests: XCTestCase {
             let makeFolder = app.buttons["ipa-watch-folder-menu"]
             reveal(makeFolder, in: app)
             XCTAssertTrue(makeFolder.waitForExistence(timeout: 10), language.code)
-            XCTAssertEqual(makeFolder.label, language.make, language.code)
+            // List section headers render uppercase on iOS, so the header button's
+            // accessibility label is uppercased too; compare the words, not the case.
+            XCTAssertEqual(makeFolder.label.lowercased(), language.make.lowercased(), language.code)
             makeFolder.tap()
 
             let field = app.textFields["ipa-watch-folder-name"]
             XCTAssertTrue(field.waitForExistence(timeout: 8), language.code)
             XCTAssertTrue(app.navigationBars[language.make].waitForExistence(timeout: 5), language.code)
-            XCTAssertTrue(app.staticTexts[language.featured].waitForExistence(timeout: 5), language.code)
-            XCTAssertTrue(app.staticTexts[language.tools].waitForExistence(timeout: 5), language.code)
+            let featured = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", language.featured)).firstMatch
+            let tools = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", language.tools)).firstMatch
+            XCTAssertTrue(featured.waitForExistence(timeout: 5), language.code)
+            XCTAssertTrue(tools.waitForExistence(timeout: 5), language.code)
             let save = app.buttons["ipa-watch-folder-save"]
             let cancel = app.buttons["ipa-watch-folder-cancel"]
             XCTAssertEqual(save.label, language.save, language.code)
@@ -239,7 +243,9 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(pick.isSelected)
         pick.tap()
         save.tap()
-        XCTAssertFalse(tracked.isHittable)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: tracked)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        XCTAssertTrue(app.navigationBars[renamed].waitForExistence(timeout: 5))
         options.tap()
         app.buttons[arabic ? "حذف المجلد" : "Delete folder"].tap()
         reveal(tracked, in: app)
