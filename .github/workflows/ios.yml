@@ -16,7 +16,7 @@ jobs:
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
       - name: Run iOS unit tests
-        timeout-minutes: 24
+        timeout-minutes: 40
         shell: bash
         run: |
           set -euo pipefail
@@ -31,7 +31,7 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndBuild \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
             -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO
-      - name: Export Settings screenshots
+      - name: Export simulator screenshots
         if: always()
         shell: bash
         run: |
@@ -46,20 +46,20 @@ jobs:
 
           temp = pathlib.Path(os.environ["RUNNER_TEMP"])
           source = temp / "test-attachments"
-          output = temp / "settings-screenshots"
+          output = temp / "simulator-screenshots"
           output.mkdir(exist_ok=True)
           for test in json.loads((source / "manifest.json").read_text()):
               for item in test["attachments"]:
                   name = item["suggestedHumanReadableName"]
-                  if name.startswith("Settings-") and name.endswith(".png"):
+                  if (name.startswith("Settings-") or name.startswith("Folder-")) and name.endswith(".png"):
                       shutil.copyfile(source / item["exportedFileName"], output / (name.split("_")[0] + ".png"))
           PY
           fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Build-42-Settings-simulator-screenshots
-          path: ${{ runner.temp }}/settings-screenshots/
+          name: Build-42-simulator-screenshots
+          path: ${{ runner.temp }}/simulator-screenshots/
           if-no-files-found: warn
   build:
     needs: simulator

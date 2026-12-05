@@ -156,6 +156,10 @@ final class IPAWatchUITests: XCTestCase {
             let makeFolder = app.buttons["ipa-watch-folder-menu"]
             reveal(makeFolder, in: app)
             XCTAssertTrue(makeFolder.waitForExistence(timeout: 10), language.code)
+            let headerShot = XCTAttachment(screenshot: app.screenshot())
+            headerShot.name = "Folder-Header-" + language.code
+            headerShot.lifetime = .keepAlways
+            add(headerShot)
             // List section headers render uppercase on iOS, so the header button's
             // accessibility label is uppercased too; compare the words, not the case.
             XCTAssertEqual(makeFolder.label.lowercased(), language.make.lowercased(), language.code)
@@ -183,6 +187,10 @@ final class IPAWatchUITests: XCTestCase {
             iTorrent.tap()
             XCTAssertTrue(sideStore.isSelected, language.code)
             XCTAssertTrue(iTorrent.isSelected, language.code)
+            let pickerShot = XCTAttachment(screenshot: app.screenshot())
+            pickerShot.name = "Folder-Picker-" + language.code
+            pickerShot.lifetime = .keepAlways
+            add(pickerShot)
             save.tap()
 
             let folder = app.staticTexts[name].firstMatch
@@ -191,6 +199,10 @@ final class IPAWatchUITests: XCTestCase {
             folder.tap()
             XCTAssertTrue(app.staticTexts["SideStore"].waitForExistence(timeout: 8), language.code)
             XCTAssertTrue(app.staticTexts["iTorrent"].waitForExistence(timeout: 8), language.code)
+            let pageShot = XCTAttachment(screenshot: app.screenshot())
+            pageShot.name = "Folder-Page-" + language.code
+            pageShot.lifetime = .keepAlways
+            add(pageShot)
             app.terminate()
         }
     }
