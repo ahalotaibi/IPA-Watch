@@ -15,7 +15,7 @@ final class NotificationTests: XCTestCase {
             delivery.access = FakeNotifications.allowed
             defaults.set(true, forKey: "ipa-watch-notifications")
             let app = TrackedApp(repo: "xitrix/itorrent", installed: installed, latest: release,
-                                 bundleId: bundle, installedBuild: "1")
+                                 channel: .stable, bundleId: bundle, installedBuild: "1")
             defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
             let store = WatchStore(defaults: defaults, notificationDelivery: delivery)
             XCTAssertEqual(store.updateCount, count)

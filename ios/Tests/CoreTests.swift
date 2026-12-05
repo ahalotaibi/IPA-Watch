@@ -8,7 +8,8 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(WatchLanguage.allCases.filter(\.rightToLeft).map(\.rawValue), ["ar", "ur"])
         XCTAssertEqual(WatchLanguage.resolve("ja", preferred: ["ar-KW"]), .ja)
         XCTAssertEqual(WatchLanguage.resolve("", preferred: ["ur-PK"]), .ur)
-        XCTAssertEqual(WatchLanguage.resolve("invalid", preferred: ["fr-FR"]), .en)
+        XCTAssertEqual(WatchLanguage.resolve("invalid", preferred: ["fr-FR"]), .fr)
+        XCTAssertEqual(WatchLanguage.resolve("invalid", preferred: ["tr-TR"]), .en)
     }
 
     func testDirectInventoryKeepsSideloadedVersionsAndBuilds() {
