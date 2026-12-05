@@ -26,7 +26,21 @@ jobs:
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
             -only-testing:IPAWatchTests \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testLanguagePickerPersistsSupportedLanguages \
-            CODE_SIGNING_ALLOWED=NO
+            -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO
+      - name: Export Settings screenshots
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/ipa-watch-tests.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ipa-watch-tests.xcresult" \
+              --output-path "$RUNNER_TEMP/settings-screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Build-40-Settings-simulator-screenshots
+          path: ${{ runner.temp }}/settings-screenshots/
+          if-no-files-found: warn
   build:
     needs: simulator
     runs-on: macos-15-intel

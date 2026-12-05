@@ -23,18 +23,25 @@ final class IPAWatchUITests: XCTestCase {
 
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
-        for (name, label, rtl) in [
+        for (index, step) in [
             ("English", "Appearance", false),
             ("العربية", "المظهر", true),
             ("English", "Appearance", false),
             ("اردو", "ظاہری شکل", true),
             ("English", "Appearance", false)
-        ] {
+        ].enumerated() {
+            let (name, label, rtl) = step
             selectLanguage(name)
             XCTAssertEqual(home.frame.midX > settings.frame.midX, rtl, name)
-            let rowText = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
-            XCTAssertTrue(rowText.waitForExistence(timeout: 5), name)
-            XCTAssertEqual(rowText.frame.midX > app.frame.midX, rtl, name)
+            let heading = app.staticTexts["ipa-watch-appearance-heading"]
+            let localized = NSPredicate(format: "label ==[c] %@", label)
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: localized, object: heading)],
+                                          timeout: 5), .completed, name)
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = "Settings-\(index + 1)-\(name)"
+            capture.lifetime = .keepAlways
+            add(capture)
+            XCTAssertEqual(heading.frame.midX > app.frame.midX, rtl, name)
         }
 
         for (name, rtl) in languages {

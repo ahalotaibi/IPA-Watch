@@ -785,7 +785,7 @@ struct WatchView: View {
     private var settingsPage: some View {
         NavigationStack {
             List {
-                Section("appearance-settings") {
+                Section {
                     Picker("settings-language", selection: Binding(
                         get: { WatchLanguage.resolve(languageChoice) },
                         set: { languageChoice = $0.rawValue }
@@ -807,6 +807,18 @@ struct WatchView: View {
                             }
                         }
                     }
+                } header: {
+                    HStack(spacing: 0) {
+                        if layoutDirection == .rightToLeft { Spacer(minLength: 0) }
+                        Text("appearance-settings")
+                            .fixedSize(horizontal: true, vertical: false)
+                            .environment(\.layoutDirection, layoutDirection)
+                            .accessibilityIdentifier("ipa-watch-appearance-heading")
+                        if layoutDirection == .leftToRight { Spacer(minLength: 0) }
+                    }
+                    // List section headers can retain UIKit's horizontal alignment
+                    // when the app language changes inside the picker.
+                    .environment(\.layoutDirection, .leftToRight)
                 }.listRowBackground(cardBackground)
                 notificationSection.listRowBackground(cardBackground)
                 #if IPA_WATCH_DIRECT_SCAN
