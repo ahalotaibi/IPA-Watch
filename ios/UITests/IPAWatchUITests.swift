@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class IPAWatchUITests: XCTestCase {
     func testLanguagePickerPersistsSupportedLanguages() {
@@ -37,11 +38,13 @@ final class IPAWatchUITests: XCTestCase {
             let localized = NSPredicate(format: "label ==[c] %@", label)
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: localized, object: heading)],
                                           timeout: 5), .completed, name)
-            let capture = XCTAttachment(screenshot: app.screenshot())
+            let screenshot = app.screenshot()
+            let capture = XCTAttachment(screenshot: screenshot)
             capture.name = "Settings-\(index + 1)-\(name)"
             capture.lifetime = .keepAlways
             add(capture)
-            XCTAssertEqual(heading.frame.midX > app.frame.midX, rtl, name)
+            assertHeadingAlignment(screenshot.image, heading: heading.frame, screen: app.frame,
+                                   rightToLeft: rtl, language: name)
         }
 
         for (name, rtl) in languages {
@@ -56,6 +59,47 @@ final class IPAWatchUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Version Test"].exists, name)
             XCTAssertFalse(home.frame.intersects(settings.frame), name)
         }
+    }
+
+    private func assertHeadingAlignment(_ image: UIImage, heading: CGRect, screen: CGRect,
+                                        rightToLeft: Bool, language: String) {
+        // UIKit reports the header's accessibility frame in logical RTL coordinates.
+        // Compare rendered text pixels using the frame's vertical bounds only.
+        guard let screenshot = image.cgImage, screen.height > 0, !heading.isEmpty else {
+            return XCTFail("Missing Settings heading screenshot for " + language)
+        }
+        let scale = CGFloat(screenshot.height) / screen.height
+        let bounds = CGRect(x: 0, y: (heading.minY - screen.minY) * scale,
+                            width: CGFloat(screenshot.width), height: heading.height * scale).integral
+        guard let strip = screenshot.cropping(to: bounds) else {
+            return XCTFail("Settings heading is outside the screenshot for " + language)
+        }
+        let width = strip.width
+        let height = strip.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let rendered = pixels.withUnsafeMutableBytes { data -> Bool in
+            guard let context = CGContext(data: data.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                                      CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            return true
+        }
+        guard rendered else { return XCTFail("Cannot read Settings screenshot pixels") }
+        var left = 0
+        var right = 0
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            let darkest = min(pixels[offset], pixels[offset + 1], pixels[offset + 2])
+            let brightest = max(pixels[offset], pixels[offset + 1], pixels[offset + 2])
+            if darkest > 105, brightest - darkest < 50 {
+                if (offset / 4) % width < width / 2 { left += 1 }
+                else { right += 1 }
+            }
+        }
+        let expected = rightToLeft ? right : left
+        let opposite = rightToLeft ? left : right
+        XCTAssertGreaterThan(expected, opposite + 20, "\(language): left \(left), right \(right)")
     }
 
     func testInstalledVersionEditorEnglish() { assertInstalledVersionEditor(language: "en") }

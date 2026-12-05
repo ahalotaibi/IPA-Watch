@@ -33,7 +33,23 @@ jobs:
         run: |
           if [[ -d "$RUNNER_TEMP/ipa-watch-tests.xcresult" ]]; then
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ipa-watch-tests.xcresult" \
-              --output-path "$RUNNER_TEMP/settings-screenshots"
+              --output-path "$RUNNER_TEMP/test-attachments"
+            python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import shutil
+
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          source = temp / "test-attachments"
+          output = temp / "settings-screenshots"
+          output.mkdir(exist_ok=True)
+          for test in json.loads((source / "manifest.json").read_text()):
+              for item in test["attachments"]:
+                  name = item["suggestedHumanReadableName"]
+                  if name.startswith("Settings-") and name.endswith(".png"):
+                      shutil.copyfile(source / item["exportedFileName"], output / (name.split("_")[0] + ".png"))
+          PY
           fi
       - uses: actions/upload-artifact@v4
         if: always()
