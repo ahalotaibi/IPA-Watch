@@ -7,6 +7,7 @@ import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
 import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
 import { inspectIPA } from '../web/ipa.mjs';
 import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mjs';
+import { applyFolderEdit, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -703,4 +704,64 @@ test('iTorrent matches the publisher package metadata, not the GitHub tag', asyn
   assert.equal(installationStatus({...installed, installed: '2.2.0'}, verified), 'update');
   assert.equal(verifyITorrentRelease({...installed, bundleId: 'ru.nonamedude.iTorrent'}, release, catalog), null);
   assert.equal(verifyITorrentRelease(installed, {...release, assets: [{url: url.replace('iTorrent.ipa','Other.ipa')}]}, catalog), null);
+});
+
+test('groups folder members into Add-page sections once and keeps leftovers last', () => {
+  const items = [
+    { key: 'side', name: 'SideStore' },
+    { key: 'torrent', name: 'iTorrent' },
+    { key: 'custom', name: 'Custom App' },
+    { key: 'side-2', name: 'SideStore' }
+  ];
+  const groups = [
+    ['Featured apps', ['SideStore']],
+    ['Signing', ['SideStore']],
+    ['Tools', ['iTorrent']],
+    ['Empty', ['Not Installed']]
+  ];
+  const sections = groupFolderApps(items, groups, item => item.name, 'My Apps');
+  assert.deepEqual(sections.map(([title, entries]) => [title, entries.map(entry => entry.key)]), [
+    ['Featured apps', ['side', 'side-2']],
+    ['Tools', ['torrent']],
+    ['My Apps', ['custom']]
+  ]);
+});
+
+test('folder edits keep each app in one folder and renaming preserves members', () => {
+  const base = [
+    { id: 'a', name: 'Tools', appKeys: ['one', 'two'] },
+    { id: 'b', name: 'Fun', appKeys: ['three'] }
+  ];
+  const created = applyFolderEdit(base, { id: 'c' }, { name: 'New', appKeys: ['four'] });
+  assert.deepEqual(created.map(folder => [folder.id, folder.name, folder.appKeys]), [
+    ['a', 'Tools', ['one', 'two']],
+    ['b', 'Fun', ['three']],
+    ['c', 'New', ['four']]
+  ]);
+
+  const moved = applyFolderEdit(created, { id: 'c' }, { name: 'New', appKeys: ['four', 'one'] });
+  assert.deepEqual(moved.find(folder => folder.id === 'a').appKeys, ['two']);
+  assert.deepEqual(moved.find(folder => folder.id === 'c').appKeys, ['four', 'one']);
+
+  const renamed = applyFolderEdit(moved, { id: 'a' }, { name: 'Utilities', renameOnly: true });
+  assert.deepEqual(renamed.map(folder => [folder.id, folder.name, folder.appKeys]), [
+    ['a', 'Utilities', ['two']],
+    ['b', 'Fun', ['three']],
+    ['c', 'New', ['four', 'one']]
+  ]);
+});
+
+test('deleting a folder leaves its apps tracked and pruning only drops missing members', () => {
+  const base = [
+    { id: 'a', name: 'Tools', appKeys: ['one', 'gone'] },
+    { id: 'b', name: 'Fun', appKeys: ['two'] }
+  ];
+  const without = removeFolder(base, 'a');
+  assert.deepEqual(without, [{ id: 'b', name: 'Fun', appKeys: ['two'] }]);
+
+  const pruned = pruneFolderApps(base, ['one', 'two']);
+  assert.deepEqual(pruned, [
+    { id: 'a', name: 'Tools', appKeys: ['one'] },
+    { id: 'b', name: 'Fun', appKeys: ['two'] }
+  ]);
 });

@@ -8,6 +8,7 @@ import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
 import { commitHash, isCombinedLiveContainer, verifyCombinedNightly } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
+import { applyFolderEdit, groupFolderApps, pruneFolderApps, removeFolder } from './folders.mjs';
 import { translations } from './translations.mjs';
 
 const languages = new Set(['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur']);
@@ -155,10 +156,21 @@ let folderRenameOnly = false;
 const folderStorage = 'ipa-watch-app-folders';
 const folderWords = {
   en: { options: 'Folder options', new: 'Make a Folder', edit: 'Edit apps', empty: 'No apps in this folder', back: 'My Apps', rename: 'Rename folder', name: 'Folder name',
-    delete: 'Delete folder', move: 'Move to folder', main: 'Main list', save: 'Save', cancel: 'Cancel' },
+    delete: 'Delete folder', move: 'Move to folder', main: 'Main list', save: 'Save', cancel: 'Cancel',
+    'suggested-featured': 'Featured apps', 'suggested-tools': 'Tools', 'suggested-signing': 'Sideload & Signing',
+    'suggested-social': 'Social', 'suggested-entertainment': 'Entertainment & Car' },
   ar: { options: 'خيارات المجلد', new: 'إنشاء مجلد', edit: 'تعديل التطبيقات', empty: 'ما فيه تطبيقات في المجلد', back: 'تطبيقاتي', rename: 'عدّل اسم المجلد', name: 'اسم المجلد',
-    delete: 'حذف المجلد', move: 'انقل إلى مجلد', main: 'القائمة الرئيسية', save: 'حفظ', cancel: 'إلغاء' }
+    delete: 'حذف المجلد', move: 'انقل إلى مجلد', main: 'القائمة الرئيسية', save: 'حفظ', cancel: 'إلغاء',
+    'suggested-featured': 'أبرز التطبيقات', 'suggested-tools': 'الأدوات', 'suggested-signing': 'التثبيت والتوقيع',
+    'suggested-social': 'التواصل الاجتماعي', 'suggested-entertainment': 'الترفيه والسيارة' }
 };
+const folderGroupNames = [
+  ['suggested-featured', ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]],
+  ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent', 'VidGrab', 'Mori']],
+  ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'ESign Reborn', 'Husk']],
+  ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
+  ['suggested-entertainment', ['Stremio', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio']]
+];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 let appFolders = [];
 let editingFolder = null;
@@ -325,15 +337,22 @@ function showFolderEditor(folder = null, renameOnly = false) {
   if (!renameOnly) {
     const tracked = items.filter(inMyApps)
       .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
-    for (const item of tracked) {
-      const row = element('label');
-      row.className = 'folder-picker-row';
-      const select = element('input');
-      select.type = 'checkbox';
-      select.value = appKey(item);
-      select.checked = folder?.appKeys.includes(select.value) ?? false;
-      row.append(appHeader(item), select);
-      picker.append(row);
+    const groups = folderGroupNames.map(([title, names]) => [folderText(title), names]);
+    for (const [title, entries] of groupFolderApps(tracked, groups, item => appName(item), folderText('back'))) {
+      const group = element('fieldset');
+      group.className = 'folder-picker-section';
+      group.append(element('legend', title));
+      for (const item of entries) {
+        const row = element('label');
+        row.className = 'folder-picker-row';
+        const select = element('input');
+        select.type = 'checkbox';
+        select.value = appKey(item);
+        select.checked = folder?.appKeys.includes(select.value) ?? false;
+        row.append(appHeader(item), select);
+        group.append(row);
+      }
+      picker.append(group);
     }
   }
   byId('folder-dialog').showModal();
@@ -361,7 +380,7 @@ byId('folder-back').onclick = () => { activeFolder = null; render(); };
 byId('folder-rename').onclick = () => showFolderEditor(currentFolder(), true);
 byId('folder-edit').onclick = () => showFolderEditor(currentFolder());
 byId('folder-delete').onclick = () => {
-  if (saveAppFolders(appFolders.filter(folder => folder.id !== activeFolder))) {
+  if (saveAppFolders(removeFolder(appFolders, activeFolder))) {
     activeFolder = null;
     byId('folder-options').open = false;
   }
@@ -375,11 +394,7 @@ byId('folder-form').onsubmit = event => {
   if (!name) { input.value = ''; input.reportValidity(); return; }
   const appKeys = [...byId('folder-picker').querySelectorAll('input:checked')].map(input => input.value);
   const id = editingFolder ?? crypto.randomUUID();
-  const folders = appFolders.map(folder => {
-    if (folder.id === id) return folderRenameOnly ? { ...folder, name } : { id, name, appKeys };
-    return folderRenameOnly ? folder : { ...folder, appKeys: folder.appKeys.filter(key => !appKeys.includes(key)) };
-  });
-  if (editingFolder === null) folders.push({ id, name, appKeys });
+  const folders = applyFolderEdit(appFolders, { id }, { name, appKeys, renameOnly: folderRenameOnly });
   if (saveAppFolders(folders)) byId('folder-dialog').close();
   render();
 };
@@ -388,8 +403,8 @@ function save() {
   try {
     localStorage.setItem('ipa-watch-v1', JSON.stringify(items));
     if (appFolders.length) {
-      const tracked = new Set(items.filter(inMyApps).map(appKey));
-      const folders = appFolders.map(folder => ({ ...folder, appKeys: folder.appKeys.filter(key => tracked.has(key)) }));
+      const tracked = items.filter(inMyApps).map(appKey);
+      const folders = pruneFolderApps(appFolders, tracked);
       if (folders.some((folder, index) => folder.appKeys.length !== appFolders[index].appKeys.length)) saveAppFolders(folders);
     }
     localStorage.setItem('ipa-watch-language', language);

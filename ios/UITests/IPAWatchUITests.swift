@@ -106,6 +106,25 @@ final class IPAWatchUITests: XCTestCase {
 
     func testMyAppsFolderLifecycleArabic() { assertFolderLifecycle(arabic: true) }
 
+    func testAboutShowsVersionAndBuild() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let expected = "1.1.0 (42)"
+        for language in ["en", "ar"] {
+            app.launchArguments = ["-AppleLanguages", "(" + language + ")",
+                                   "-AppleLocale", language == "ar" ? "ar_KW" : "en_US",
+                                   "-ipa-watch-language", language]
+            app.launch()
+            let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 10), language)
+            settings.tap()
+            let version = app.descendants(matching: .any)["ipa-watch-app-version"].firstMatch
+            reveal(version, in: app)
+            XCTAssertEqual(version.value as? String, expected, language)
+            app.terminate()
+        }
+    }
+
     private func assertFolderLifecycle(arabic: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()

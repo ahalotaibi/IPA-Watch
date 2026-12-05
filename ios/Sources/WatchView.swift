@@ -928,10 +928,20 @@ struct WatchView: View {
         return reduceTransparency ? palette.card : palette.card.opacity(0.56)
     }
 
+    private var appVersionDisplay: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        if version.isEmpty { return build }
+        return build.isEmpty ? version : "\(version) (\(build))"
+    }
+
     private var aboutSection: some View {
         Section("about-settings") {
-            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                LabeledContent("app-version") { Text(verbatim: version) }
+            if !appVersionDisplay.isEmpty {
+                LabeledContent("app-version") { Text(verbatim: appVersionDisplay) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("app-version"))
+                    .accessibilityValue(Text(verbatim: appVersionDisplay))
                     .accessibilityIdentifier("ipa-watch-app-version")
             }
             Text(verbatim: "created by 3amer al3otaibi")
@@ -1462,30 +1472,34 @@ struct WatchView: View {
 
     private var appFolderEditor: some View {
         let tracked = orderedCards(store.apps, list: .installed)
+        let sections = folderPickerSections(tracked)
         return NavigationStack {
             List {
                 TextField("folder-name", text: $appFolderName)
                     .accessibilityIdentifier("ipa-watch-folder-name")
                     .listRowBackground(cardBackground)
                 if !folderRenameOnly {
-                    Section("my-apps") {
-                        ForEach(tracked) { app in
-                            Button {
-                                if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
-                            } label: {
-                                HStack {
-                                    AppIcon(app: app)
-                                    Text(app.displayName).foregroundStyle(.primary)
-                                    Spacer()
-                                    Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                    ForEach(sections.indices, id: \.self) { index in
+                        let (title, apps) = sections[index]
+                        Section(LocalizedStringKey(title)) {
+                            ForEach(apps) { app in
+                                Button {
+                                    if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
+                                } label: {
+                                    HStack {
+                                        AppIcon(app: app)
+                                        Text(app.displayName).foregroundStyle(.primary)
+                                        Spacer()
+                                        Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                                    }
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
+                                .accessibilityAddTraits(folderDraftApps.contains(app.id) ? .isSelected : [])
+                                .listRowBackground(cardBackground)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
-                            .accessibilityAddTraits(folderDraftApps.contains(app.id) ? .isSelected : [])
                         }
                     }
-                    .listRowBackground(cardBackground)
                 }
             }
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
@@ -1502,6 +1516,21 @@ struct WatchView: View {
                 }
             }
         }
+    }
+
+    private func folderPickerSections(_ apps: [TrackedApp]) -> [(String, [TrackedApp])] {
+        var remaining = apps
+        var sections: [(String, [TrackedApp])] = []
+        for (title, names) in [("suggested-featured", featuredNames)] + suggestedGroups {
+            let matching = remaining.filter { app in
+                names.contains { $0.caseInsensitiveCompare(app.displayName) == .orderedSame }
+            }
+            let ids = Set(matching.map(\.id))
+            remaining.removeAll { ids.contains($0.id) }
+            if !matching.isEmpty { sections.append((title, matching)) }
+        }
+        if !remaining.isEmpty { sections.append(("my-apps", remaining)) }
+        return sections
     }
 
     private func commitAppFolder() {
