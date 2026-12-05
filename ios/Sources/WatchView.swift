@@ -163,6 +163,14 @@ struct WatchView: View {
                 }
             }
         }
+        .onChange(of: Set(store.apps.filter(\.inMyApps).map(\.id))) { trackedIDs in
+            let current = appFolders
+            var folders = current
+            for index in folders.indices { folders[index].appIDs.formIntersection(trackedIDs) }
+            if zip(current, folders).contains(where: { pair in pair.0.appIDs != pair.1.appIDs }) {
+                saveAppFolders(folders)
+            }
+        }
         .tint(usesCustomTheme ? palette.accent : .accentColor)
         .preferredColorScheme(usesCustomTheme ? .dark : nil)
         .task(id: scenePhase) {
@@ -402,6 +410,40 @@ struct WatchView: View {
         .accessibilityAddTraits(page == target ? [.isSelected] : [])
     }
 
+    @AppStorage("ipa-watch-app-folders") private var folderData = Data()
+    @State private var folderDraftApps: Set<String> = []
+    @State private var openFolderSections: Set<String> = []
+    @State private var folderRenameOnly = false
+    @State private var editingAppFolder: UUID?
+    @State private var appFolderName = ""
+    @State private var showAppFolderEditor = false
+
+    private var appFolders: [MyAppFolder] {
+        (try? JSONDecoder().decode([MyAppFolder].self, from: folderData)) ?? []
+    }
+
+    private func saveAppFolders(_ folders: [MyAppFolder]) {
+        if let data = try? JSONEncoder().encode(folders) { folderData = data }
+    }
+
+    private func editAppFolder(_ folder: MyAppFolder? = nil, renameOnly: Bool = false) {
+        editingAppFolder = folder?.id
+        appFolderName = folder?.name ?? ""
+        folderDraftApps = folder?.appIDs ?? []
+        openFolderSections = []
+        folderRenameOnly = renameOnly
+        showAppFolderEditor = true
+    }
+
+    private func moveApp(_ id: String, to folderID: UUID?) {
+        var folders = appFolders
+        for index in folders.indices {
+            folders[index].appIDs.remove(id)
+            if folders[index].id == folderID { folders[index].appIDs.insert(id) }
+        }
+        saveAppFolders(folders)
+    }
+
     private var appsPage: some View {
         NavigationStack {
             List {
@@ -416,6 +458,7 @@ struct WatchView: View {
             .navigationTitle("IPA Watch")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
             .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
+            .sheet(isPresented: $showAppFolderEditor) { appFolderEditor }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("refresh") {
@@ -480,6 +523,8 @@ struct WatchView: View {
         ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")
     ]
 
+    private let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]
+
     private let suggestedGroups = [
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "iPadn", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "ESign Reborn", "Husk"]),
@@ -490,7 +535,6 @@ struct WatchView: View {
     private var suggestedAppsSection: some View {
         let query = suggestedSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = suggestedApps.indices.filter { query.isEmpty || suggestedApps[$0].0.localizedCaseInsensitiveContains(query) }
-        let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]
         let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
         let filtering = selectedSuggestedGroup != nil
         let categorized = query.isEmpty && !filtering ? matches.filter { !featured.contains($0) } : matches
@@ -1262,8 +1306,11 @@ struct WatchView: View {
         let count = store.updateCount
         let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
         let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
+        let folders = list == .installed ? appFolders : []
+        let groupedIDs = Set(folders.flatMap(\.appIDs))
         let ordered = orderedCards(matching, list: list)
-        let needsSetup = list == .installed ? matching.filter { !$0.canCheck && ($0.inMyApps || $0.kind == .ipa) } : []
+        let ungrouped = ordered.filter { !groupedIDs.contains($0.id) }
+        let needsSetup = list == .installed ? matching.filter { !groupedIDs.contains($0.id) && !$0.canCheck && ($0.inMyApps || $0.kind == .ipa) } : []
         let needsSetupIDs = Set(needsSetup.map(\.id))
         return Section {
             if page == .apps {
@@ -1275,9 +1322,15 @@ struct WatchView: View {
             }
             if list == .available {
                 catalogFolders(matching).listRowBackground(cardBackground)
-            } else if ordered.isEmpty && needsSetup.isEmpty {
+            } else if ordered.isEmpty && needsSetup.isEmpty && (folders.isEmpty || !search.isEmpty) {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
+                ForEach(folders) { folder in
+                    let members = ordered.filter { folder.appIDs.contains($0.id) }
+                    if search.isEmpty || !members.isEmpty {
+                        appFolderRow(folder)
+                    }
+                }
                 if !needsSetup.isEmpty {
                     DisclosureGroup {
                         ForEach(needsSetup) { app in removableAppRow(app) }
@@ -1286,7 +1339,7 @@ struct WatchView: View {
                     }
                     .listRowBackground(cardBackground)
                 }
-                ForEach(ordered.filter { !needsSetupIDs.contains($0.id) }) { app in
+                ForEach(ungrouped.filter { !needsSetupIDs.contains($0.id) }) { app in
                     Group {
                         if list == .installed { removableAppRow(app) }
                         else { appRow(app) }
@@ -1299,6 +1352,16 @@ struct WatchView: View {
         } header: {
             HStack {
                 Text(LocalizedStringKey(list == .updates ? "updates" : list == .installed ? "my-apps" : "sources-tab"))
+                if list == .installed {
+                    Spacer()
+                    Button { editAppFolder() } label: {
+                        Label("folder-new", systemImage: "folder.badge.plus")
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-folder-menu")
+                }
                 if list == .updates, count > 0 {
                     Text(count.formatted()).font(.caption.bold()).padding(.horizontal, 6)
                         .foregroundStyle(.white).background(.red, in: Capsule())
@@ -1399,6 +1462,128 @@ struct WatchView: View {
         }.padding(.vertical, 6)
     }
 
+    private var appFolderEditor: some View {
+        let tracked = store.apps.filter(\.inMyApps)
+        var remaining = tracked
+        let sections = ([("suggested-featured", featuredNames)] + suggestedGroups).map { title, names in
+            let apps = names.flatMap { name in
+                remaining.filter { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
+            }
+            let ids = Set(apps.map(\.id))
+            remaining.removeAll { ids.contains($0.id) }
+            return (title, apps)
+        } + [("my-apps", remaining)]
+        return NavigationStack {
+            List {
+                TextField("folder-name", text: $appFolderName)
+                    .accessibilityIdentifier("ipa-watch-folder-name")
+                    .listRowBackground(cardBackground)
+                if !folderRenameOnly {
+                    ForEach(sections.indices.filter { !sections[$0].1.isEmpty }, id: \.self) { index in
+                        let (title, apps) = sections[index]
+                        DisclosureGroup(isExpanded: Binding(
+                            get: { openFolderSections.contains(title) },
+                            set: { open in
+                                if open { openFolderSections.insert(title) }
+                                else { openFolderSections.remove(title) }
+                            }
+                        )) {
+                            ForEach(apps) { app in
+                                Button {
+                                    if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
+                                } label: {
+                                    HStack {
+                                        AppIcon(app: app)
+                                        Text(app.displayName).foregroundStyle(.primary)
+                                        Spacer()
+                                        Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(folderDraftApps.contains(app.id) ? .isSelected : [])
+                            }
+                        } label: {
+                            Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
+                        }
+                        .listRowBackground(cardBackground)
+                    }
+                }
+            }
+            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
+            .navigationTitle(LocalizedStringKey(editingAppFolder == nil ? "folder-new" : folderRenameOnly ? "folder-rename" : "folder-edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel-source") { showAppFolderEditor = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("save-source") { commitAppFolder() }
+                        .disabled(appFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    private func commitAppFolder() {
+        let name = appFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let id = editingAppFolder ?? UUID()
+        let selected = folderDraftApps.intersection(store.apps.filter(\.inMyApps).map(\.id))
+        var folders = appFolders
+        if editingAppFolder != nil && !folders.contains(where: { $0.id == id }) { return }
+        for index in folders.indices {
+            if folders[index].id == id {
+                folders[index].name = String(name.prefix(60))
+                if !folderRenameOnly { folders[index].appIDs = selected }
+            } else if !folderRenameOnly {
+                folders[index].appIDs.subtract(selected)
+            }
+        }
+        if editingAppFolder == nil { folders.append(MyAppFolder(id: id, name: String(name.prefix(60)), appIDs: selected)) }
+        saveAppFolders(folders)
+        showAppFolderEditor = false
+    }
+
+    private func appFolderRow(_ folder: MyAppFolder) -> some View {
+        NavigationLink {
+            appFolderPage(folder.id)
+        } label: {
+            HStack {
+                Image(systemName: "folder.fill").foregroundStyle(.tint)
+                Text(folder.name).lineLimit(1)
+                Spacer()
+                Text(store.apps.lazy.filter { $0.inMyApps && folder.appIDs.contains($0.id) }.count.formatted())
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .listRowBackground(cardBackground)
+    }
+
+    private func appFolderPage(_ id: UUID) -> some View {
+        let folder = appFolders.first { $0.id == id }
+        let members = store.apps.filter { $0.inMyApps && folder?.appIDs.contains($0.id) == true }
+        return List {
+            if members.isEmpty { Text("folder-empty").foregroundStyle(.secondary) }
+            ForEach(members) { app in removableAppRow(app).listRowBackground(cardBackground) }
+        }
+        .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+        .background { themeBackground }
+        .navigationTitle(folder?.name ?? "")
+        .toolbar {
+            if let folder {
+                ToolbarItem(placement: .primaryAction) {
+                    AppFolderActions {
+                        Button("folder-rename") { editAppFolder(folder, renameOnly: true) }
+                        Button("folder-edit") { editAppFolder(folder) }
+                    } delete: {
+                        saveAppFolders(appFolders.filter { $0.id != id })
+                    }
+                }
+            }
+        }
+    }
+
     private func removableAppRow(_ app: TrackedApp) -> some View {
         HStack(alignment: .top, spacing: 10) {
             if revealedRemovalID == app.id && layoutDirection == .rightToLeft { removalButton(app) }
@@ -1415,6 +1600,18 @@ struct WatchView: View {
                         }
                 )
                 .accessibilityAction(named: Text("remove")) { revealedRemovalID = app.id }
+            if app.inMyApps && !appFolders.isEmpty {
+                Menu {
+                    Button("folder-main-list") { moveApp(app.id, to: nil) }
+                    ForEach(appFolders) { folder in
+                        Button(folder.name) { moveApp(app.id, to: folder.id) }
+                    }
+                } label: {
+                    Label("folder-move", systemImage: "folder")
+                        .labelStyle(.iconOnly)
+                }.buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-folder-move-" + app.id)
+            }
             if revealedRemovalID == app.id && layoutDirection == .leftToRight { removalButton(app) }
         }
     }
@@ -1422,6 +1619,7 @@ struct WatchView: View {
     private func removalButton(_ app: TrackedApp) -> some View {
         Button(role: .destructive) {
             store.remove(app.id)
+            if !appFolders.isEmpty { moveApp(app.id, to: nil) }
             revealedRemovalID = nil
         } label: {
             Label("remove", systemImage: "trash")
@@ -2348,6 +2546,30 @@ struct WatchView: View {
         }
     }
 
+}
+
+private struct AppFolderActions<Actions: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder let actions: () -> Actions
+    let delete: () -> Void
+
+    var body: some View {
+        Menu {
+            actions()
+            Button("folder-delete", role: .destructive) {
+                delete()
+                dismiss()
+            }
+        } label: {
+            Label("folder-options", systemImage: "ellipsis.circle")
+        }
+    }
+}
+
+private struct MyAppFolder: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var appIDs: Set<String> = []
 }
 
 private enum WatchTheme: String, Hashable {

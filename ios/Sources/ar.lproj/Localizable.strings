@@ -400,3 +400,13 @@
 "combined-nightly-asset-missing" = "إصدار Nightly الرسمي ما فيه ملف IPA مدمج لـLiveContainer وSideStore.";
 "settings-language" = "اللغة";
 "%lld checks could not be verified"= "تعذّر التحقق من %lld فحص";
+
+"folder-new" = "إنشاء مجلد";
+"folder-rename" = "عدّل اسم المجلد";
+"folder-name" = "اسم المجلد";
+"folder-options" = "خيارات المجلد";
+"folder-delete" = "حذف المجلد";
+"folder-move" = "انقل إلى مجلد";
+"folder-main-list" = "القائمة الرئيسية";
+"folder-edit" = "تعديل التطبيقات";
+"folder-empty" = "ما فيه تطبيقات في المجلد";

@@ -110,7 +110,17 @@
 <button type="button" id="available-tab" aria-pressed="false"></button>
 <button type="button" id="updates-tab" aria-pressed="false"><span id="updates-title"></span><span id="updates-badge" class="update-badge" hidden></span></button>
 </div>
-<header><h2 id="tracked"></h2><button id="refresh" type="button"></button></header>
+<header id="apps-heading"><h2 id="tracked"></h2><div class="my-app-tools">
+<button id="folder-new" type="button" hidden></button>
+<button id="refresh" type="button"></button></div></header>
+<header id="folder-heading" hidden>
+<button id="folder-back" type="button"></button><h2 id="folder-title" dir="auto"></h2>
+<details id="folder-options"><summary id="folder-options-toggle">⋯</summary>
+<div class="folder-menu-actions">
+<button id="folder-rename" type="button"></button>
+<button id="folder-edit" type="button"></button>
+<button id="folder-delete" type="button"></button>
+</div></details></header>
 <label class="source-filter" hidden><span id="source-filter-label"></span><select id="source-filter">
 <option value="all"></option><option value="github"></option><option value="catalog"></option>
 <option value="file"></option><option value="link"></option><option value="website"></option><option value="inventory"></option>
@@ -122,6 +132,15 @@
 <div id="catalogs" hidden></div>
 </section>
 </main>
+<dialog id="folder-dialog" aria-labelledby="folder-dialog-title">
+<h2 id="folder-dialog-title"></h2>
+<form id="folder-form">
+<label><span id="folder-name-label"></span><input id="folder-name" maxlength="60" dir="auto" required></label>
+<div id="folder-picker"></div>
+<div class="actions"><button id="folder-save" type="submit"></button>
+<button id="folder-cancel" type="button"></button></div>
+</form>
+</dialog>
 <dialog id="discovery-dialog" aria-labelledby="discovery-title">
 <h2 id="discovery-title"></h2>
 <p id="discovery-status" role="status"></p>

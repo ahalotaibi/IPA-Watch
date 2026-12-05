@@ -398,3 +398,13 @@
 "combined-nightly-asset-missing" = "The official Nightly release has no LiveContainer + SideStore IPA.";
 "settings-language" = "Language";
 "%lld checks could not be verified"= "%lld checks could not be verified";
+
+"folder-new" = "Make a Folder";
+"folder-rename" = "Rename folder";
+"folder-name" = "Folder name";
+"folder-options" = "Folder options";
+"folder-delete" = "Delete folder";
+"folder-move" = "Move to folder";
+"folder-main-list" = "Main list";
+"folder-edit" = "Edit apps";
+"folder-empty" = "No apps in this folder";

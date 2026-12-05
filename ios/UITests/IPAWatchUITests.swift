@@ -102,6 +102,57 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertGreaterThan(expected, opposite + 20, "\(language): left \(left), right \(right)")
     }
 
+    func testMyAppsFolderLifecycleEnglish() { assertFolderLifecycle(arabic: false) }
+
+    func testMyAppsFolderLifecycleArabic() { assertFolderLifecycle(arabic: true) }
+
+    private func assertFolderLifecycle(arabic: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--test-version-editor", UUID().uuidString,
+                               "-ipa-watch-language", arabic ? "ar" : "en"]
+        let name = "Tools " + String(UUID().uuidString.prefix(6))
+        let renamed = name + " 2"
+        let tracked = app.staticTexts["Version Test"]
+        let makeFolder = app.buttons["ipa-watch-folder-menu"]
+        let options = app.buttons[arabic ? "خيارات المجلد" : "Folder options"]
+        let save = app.buttons[arabic ? "حفظ" : "Save"]
+        let field = app.textFields["ipa-watch-folder-name"]
+
+        app.launch()
+        reveal(tracked, in: app)
+        XCTAssertFalse(app.staticTexts[name].exists)
+        reveal(makeFolder, in: app)
+        makeFolder.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(name)
+        app.buttons[arabic ? "تطبيقاتي" : "My Apps"].firstMatch.tap()
+        app.buttons.containing(.staticText, identifier: "Version Test").firstMatch.tap()
+        save.tap()
+        reveal(app.staticTexts[name], in: app)
+
+        app.terminate()
+        app.launch()
+        let folder = app.staticTexts[name].firstMatch
+        reveal(folder, in: app)
+        XCTAssertFalse(tracked.isHittable)
+        folder.tap()
+        reveal(tracked, in: app)
+        options.tap()
+        app.buttons[arabic ? "عدّل اسم المجلد" : "Rename folder"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(" 2")
+        save.tap()
+        XCTAssertTrue(app.navigationBars[renamed].waitForExistence(timeout: 5))
+
+        options.tap()
+        app.buttons[arabic ? "حذف المجلد" : "Delete folder"].tap()
+        reveal(tracked, in: app)
+        XCTAssertFalse(app.staticTexts[renamed].exists)
+    }
+
     func testInstalledVersionEditorEnglish() { assertInstalledVersionEditor(language: "en") }
 
     func testInstalledVersionEditorArabic() { assertInstalledVersionEditor(language: "ar") }
