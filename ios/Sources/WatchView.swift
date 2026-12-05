@@ -1509,10 +1509,12 @@ struct WatchView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("cancel-source") { showAppFolderEditor = false }
+                        .accessibilityIdentifier("ipa-watch-folder-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("save-source") { commitAppFolder() }
                         .disabled(appFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("ipa-watch-folder-save")
                 }
             }
         }
@@ -2571,6 +2573,7 @@ private struct AppFolderActions<Actions: View>: View {
         } label: {
             Label("folder-options", systemImage: "ellipsis.circle")
         }
+        .accessibilityIdentifier("ipa-watch-folder-options")
     }
 }
 

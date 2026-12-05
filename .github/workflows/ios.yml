@@ -29,6 +29,7 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleEnglish \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleArabic \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndBuild \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
             -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO
       - name: Export Settings screenshots
         if: always()

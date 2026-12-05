@@ -218,7 +218,7 @@
 "validate-source" = "Validar fuente";
 "validating-source" = "Validando fuente…";
 "manual-source-failed" = "Esta fuente no proporcionó una versión ni una identidad de aplicación coincidente. Verifique el ID del paquete y la variante de la aplicación.";
-"save-source" = "Ahorrar";
+"save-source" = "Guardar";
 "cancel-source" = "Cancelar";
 "github-release-channel" = "Canal de lanzamiento GitHub";
 "scan-installed" = "Escanear aplicaciones instaladas";
@@ -337,3 +337,14 @@
 "combined-nightly-asset-missing" = "El lanzamiento oficial de Nightly no tiene LiveContainer + SideStore IPA.";
 "settings-language" = "Idioma";
 "%lld checks could not be verified"= "No se pudieron verificar %lld comprobaciones";
+
+// Build 42 folder strings (es)
+"folder-new" = "Crear carpeta";
+"folder-options" = "Opciones de carpeta";
+"folder-edit" = "Editar apps";
+"folder-delete" = "Eliminar carpeta";
+"folder-name" = "Nombre de la carpeta";
+"folder-empty" = "No hay apps en esta carpeta";
+"folder-move" = "Mover a carpeta";
+"folder-main-list" = "Lista principal";
+"folder-rename" = "Cambiar nombre de carpeta";

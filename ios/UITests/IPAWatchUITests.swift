@@ -110,9 +110,13 @@ final class IPAWatchUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         let expected = "1.1.0 (42)"
-        for language in ["en", "ar"] {
+        let locales = [
+            ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
+            ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")
+        ]
+        for (language, locale) in locales {
             app.launchArguments = ["-AppleLanguages", "(" + language + ")",
-                                   "-AppleLocale", language == "ar" ? "ar_KW" : "en_US",
+                                   "-AppleLocale", locale,
                                    "-ipa-watch-language", language]
             app.launch()
             let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
@@ -121,6 +125,68 @@ final class IPAWatchUITests: XCTestCase {
             let version = app.descendants(matching: .any)["ipa-watch-app-version"].firstMatch
             reveal(version, in: app)
             XCTAssertEqual(version.value as? String, expected, language)
+            app.terminate()
+        }
+    }
+
+    func testFolderCreationAllLanguages() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let languages: [(code: String, locale: String, make: String, featured: String, tools: String, save: String, cancel: String)] = [
+            ("en", "en_US", "Make a Folder", "Featured apps", "Tools", "Save", "Cancel"),
+            ("ar", "ar_KW", "إنشاء مجلد", "أهم التطبيقات", "أدوات", "حفظ", "إلغاء"),
+            ("es", "es_ES", "Crear carpeta", "Aplicaciones destacadas", "Herramientas", "Guardar", "Cancelar"),
+            ("fr", "fr_FR", "Créer un dossier", "Applications en vedette", "Outils", "Enregistrer", "Annuler"),
+            ("de", "de_DE", "Ordner erstellen", "Empfohlene Apps", "Werkzeuge", "Speichern", "Abbrechen"),
+            ("ja", "ja_JP", "フォルダを作成", "注目のアプリ", "ツール", "保存", "キャンセル"),
+            ("ko", "ko_KR", "폴더 만들기", "추천 앱", "도구", "저장", "취소"),
+            ("hi", "hi_IN", "फ़ोल्डर बनाएँ", "दिखाए गए ऐप्स", "औजार", "सहेजें", "रद्द करें"),
+            ("ur", "ur_PK", "فولڈر بنائیں", "نمایاں ایپس", "اوزار", "محفوظ کریں", "منسوخ کریں")
+        ]
+        for (index, language) in languages.enumerated() {
+            let name = "Folder 42 " + String(index + 1)
+            app.launchArguments = ["--test-folder-apps", UUID().uuidString, "--test-reset-folders",
+                                   "-AppleLanguages", "(" + language.code + ")",
+                                   "-AppleLocale", language.locale,
+                                   "-ipa-watch-language", language.code]
+            app.launch()
+            let tracked = app.staticTexts["SideStore"].firstMatch
+            reveal(tracked, in: app)
+            XCTAssertFalse(app.staticTexts[name].exists, language.code)
+            let makeFolder = app.buttons["ipa-watch-folder-menu"]
+            reveal(makeFolder, in: app)
+            XCTAssertTrue(makeFolder.waitForExistence(timeout: 10), language.code)
+            XCTAssertEqual(makeFolder.label, language.make, language.code)
+            makeFolder.tap()
+
+            let field = app.textFields["ipa-watch-folder-name"]
+            XCTAssertTrue(field.waitForExistence(timeout: 8), language.code)
+            XCTAssertTrue(app.navigationBars[language.make].waitForExistence(timeout: 5), language.code)
+            XCTAssertTrue(app.staticTexts[language.featured].waitForExistence(timeout: 5), language.code)
+            XCTAssertTrue(app.staticTexts[language.tools].waitForExistence(timeout: 5), language.code)
+            let save = app.buttons["ipa-watch-folder-save"]
+            let cancel = app.buttons["ipa-watch-folder-cancel"]
+            XCTAssertEqual(save.label, language.save, language.code)
+            XCTAssertEqual(cancel.label, language.cancel, language.code)
+
+            field.tap()
+            field.typeText(name)
+            let sideStore = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/sidestore"]
+            let iTorrent = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/itorrent"]
+            reveal(sideStore, in: app)
+            sideStore.tap()
+            reveal(iTorrent, in: app)
+            iTorrent.tap()
+            XCTAssertTrue(sideStore.isSelected, language.code)
+            XCTAssertTrue(iTorrent.isSelected, language.code)
+            save.tap()
+
+            let folder = app.staticTexts[name].firstMatch
+            reveal(folder, in: app)
+            XCTAssertTrue(folder.waitForExistence(timeout: 8), language.code)
+            folder.tap()
+            XCTAssertTrue(app.staticTexts["SideStore"].waitForExistence(timeout: 8), language.code)
+            XCTAssertTrue(app.staticTexts["iTorrent"].waitForExistence(timeout: 8), language.code)
             app.terminate()
         }
     }

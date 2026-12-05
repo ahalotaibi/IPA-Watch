@@ -10,6 +10,8 @@ import { commitHash, isCombinedLiveContainer, verifyCombinedNightly } from './ni
 import { WebsiteClient } from './website.mjs';
 import { applyFolderEdit, groupFolderApps, pruneFolderApps, removeFolder } from './folders.mjs';
 import { translations } from './translations.mjs';
+import { aboutWords, folderWords } from './string-tables.mjs';
+import { appVersionDisplay } from './version.mjs';
 
 const languages = new Set(['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur']);
 const rtlLanguages = new Set(['ar', 'ur']);
@@ -154,16 +156,6 @@ const openCatalogs = new Set();
 let activeFolder = null;
 let folderRenameOnly = false;
 const folderStorage = 'ipa-watch-app-folders';
-const folderWords = {
-  en: { options: 'Folder options', new: 'Make a Folder', edit: 'Edit apps', empty: 'No apps in this folder', back: 'My Apps', rename: 'Rename folder', name: 'Folder name',
-    delete: 'Delete folder', move: 'Move to folder', main: 'Main list', save: 'Save', cancel: 'Cancel',
-    'suggested-featured': 'Featured apps', 'suggested-tools': 'Tools', 'suggested-signing': 'Sideload & Signing',
-    'suggested-social': 'Social', 'suggested-entertainment': 'Entertainment & Car' },
-  ar: { options: 'خيارات المجلد', new: 'إنشاء مجلد', edit: 'تعديل التطبيقات', empty: 'ما فيه تطبيقات في المجلد', back: 'تطبيقاتي', rename: 'عدّل اسم المجلد', name: 'اسم المجلد',
-    delete: 'حذف المجلد', move: 'انقل إلى مجلد', main: 'القائمة الرئيسية', save: 'حفظ', cancel: 'إلغاء',
-    'suggested-featured': 'أبرز التطبيقات', 'suggested-tools': 'الأدوات', 'suggested-signing': 'التثبيت والتوقيع',
-    'suggested-social': 'التواصل الاجتماعي', 'suggested-entertainment': 'الترفيه والسيارة' }
-};
 const folderGroupNames = [
   ['suggested-featured', ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]],
   ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent', 'VidGrab', 'Mori']],
@@ -172,6 +164,7 @@ const folderGroupNames = [
   ['suggested-entertainment', ['Stremio', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio']]
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
+const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
 let appFolders = [];
 let editingFolder = null;
 try {
@@ -575,6 +568,9 @@ function render() {
   document.documentElement.dir = rtlLanguages.has(language) ? 'rtl' : 'ltr';
   byId('language-label').textContent = message('language');
   byId('language').value = language;
+  byId('about-heading').textContent = aboutText('heading');
+  byId('app-version-label').textContent = aboutText('version');
+  byId('app-version-value').textContent = appVersionDisplay;
   for (const [id, key] of Object.entries({
     intro: 'intro', 'repo-label': 'repo', 'version-label': 'installed', 'add-label': 'add', 'channel-label': 'channel',
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',

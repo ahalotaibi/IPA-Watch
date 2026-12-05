@@ -64,6 +64,10 @@ li p { margin: .65rem 0; }
 
 .source-filter { display: flex; align-items: baseline; gap: .75rem; margin-top: .75rem; }
 .source-filter select { width: auto; max-width: 100%; }
+#about-panel { margin-top: 1.25rem; padding-top: .85rem; border-top: 1px solid var(--border); }
+#about-panel h3 { margin: 0 0 .45rem; }
+#app-version { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem; margin: 0; }
+#app-version-value { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
 .app-source { display: block; width: fit-content; margin-block: .2rem; font-size: .8rem; color: var(--link); }
 
 .update-badge { display: inline-block; margin-inline-start: .45rem; padding: 0 .42rem;
@@ -209,16 +213,24 @@ html[dir='rtl'] .swipe-row-content { direction: rtl; }
 .my-app-tools { display: flex; align-items: center; gap: .5rem; }
 #folder-new { font-size: .8rem; }
 #folder-dialog {
-  width: min(30rem, calc(100% - 2rem)); max-height: 85dvh;
+  width: min(30rem, calc(100% - 2rem)); max-height: 85vh; max-height: 85dvh;
   color: var(--text); background: var(--surface); border: 1px solid var(--border);
-  border-radius: 1rem; padding: 1rem;
+  border-radius: 1rem; padding: 1rem; overflow: hidden;
 }
+#folder-dialog[open] { display: flex; flex-direction: column; }
+#folder-dialog > h2 { flex: none; }
 #folder-dialog::backdrop { background: #030717a8; }
-#folder-form { display: grid; gap: .65rem; margin: .75rem 0 0; padding: 0; border: 0; }
-#folder-form > label { margin: 0; }
-#folder-form > .actions { margin: 0; }
+#folder-form { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: .65rem; margin: .75rem 0 0; padding: 0; border: 0; min-height: 0; flex: 1 1 auto; }
+#folder-form > label { margin: 0; flex: none; }
+#folder-form > .actions {
+  margin: 0; flex: none; padding-top: .65rem; border-top: 1px solid var(--border);
+  background: var(--surface);
+}
 #folder-cancel { color: var(--text); background: var(--surface); border-color: var(--border); }
-#folder-picker { display: grid; gap: .6rem; margin-block: .8rem; }
+#folder-picker {
+  display: grid; gap: .6rem; margin-block: 0; flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; padding-inline-end: .2rem;
+}
 .folder-picker-section { margin: 0; padding: .5rem .7rem .35rem; border: 1px solid var(--border); border-radius: .7rem; display: grid; gap: .3rem; }
 .folder-picker-section > legend { color: var(--link); font-weight: 600; padding-inline: .3rem; }
 .folder-picker-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .35rem 0; }

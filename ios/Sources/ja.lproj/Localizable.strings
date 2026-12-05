@@ -337,3 +337,14 @@
 "combined-nightly-asset-missing" = "公式 Nightly リリースには、LiveContainer + SideStore IPA はありません。";
 "settings-language" = "言語";
 "%lld checks could not be verified"= "%lld 件を検証できませんでした";
+
+// Build 42 folder strings (ja)
+"folder-new" = "フォルダを作成";
+"folder-options" = "フォルダのオプション";
+"folder-edit" = "アプリを編集";
+"folder-delete" = "フォルダを削除";
+"folder-name" = "フォルダ名";
+"folder-empty" = "このフォルダにアプリはありません";
+"folder-move" = "フォルダに移動";
+"folder-main-list" = "メインリスト";
+"folder-rename" = "フォルダ名を変更";

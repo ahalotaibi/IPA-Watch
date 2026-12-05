@@ -86,7 +86,7 @@
 "website-no-download" = "Es wurde kein IPA-Download-Link gefunden.";
 "website-open" = "Open Source";
 "appearance-settings" = "Aussehen";
-"about-settings" = "Um";
+"about-settings" = "Über";
 "app-version" = "App-Version";
 "aurora-theme" = "Aurora-Thema";
 "theme-selection" = "Thema";
@@ -219,7 +219,7 @@
 "validating-source" = "Quelle wird validiert…";
 "manual-source-failed" = "Diese Quelle hat keine Version und keine passende App-Identität bereitgestellt. Überprüfen Sie die Bundle-ID und die App-Variante.";
 "save-source" = "Speichern";
-"cancel-source" = "Stornieren";
+"cancel-source" = "Abbrechen";
 "github-release-channel" = "GitHub-Release-Kanal";
 "scan-installed" = "Installierte Apps scannen";
 "import-inventory-file" = "Liste der installierten Apps aus Datei importieren";
@@ -337,3 +337,14 @@
 "combined-nightly-asset-missing" = "Die offizielle Nightly-Version enthält kein LiveContainer + SideStore IPA.";
 "settings-language" = "Sprache";
 "%lld checks could not be verified"= "%lld Prüfungen nicht verifiziert";
+
+// Build 42 folder strings (de)
+"folder-new" = "Ordner erstellen";
+"folder-options" = "Ordneroptionen";
+"folder-edit" = "Apps bearbeiten";
+"folder-delete" = "Ordner löschen";
+"folder-name" = "Ordnername";
+"folder-empty" = "Keine Apps in diesem Ordner";
+"folder-move" = "In Ordner verschieben";
+"folder-main-list" = "Hauptliste";
+"folder-rename" = "Ordner umbenennen";

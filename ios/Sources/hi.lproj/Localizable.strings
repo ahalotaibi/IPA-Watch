@@ -218,8 +218,8 @@
 "validate-source" = "स्रोत सत्यापित करें";
 "validating-source" = "स्रोत का सत्यापन किया जा रहा है...";
 "manual-source-failed" = "इस स्रोत ने संस्करण और मेल खाने वाली ऐप पहचान प्रदान नहीं की। बंडल आईडी और ऐप वैरिएंट की जाँच करें।";
-"save-source" = "बचाना";
-"cancel-source" = "रद्द करना";
+"save-source" = "सहेजें";
+"cancel-source" = "रद्द करें";
 "github-release-channel" = "GitHub रिलीज़ चैनल";
 "scan-installed" = "इंस्टॉल किए गए ऐप्स को स्कैन करें";
 "import-inventory-file" = "फ़ाइल से इंस्टॉल-ऐप सूची आयात करें";
@@ -337,3 +337,14 @@
 "combined-nightly-asset-missing" = "आधिकारिक Nightly रिलीज़ में कोई LiveContainer + SideStore IPA नहीं है।";
 "settings-language" = "भाषा";
 "%lld checks could not be verified"= "%lld जाँचों की पुष्टि नहीं हो सकी";
+
+// Build 42 folder strings (hi)
+"folder-new" = "फ़ोल्डर बनाएँ";
+"folder-options" = "फ़ोल्डर विकल्प";
+"folder-edit" = "ऐप्स संपादित करें";
+"folder-delete" = "फ़ोल्डर हटाएँ";
+"folder-name" = "फ़ोल्डर का नाम";
+"folder-empty" = "इस फ़ोल्डर में कोई ऐप नहीं है";
+"folder-move" = "फ़ोल्डर में ले जाएँ";
+"folder-main-list" = "मुख्य सूची";
+"folder-rename" = "फ़ोल्डर का नाम बदलें";

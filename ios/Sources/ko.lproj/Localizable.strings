@@ -86,7 +86,7 @@
 "website-no-download" = "IPA 다운로드 링크를 찾을 수 없습니다.";
 "website-open" = "오픈 소스";
 "appearance-settings" = "모습";
-"about-settings" = "에 대한";
+"about-settings" = "정보";
 "app-version" = "앱 버전";
 "aurora-theme" = "오로라 테마";
 "theme-selection" = "주제";
@@ -218,7 +218,7 @@
 "validate-source" = "소스 검증";
 "validating-source" = "소스 확인 중…";
 "manual-source-failed" = "이 소스는 버전 및 일치하는 앱 ID를 제공하지 않았습니다. 번들 ID와 앱 변형을 확인하세요.";
-"save-source" = "구하다";
+"save-source" = "저장";
 "cancel-source" = "취소";
 "github-release-channel" = "GitHub 출시 채널";
 "scan-installed" = "설치된 앱 스캔";
@@ -337,3 +337,14 @@
 "combined-nightly-asset-missing" = "공식 Nightly 릴리스에는 LiveContainer + SideStore IPA가 없습니다.";
 "settings-language" = "언어";
 "%lld checks could not be verified"= "%lld건을 검증하지 못했습니다";
+
+// Build 42 folder strings (ko)
+"folder-new" = "폴더 만들기";
+"folder-options" = "폴더 옵션";
+"folder-edit" = "앱 편집";
+"folder-delete" = "폴더 삭제";
+"folder-name" = "폴더 이름";
+"folder-empty" = "이 폴더에 앱이 없습니다";
+"folder-move" = "폴더로 이동";
+"folder-main-list" = "기본 목록";
+"folder-rename" = "폴더 이름 변경";

@@ -8,6 +8,8 @@ import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } f
 import { inspectIPA } from '../web/ipa.mjs';
 import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mjs';
 import { applyFolderEdit, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
+import { aboutWords, folderWords } from '../web/string-tables.mjs';
+import { appVersionDisplay } from '../web/version.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -764,4 +766,44 @@ test('deleting a folder leaves its apps tracked and pruning only drops missing m
     { id: 'a', name: 'Tools', appKeys: ['one'] },
     { id: 'b', name: 'Fun', appKeys: ['two'] }
   ]);
+});
+
+
+test('folder and About labels are translated and match the iOS strings', async () => {
+  const languages = ['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur'];
+  const folderKeys = ['options', 'new', 'edit', 'empty', 'back', 'rename', 'name', 'delete', 'move', 'main', 'save', 'cancel',
+    'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment'];
+  const iosKeys = { back: 'my-apps', save: 'save-source', cancel: 'cancel-source', main: 'folder-main-list' };
+  for (const language of languages) {
+    assert.deepEqual(Object.keys(folderWords[language]).sort(), [...folderKeys].sort(), language);
+    for (const key of folderKeys) assert.ok(folderWords[language][key].trim(), language + ' ' + key);
+    for (const key of ['heading', 'version']) assert.ok(aboutWords[language][key].trim(), language + ' ' + key);
+  }
+  for (const language of ['ar', 'ur']) {
+    assert.notEqual(folderWords[language].new, folderWords.en.new, language);
+    assert.notEqual(folderWords[language].save, folderWords.en.save, language);
+  }
+  for (const language of languages) {
+    const text = await readFile(new URL('../ios/Sources/' + language + '.lproj/Localizable.strings', import.meta.url), 'utf8');
+    const values = {};
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.match(/^"([^"]+)"\s*=\s*"((?:[^"\\]|\\.)*)";/);
+      if (match) values[match[1]] = match[2];
+    }
+    for (const [key, value] of Object.entries(folderWords[language])) {
+      const iosKey = iosKeys[key] ?? (key.startsWith('suggested-') ? key : 'folder-' + key);
+      assert.equal(values[iosKey], value, language + ' ' + iosKey);
+    }
+    assert.equal(values['about-settings'], aboutWords[language].heading, language + ' about-settings');
+    assert.equal(values['app-version'], aboutWords[language].version, language + ' app-version');
+  }
+});
+
+test('web About version line matches the iOS marketing version and build', async () => {
+  const project = await readFile(new URL('../ios/project.yml', import.meta.url), 'utf8');
+  const version = project.match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
+  const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
+  assert.ok(version && build);
+  assert.equal(appVersionDisplay, version + ' (' + build + ')');
+  assert.equal(appVersionDisplay, '1.1.0 (42)');
 });

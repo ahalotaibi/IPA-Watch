@@ -218,8 +218,8 @@
 "validate-source" = "ماخذ کی توثیق کریں۔";
 "validating-source" = "ماخذ کی توثیق ہو رہی ہے…";
 "manual-source-failed" = "اس ذریعہ نے ورژن اور مماثل ایپ کی شناخت فراہم نہیں کی۔ بنڈل آئی ڈی اور ایپ ویرینٹ چیک کریں۔";
-"save-source" = "محفوظ کریں۔";
-"cancel-source" = "منسوخ کریں۔";
+"save-source" = "محفوظ کریں";
+"cancel-source" = "منسوخ کریں";
 "github-release-channel" = "GitHub ریلیز چینل";
 "scan-installed" = "انسٹال کردہ ایپس کو اسکین کریں۔";
 "import-inventory-file" = "فائل سے انسٹال کردہ ایپ کی فہرست درآمد کریں۔";
@@ -262,7 +262,7 @@
 "suggested-tools" = "اوزار";
 "suggested-signing" = "سائڈ لوڈ اور دستخط کرنا";
 "suggested-social" = "سوشل میڈیا";
-"suggested-entertainment" = "تفریح ​​اور کار";
+"suggested-entertainment" = "تفریح اور کار";
 "suggested-archived" = "محفوظ شدہ";
 "suggested-open-app-store" = "App Store کھولیں۔";
 "suggested-featured" = "نمایاں ایپس";
@@ -337,3 +337,14 @@
 "combined-nightly-asset-missing" = "سرکاری Nightly ریلیز میں کوئی LiveContainer + SideStore IPA نہیں ہے۔";
 "settings-language" = "زبان";
 "%lld checks could not be verified"= "%lld جانچوں کی تصدیق نہیں ہو سکی";
+
+// Build 42 folder strings (ur)
+"folder-new" = "فولڈر بنائیں";
+"folder-options" = "فولڈر کے اختیارات";
+"folder-edit" = "ایپس میں ترمیم کریں";
+"folder-delete" = "فولڈر حذف کریں";
+"folder-name" = "فولڈر کا نام";
+"folder-empty" = "اس فولڈر میں کوئی ایپ نہیں ہے";
+"folder-move" = "فولڈر میں منتقل کریں";
+"folder-main-list" = "مرکزی فہرست";
+"folder-rename" = "فولڈر کا نام تبدیل کریں";

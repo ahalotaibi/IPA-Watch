@@ -11,10 +11,27 @@ struct IPAWatchApp: App {
     @MainActor
     private static func makeStore() -> WatchStore {
         #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--test-reset-folders") {
+            UserDefaults.standard.removeObject(forKey: "ipa-watch-app-folders")
+        }
         if ProcessInfo.processInfo.arguments.contains("--test-badge") {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [UpdateFixtureProtocol.self]
             return WatchStore(defaults: launchDefaults(), releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
+        }
+        if ProcessInfo.processInfo.arguments.contains("--test-folder-apps"),
+           let defaults = UserDefaults(suiteName: "org.ipawatch.test-folder-apps") {
+            if defaults.data(forKey: "ipa-watch-v1") == nil {
+                let apps = [
+                    TrackedApp(repo: "ipa-watch-fixture/sidestore", installed: "2.0", latest: nil,
+                               channel: .stable, name: "SideStore", installedBuild: "1", monitorUpdates: false),
+                    TrackedApp(repo: "ipa-watch-fixture/itorrent", installed: "1.0", latest: nil,
+                               channel: .stable, name: "iTorrent", installedBuild: "2", monitorUpdates: false)
+                ]
+                defaults.set(try? JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
+                defaults.set(false, forKey: "ipa-watch-periodic")
+            }
+            return WatchStore(defaults: defaults)
         }
         if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-version-editor"),
            ProcessInfo.processInfo.arguments.indices.contains(index + 1),
