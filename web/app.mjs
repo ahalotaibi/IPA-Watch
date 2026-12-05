@@ -311,14 +311,6 @@ function moveAppToFolder(key, folderID) {
   render();
 }
 
-const folderGroups = [
-  ['Featured apps', 'أبرز التطبيقات', ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]],
-  ['Tools', 'الأدوات', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent', 'VidGrab', 'Mori']],
-  ['Sideload & Signing', 'التثبيت والتوقيع', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'ESign Reborn', 'Husk']],
-  ['Social', 'التواصل الاجتماعي', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
-  ['Entertainment & Car', 'الترفيه والسيارة', ['Stremio', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio']]
-];
-
 function showFolderEditor(folder = null, renameOnly = false) {
   editingFolder = folder?.id ?? null;
   folderRenameOnly = renameOnly;
@@ -331,30 +323,17 @@ function showFolderEditor(folder = null, renameOnly = false) {
   const picker = byId('folder-picker');
   picker.replaceChildren();
   if (!renameOnly) {
-    const remaining = new Set(items.filter(inMyApps));
-    const sections = folderGroups.map(([en, ar, names]) => {
-      const entries = names.flatMap(name => Array.from(remaining).filter(item =>
-        appName(item).toLowerCase() === name.toLowerCase()));
-      entries.forEach(item => remaining.delete(item));
-      return [language === 'ar' ? ar : en, entries];
-    });
-    sections.push([folderText('back'), Array.from(remaining)]);
-    for (const [title, entries] of sections) {
-      if (!entries.length) continue;
-      const group = element('details');
-      group.className = 'folder-picker-section';
-      group.append(element('summary', title));
-      for (const item of entries) {
-        const row = element('label');
-        row.className = 'folder-picker-row';
-        const select = element('input');
-        select.type = 'checkbox';
-        select.value = appKey(item);
-        select.checked = folder?.appKeys.includes(select.value) ?? false;
-        row.append(appHeader(item), select);
-        group.append(row);
-      }
-      picker.append(group);
+    const tracked = items.filter(inMyApps)
+      .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
+    for (const item of tracked) {
+      const row = element('label');
+      row.className = 'folder-picker-row';
+      const select = element('input');
+      select.type = 'checkbox';
+      select.value = appKey(item);
+      select.checked = folder?.appKeys.includes(select.value) ?? false;
+      row.append(appHeader(item), select);
+      picker.append(row);
     }
   }
   byId('folder-dialog').showModal();

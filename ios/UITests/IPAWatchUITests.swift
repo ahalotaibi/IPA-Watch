@@ -127,8 +127,9 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(name)
-        app.buttons[arabic ? "تطبيقاتي" : "My Apps"].firstMatch.tap()
-        app.buttons.containing(.staticText, identifier: "Version Test").firstMatch.tap()
+        let pick = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/test-app"]
+        reveal(pick, in: app)
+        pick.tap()
         save.tap()
         reveal(app.staticTexts[name], in: app)
 
@@ -147,6 +148,13 @@ final class IPAWatchUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(app.navigationBars[renamed].waitForExistence(timeout: 5))
 
+        options.tap()
+        app.buttons[arabic ? "تعديل التطبيقات" : "Edit apps"].tap()
+        reveal(pick, in: app)
+        XCTAssertTrue(pick.isSelected)
+        pick.tap()
+        save.tap()
+        XCTAssertFalse(tracked.isHittable)
         options.tap()
         app.buttons[arabic ? "حذف المجلد" : "Delete folder"].tap()
         reveal(tracked, in: app)

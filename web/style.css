@@ -219,11 +219,7 @@ html[dir='rtl'] .swipe-row-content { direction: rtl; }
 #folder-form > .actions { margin: 0; }
 #folder-cancel { color: var(--text); background: var(--surface); border-color: var(--border); }
 #folder-picker { display: grid; gap: .5rem; margin-block: .8rem; }
-.folder-picker-section {
-  border: 1px solid var(--border); border-radius: .7rem; padding: .6rem;
-}
-.folder-picker-section > summary { cursor: pointer; color: var(--link); font-weight: 600; }
-.folder-picker-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.folder-picker-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .5rem; border: 1px solid var(--border); border-radius: .7rem; }
 .folder-picker-row input { inline-size: 1.2rem; min-height: 1.2rem; flex: none; }
 .my-app-folder { padding: .2rem; }
 .my-app-folder > button {

@@ -412,7 +412,6 @@ struct WatchView: View {
 
     @AppStorage("ipa-watch-app-folders") private var folderData = Data()
     @State private var folderDraftApps: Set<String> = []
-    @State private var openFolderSections: Set<String> = []
     @State private var folderRenameOnly = false
     @State private var editingAppFolder: UUID?
     @State private var appFolderName = ""
@@ -430,7 +429,6 @@ struct WatchView: View {
         editingAppFolder = folder?.id
         appFolderName = folder?.name ?? ""
         folderDraftApps = folder?.appIDs ?? []
-        openFolderSections = []
         folderRenameOnly = renameOnly
         showAppFolderEditor = true
     }
@@ -1463,50 +1461,31 @@ struct WatchView: View {
     }
 
     private var appFolderEditor: some View {
-        let tracked = store.apps.filter(\.inMyApps)
-        var remaining = tracked
-        let sections = ([("suggested-featured", featuredNames)] + suggestedGroups).map { title, names in
-            let apps = names.flatMap { name in
-                remaining.filter { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
-            }
-            let ids = Set(apps.map(\.id))
-            remaining.removeAll { ids.contains($0.id) }
-            return (title, apps)
-        } + [("my-apps", remaining)]
+        let tracked = orderedCards(store.apps, list: .installed)
         return NavigationStack {
             List {
                 TextField("folder-name", text: $appFolderName)
                     .accessibilityIdentifier("ipa-watch-folder-name")
                     .listRowBackground(cardBackground)
                 if !folderRenameOnly {
-                    ForEach(sections.indices.filter { !sections[$0].1.isEmpty }, id: \.self) { index in
-                        let (title, apps) = sections[index]
-                        DisclosureGroup(isExpanded: Binding(
-                            get: { openFolderSections.contains(title) },
-                            set: { open in
-                                if open { openFolderSections.insert(title) }
-                                else { openFolderSections.remove(title) }
-                            }
-                        )) {
-                            ForEach(apps) { app in
-                                Button {
-                                    if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
-                                } label: {
-                                    HStack {
-                                        AppIcon(app: app)
-                                        Text(app.displayName).foregroundStyle(.primary)
-                                        Spacer()
-                                        Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
-                                    }
+                    Section("my-apps") {
+                        ForEach(tracked) { app in
+                            Button {
+                                if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
+                            } label: {
+                                HStack {
+                                    AppIcon(app: app)
+                                    Text(app.displayName).foregroundStyle(.primary)
+                                    Spacer()
+                                    Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(folderDraftApps.contains(app.id) ? .isSelected : [])
                             }
-                        } label: {
-                            Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
+                            .accessibilityAddTraits(folderDraftApps.contains(app.id) ? .isSelected : [])
                         }
-                        .listRowBackground(cardBackground)
                     }
+                    .listRowBackground(cardBackground)
                 }
             }
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
