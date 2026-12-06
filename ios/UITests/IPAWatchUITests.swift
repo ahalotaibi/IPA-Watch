@@ -216,13 +216,23 @@ final class IPAWatchUITests: XCTestCase {
             let folder = app.staticTexts[name].firstMatch
             reveal(folder, in: app)
             XCTAssertTrue(folder.waitForExistence(timeout: 8), language.code)
+            // A saved folder starts folded; its apps appear inline when tapped.
+            XCTAssertFalse(app.staticTexts["SideStore"].exists, language.code + ": folder not collapsed")
+            let collapsedShot = XCTAttachment(screenshot: app.screenshot())
+            collapsedShot.name = "Folder-Collapsed-" + language.code
+            collapsedShot.lifetime = .keepAlways
+            add(collapsedShot)
             folder.tap()
             XCTAssertTrue(app.staticTexts["SideStore"].waitForExistence(timeout: 8), language.code)
             XCTAssertTrue(app.staticTexts["iTorrent"].waitForExistence(timeout: 8), language.code)
             let pageShot = XCTAttachment(screenshot: app.screenshot())
-            pageShot.name = "Folder-Page-" + language.code
+            pageShot.name = "Folder-Expanded-" + language.code
             pageShot.lifetime = .keepAlways
             add(pageShot)
+            folder.tap()
+            let folded = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"), object: app.staticTexts["SideStore"])
+            XCTAssertEqual(XCTWaiter.wait(for: [folded], timeout: 5), .completed, language.code + ": folder did not collapse")
             app.terminate()
         }
     }
@@ -236,7 +246,6 @@ final class IPAWatchUITests: XCTestCase {
         let renamed = name + " 2"
         let tracked = app.staticTexts["Version Test"]
         let makeFolder = app.buttons["ipa-watch-folder-menu"]
-        let options = app.buttons[arabic ? "خيارات المجلد" : "Folder options"]
         let save = app.buttons[arabic ? "حفظ" : "Save"]
         let field = app.textFields["ipa-watch-folder-name"]
 
@@ -265,17 +274,18 @@ final class IPAWatchUITests: XCTestCase {
         let folder = app.staticTexts[name].firstMatch
         reveal(folder, in: app)
         XCTAssertFalse(tracked.isHittable)
+        // Folders start collapsed; tapping the card reveals its apps in place.
         folder.tap()
         reveal(tracked, in: app)
-        options.tap()
+        app.buttons["ipa-watch-folder-options-" + name].tap()
         app.buttons[arabic ? "عدّل اسم المجلد" : "Rename folder"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(" 2")
         save.tap()
-        XCTAssertTrue(app.navigationBars[renamed].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[renamed].waitForExistence(timeout: 5))
 
-        options.tap()
+        app.buttons["ipa-watch-folder-options-" + renamed].tap()
         app.buttons[arabic ? "تعديل التطبيقات" : "Edit apps"].tap()
         reveal(pick, in: app)
         XCTAssertTrue(pick.isSelected)
@@ -283,8 +293,8 @@ final class IPAWatchUITests: XCTestCase {
         save.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: tracked)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
-        XCTAssertTrue(app.navigationBars[renamed].waitForExistence(timeout: 5))
-        options.tap()
+        XCTAssertTrue(app.staticTexts[renamed].waitForExistence(timeout: 5))
+        app.buttons["ipa-watch-folder-options-" + renamed].tap()
         app.buttons[arabic ? "حذف المجلد" : "Delete folder"].tap()
         reveal(tracked, in: app)
         XCTAssertFalse(app.staticTexts[renamed].exists)
@@ -337,8 +347,9 @@ final class IPAWatchUITests: XCTestCase {
 
         // An app saved in Tools must also disappear from Car's editor, not just
         // from a brand-new folder.
-        app.staticTexts["Car"].firstMatch.tap()
-        app.buttons["ipa-watch-folder-options"].tap()
+        let carOptions = app.buttons["ipa-watch-folder-options-Car"]
+        reveal(carOptions, in: app)
+        carOptions.tap()
         app.buttons["Edit apps"].tap()
         reveal(search, in: app)
         search.tap()
@@ -346,18 +357,17 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertFalse(side.waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["No apps found"].waitForExistence(timeout: 2))
         app.buttons["ipa-watch-folder-cancel"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         // Removing SideStore from Tools returns it to the new-folder options.
-        app.staticTexts["Tools"].firstMatch.tap()
-        app.buttons["ipa-watch-folder-options"].tap()
+        let toolsOptions = app.buttons["ipa-watch-folder-options-Tools"]
+        reveal(toolsOptions, in: app)
+        toolsOptions.tap()
         app.buttons["Edit apps"].tap()
         reveal(side, in: app)
         XCTAssertTrue(side.waitForExistence(timeout: 5))
         XCTAssertTrue(side.isSelected)
         side.tap()
         save.tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
         reveal(makeFolder, in: app)
         makeFolder.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 8))
@@ -384,8 +394,10 @@ final class IPAWatchUITests: XCTestCase {
 
         // Saving Tools unchanged must keep the Build 42 duplicate in Car.
         reveal(tools, in: app)
+        XCTAssertFalse(app.staticTexts["SideStore"].exists)
         tools.tap()
-        app.buttons["ipa-watch-folder-options"].tap()
+        XCTAssertTrue(app.staticTexts["SideStore"].waitForExistence(timeout: 5))
+        app.buttons["ipa-watch-folder-options-Tools"].tap()
         app.buttons["Edit apps"].tap()
         reveal(side, in: app)
         XCTAssertTrue(side.waitForExistence(timeout: 5))
@@ -398,7 +410,7 @@ final class IPAWatchUITests: XCTestCase {
         app.launch()
         reveal(car, in: app)
         car.tap()
-        app.buttons["ipa-watch-folder-options"].tap()
+        app.buttons["ipa-watch-folder-options-Car"].tap()
         app.buttons["Edit apps"].tap()
         reveal(side, in: app)
         XCTAssertTrue(side.waitForExistence(timeout: 5))

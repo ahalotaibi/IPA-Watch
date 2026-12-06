@@ -153,7 +153,7 @@ let batchStatus, lastSuccess = 0, tokenQuota, tokenError, testingToken = false;
 let originFilter = 'all';
 let page = 'home', searchName = '', installer = '', theme = 'aurora', preview = null, backupStatus = '';
 const openCatalogs = new Set();
-let activeFolder = null;
+const expandedFolders = new Set();
 let folderRenameOnly = false;
 const folderStorage = 'ipa-watch-app-folders';
 const folderGroupNames = [
@@ -309,6 +309,7 @@ function saveAppFolders(folders) {
 }
 
 function moveAppToFolder(key, folderID) {
+  if (folderID) expandedFolders.add(folderID);
   saveAppFolders(appFolders.map(folder => ({
     ...folder,
     appKeys: [...folder.appKeys.filter(id => id !== key), ...(folder.id === folderID ? [key] : [])]
@@ -412,7 +413,6 @@ function showFolderEditor(folder = null, renameOnly = false) {
   folderOpenInitialized = false;
   openFolderSections.clear();
   openFolderSections.add('suggested-featured');
-  byId('folder-options').open = false;
   byId('folder-dialog-title').textContent = folderText(!folder ? 'new' : renameOnly ? 'rename' : 'edit');
   byId('folder-name-label').textContent = folderText('name');
   byId('folder-name').value = folder?.name ?? '';
@@ -427,33 +427,70 @@ function showFolderEditor(folder = null, renameOnly = false) {
   byId('folder-name').focus();
 }
 
-function folderRow(folder, count) {
+function folderRow(folder, count, members) {
   const row = element('li');
   row.className = 'my-app-folder';
-  const open = element('button');
-  open.type = 'button';
+  row.dataset.folderID = folder.id;
+  const expanded = Boolean(searchName) || expandedFolders.has(folder.id);
+
+  const header = element('div');
+  header.className = 'my-app-folder-header';
+  const toggle = element('button');
+  toggle.type = 'button';
+  toggle.className = 'my-app-folder-toggle';
+  toggle.setAttribute('aria-expanded', String(expanded));
   const icon = element('span', '📁');
   icon.setAttribute('aria-hidden', 'true');
-  open.append(icon, element('bdi', folder.name), element('small', new Intl.NumberFormat(language).format(count)));
-  open.onclick = () => { activeFolder = folder.id; render(); byId('folder-heading').scrollIntoView(); };
-  row.append(open);
+  const name = element('bdi', folder.name);
+  name.className = 'my-app-folder-name';
+  const total = element('small', new Intl.NumberFormat(language).format(count));
+  total.className = 'my-app-folder-count';
+  const chevron = element('span', '›');
+  chevron.className = 'my-app-folder-chevron';
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(icon, name, total, chevron);
+  toggle.onclick = () => {
+    if (expandedFolders.has(folder.id)) expandedFolders.delete(folder.id);
+    else expandedFolders.add(folder.id);
+    render();
+  };
+
+  const options = element('details');
+  options.className = 'my-app-folder-options';
+  const summary = element('summary', '⋯');
+  summary.setAttribute('role', 'button');
+  summary.setAttribute('aria-label', folderText('options'));
+  const menu = element('div');
+  menu.className = 'folder-menu-actions';
+  const action = (key, run) => {
+    const item = element('button', folderText(key));
+    item.type = 'button';
+    item.onclick = run;
+    return item;
+  };
+  menu.append(
+    action('rename', () => showFolderEditor(folder, true)),
+    action('edit', () => showFolderEditor(folder)),
+    action('delete', () => {
+      if (saveAppFolders(removeFolder(appFolders, folder.id))) expandedFolders.delete(folder.id);
+      options.open = false;
+      render();
+    })
+  );
+  options.append(summary, menu);
+  header.append(toggle, options);
+  row.append(header);
+
+  if (expanded) {
+    const apps = element('ul');
+    apps.className = 'my-app-folder-apps';
+    apps.append(...members);
+    row.append(apps);
+  }
   return row;
 }
 
-const currentFolder = () => page === 'home' && appList === 'installed' ?
-  appFolders.find(folder => folder.id === activeFolder) : null;
-
 byId('folder-new').onclick = () => showFolderEditor();
-byId('folder-back').onclick = () => { activeFolder = null; render(); };
-byId('folder-rename').onclick = () => showFolderEditor(currentFolder(), true);
-byId('folder-edit').onclick = () => showFolderEditor(currentFolder());
-byId('folder-delete').onclick = () => {
-  if (saveAppFolders(removeFolder(appFolders, activeFolder))) {
-    activeFolder = null;
-    byId('folder-options').open = false;
-  }
-  render();
-};
 byId('folder-cancel').onclick = () => byId('folder-dialog').close();
 byId('folder-search').oninput = event => {
   folderSearchName = event.target.value;
@@ -693,14 +730,8 @@ function render() {
   byId('source-preview').hidden = !preview;
   syncUpdateBadges();
   const showFolders = page === 'home' && appList === 'installed';
-  const viewedFolder = currentFolder();
-  byId('apps-section').classList.toggle('inside-folder', !!viewedFolder);
-  byId('folder-heading').hidden = !viewedFolder;
-  byId('folder-title').textContent = viewedFolder?.name ?? '';
-  byId('folder-new').hidden = !showFolders || !!viewedFolder;
+  byId('folder-new').hidden = !showFolders;
   byId('folder-new').textContent = '📁 ' + folderText('new');
-  for (const key of ['back', 'edit', 'rename', 'delete']) byId('folder-' + key).textContent = folderText(key);
-  byId('folder-options-toggle').setAttribute('aria-label', folderText('options'));
   byId('all-tab').setAttribute('aria-pressed', String(appList === 'installed'));
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
   byId('updates-tab').setAttribute('aria-pressed', String(appList === 'updates'));
@@ -739,12 +770,12 @@ function render() {
   }
   byId('notice').textContent = importResult ? t('imported') + ' (' + importResult.total + ')' +
     (importResult.failed ? ' · ' + t('importFailed') + ' (' + importResult.failed + ')' : '') : notice ? t(notice) : '';
-  const matching = items.filter(item => viewedFolder ? viewedFolder.appKeys.includes(appKey(item)) : appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language)));
+  const matching = items.filter(item => appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language)));
   renderCatalogs(matching);
   const shown = (appList === 'available' ? [] : matching.filter(item =>
     appList === 'updates' ? hasUpdate(item) : inMyApps(item) || item.provider === 'ipa' && !canCheck(item)))
     .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
-  byId('empty').textContent = viewedFolder ? (shown.length ? '' : folderText('empty')) : shown.length || appList === 'available' ||
+  byId('empty').textContent = shown.length || appList === 'available' ||
     (showFolders && !searchName && appFolders.length) ? '' : originFilter !== 'all' ? origin('empty') :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll;
@@ -1056,15 +1087,15 @@ function render() {
     return row;
   });
   const grouped = new Set();
-  const folderRows = showFolders && !viewedFolder ? appFolders.flatMap(folder => {
+  const folderRows = showFolders ? appFolders.flatMap(folder => {
     const members = cards.filter(card => folder.appKeys.includes(card.dataset.appKey));
     if (searchName && !members.length) return [];
     members.forEach(card => grouped.add(card));
     const count = items.filter(item => inMyApps(item) && folder.appKeys.includes(appKey(item))).length;
-    return [folderRow(folder, count)];
+    return [folderRow(folder, count, members)];
   }) : [];
   const ungrouped = cards.filter(card => !grouped.has(card));
-  const needsSetup = appList === 'installed' && !viewedFolder ? cards.filter((card, index) => !grouped.has(card) && !canCheck(shown[index])) : [];
+  const needsSetup = appList === 'installed' ? cards.filter((card, index) => !grouped.has(card) && !canCheck(shown[index])) : [];
   if (needsSetup.length) {
     const group = element('li');
     const disclosure = element('details');
@@ -1408,7 +1439,7 @@ byId('test-notification').onclick = async () => {
 function showPage(target) {
   page = target;
   searchName = '';
-  if (target === 'home') { appList = 'installed'; activeFolder = null; }
+  if (target === 'home') { appList = 'installed'; expandedFolders.clear(); }
   if (target === 'updates') appList = 'updates';
   render();
   window.scrollTo(0, 0);
