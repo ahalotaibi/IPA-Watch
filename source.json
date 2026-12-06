@@ -1,0 +1,41 @@
+{
+  "name": "IPA Watch",
+  "identifier": "org.ipawatch.source",
+  "sourceURL": "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json",
+  "iconURL": "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/v1.1.0/ios/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/ahalotaibi/IPA-Watch",
+  "apps": [
+    {
+      "name": "IPA Watch",
+      "bundleIdentifier": "org.ipawatch.app",
+      "developerName": "ahalotaibi",
+      "subtitle": "Track updates for sideloaded iOS apps.",
+      "localizedDescription": "Follow your sideloaded apps, organize them in folders, and check for updates from their release sources.",
+      "iconURL": "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/v1.1.0/ios/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "category": "utilities",
+      "screenshots": [
+        "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1-My-Apps.png",
+        "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1-Folder-Picker-Arabic.png"
+      ],
+      "versions": [
+        {
+          "version": "1.1.0",
+          "buildVersion": "42",
+          "date": "2026-12-06",
+          "localizedDescription": "Folders in My Apps, more languages, and update checks that resume where they left off.",
+          "downloadURL": "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1.0-build-42-unsigned.ipa",
+          "size": 3443130,
+          "minOSVersion": "16.0",
+          "sha256": "512c14ab13d219091cbd6bb7b0802549f37cd9220f24c5d1e8bcc8c3773d7881"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "IPA Watch uses the local network to pair with this iPhone and read installed app versions."
+        }
+      }
+    }
+  ],
+  "news": []
+}
