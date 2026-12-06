@@ -293,8 +293,11 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(pick.isSelected)
         pick.tap()
         save.tap()
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: tracked)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        // Inline folders stay on My Apps. Removing the only member leaves an
+        // empty folder card and returns the app to the ungrouped list, so the
+        // app still exists on this screen. The folder must show its empty state.
+        let empty = arabic ? "ما فيه تطبيقات في المجلد" : "No apps in this folder"
+        XCTAssertTrue(app.staticTexts[empty].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts[renamed].waitForExistence(timeout: 5))
         app.buttons["ipa-watch-folder-options-" + renamed].tap()
         app.buttons[arabic ? "حذف المجلد" : "Delete folder"].tap()
