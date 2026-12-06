@@ -416,6 +416,7 @@ struct WatchView: View {
     @State private var openFolderGroups: Set<String> = []
     @State private var closedFolderSearchGroups: Set<String> = []
     @State private var openAppFolders: Set<UUID> = []
+    @State private var folderActionsID: UUID?
     @State private var folderRenameOnly = false
     @State private var editingAppFolder: UUID?
     @State private var appFolderName = ""
@@ -1717,22 +1718,42 @@ struct WatchView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
                 .accessibilityIdentifier("ipa-watch-folder-toggle-" + folder.name)
                 .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
-                Menu {
-                    Button("folder-rename") { editAppFolder(folder, renameOnly: true) }
-                    Button("folder-edit") { editAppFolder(folder) }
-                    Button("folder-delete", role: .destructive) {
-                        openAppFolders.remove(folder.id)
-                        saveAppFolders(appFolders.filter { $0.id != folder.id })
-                    }
+                Button {
+                    folderActionsID = folder.id
                 } label: {
                     Label("folder-options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
+                .frame(minWidth: 40, minHeight: 40)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier("ipa-watch-folder-options-" + folder.name)
+                .confirmationDialog(
+                    Text("folder-options"),
+                    isPresented: Binding(
+                        get: { folderActionsID == folder.id },
+                        set: { if !$0 && folderActionsID == folder.id { folderActionsID = nil } }
+                    ),
+                    titleVisibility: .visible
+                ) {
+                    Button("folder-rename") {
+                        folderActionsID = nil
+                        editAppFolder(folder, renameOnly: true)
+                    }
+                    Button("folder-edit") {
+                        folderActionsID = nil
+                        editAppFolder(folder)
+                    }
+                    Button("folder-delete", role: .destructive) {
+                        folderActionsID = nil
+                        openAppFolders.remove(folder.id)
+                        saveAppFolders(appFolders.filter { $0.id != folder.id })
+                    }
+                    Button("cancel-source", role: .cancel) { folderActionsID = nil }
+                }
             }
+            .buttonStyle(.borderless)
             if expanded {
                 if members.isEmpty {
                     Text("folder-empty").font(.caption).foregroundStyle(.secondary)

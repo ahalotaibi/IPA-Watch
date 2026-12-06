@@ -241,6 +241,7 @@ final class IPAWatchUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--test-version-editor", UUID().uuidString,
+                               "--test-reset-folders",
                                "-ipa-watch-language", arabic ? "ar" : "en"]
         let name = "Tools " + String(UUID().uuidString.prefix(6))
         let renamed = name + " 2"
@@ -270,6 +271,7 @@ final class IPAWatchUITests: XCTestCase {
         reveal(app.staticTexts[name], in: app)
 
         app.terminate()
+        app.launchArguments.removeAll { $0 == "--test-reset-folders" }
         app.launch()
         let folder = app.staticTexts[name].firstMatch
         reveal(folder, in: app)
