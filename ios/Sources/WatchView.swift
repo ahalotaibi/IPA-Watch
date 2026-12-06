@@ -412,6 +412,9 @@ struct WatchView: View {
 
     @AppStorage("ipa-watch-app-folders") private var folderData = Data()
     @State private var folderDraftApps: Set<String> = []
+    @State private var folderSearch = ""
+    @State private var openFolderGroups: Set<String> = []
+    @State private var closedFolderSearchGroups: Set<String> = []
     @State private var folderRenameOnly = false
     @State private var editingAppFolder: UUID?
     @State private var appFolderName = ""
@@ -431,6 +434,18 @@ struct WatchView: View {
         appFolderName = folder?.name ?? ""
         folderDraftApps = folder?.appIDs ?? []
         folderRenameOnly = renameOnly
+        folderSearch = ""
+        closedFolderSearchGroups = []
+        let candidates = folderPickerApps(orderedCards(store.apps, list: .installed), editingID: folder?.id)
+        let sections = folderPickerSections(candidates)
+        var open = Set<String>()
+        if let first = sections.first?.0 { open.insert(first) }
+        if let folder {
+            for (title, apps) in sections where apps.contains(where: { folder.appIDs.contains($0.id) }) {
+                open.insert(title)
+            }
+        }
+        openFolderGroups = open
         showAppFolderEditor = true
     }
 
@@ -1473,7 +1488,10 @@ struct WatchView: View {
 
     private var appFolderEditor: some View {
         let tracked = orderedCards(store.apps, list: .installed)
-        let sections = folderPickerSections(tracked)
+        let candidates = folderPickerApps(tracked, editingID: editingAppFolder)
+        let query = folderSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matching = query.isEmpty ? candidates : candidates.filter { $0.displayName.localizedCaseInsensitiveContains(query) }
+        let sections = folderPickerSections(matching)
         return NavigationStack {
             List {
                 TextField("folder-name", text: $appFolderName)
@@ -1483,27 +1501,23 @@ struct WatchView: View {
                     .accessibilityIdentifier("ipa-watch-folder-name")
                     .listRowBackground(cardBackground)
                 if !folderRenameOnly {
+                    TextField("search-apps", text: $folderSearch)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("ipa-watch-folder-search")
+                        .onChange(of: folderSearch) { _ in closedFolderSearchGroups.removeAll() }
+                        .listRowBackground(cardBackground)
+                    if sections.isEmpty {
+                        Text(LocalizedStringKey(query.isEmpty ? "folder-empty" : "catalog-search-empty"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(cardBackground)
+                    }
                     ForEach(sections.indices, id: \.self) { index in
                         let (title, apps) = sections[index]
-                        Section(LocalizedStringKey(title)) {
-                            ForEach(apps) { app in
-                                Button {
-                                    if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
-                                } label: {
-                                    HStack {
-                                        AppIcon(app: app)
-                                        Text(app.displayName).foregroundStyle(.primary)
-                                        Spacer()
-                                        Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
-                                .accessibilityAddTraits(folderDraftApps.contains(app.id) ? .isSelected : [])
-                                .listRowBackground(cardBackground)
-                            }
-                        }
+                        folderPickerSection(title, apps: apps, searching: !query.isEmpty)
+                            .listRowBackground(cardBackground)
                     }
                 }
             }
@@ -1526,6 +1540,115 @@ struct WatchView: View {
         }
     }
 
+    // The folder editor follows the Add page: each section is a card that can be
+    // collapsed, and selections live in folderDraftApps so collapsing or searching
+    // never loses them. Apps saved in another folder are hidden unless the folder
+    // being edited already contains them.
+    private func folderPickerApps(_ apps: [TrackedApp], editingID: UUID?) -> [TrackedApp] {
+        let keep = Set(editingID.flatMap { id in appFolders.first { $0.id == id } }?.appIDs ?? [])
+        let assignedElsewhere = Set(appFolders.filter { $0.id != editingID }.flatMap(\.appIDs))
+        return apps.filter { keep.contains($0.id) || !assignedElsewhere.contains($0.id) }
+    }
+
+    private func folderOtherNames(_ appID: String) -> [String] {
+        appFolders.filter { $0.id != editingAppFolder && $0.appIDs.contains(appID) }.map(\.name)
+    }
+
+    private func folderAlsoInText(_ names: [String]) -> String {
+        NSLocalizedString("folder-also-in", comment: "")
+            .replacingOccurrences(of: "{names}", with: ListFormatter.localizedString(byJoining: names))
+    }
+
+    private func folderPickerSection(_ title: String, apps: [TrackedApp], searching: Bool) -> some View {
+        let expanded = searching ? !closedFolderSearchGroups.contains(title) : openFolderGroups.contains(title)
+        let accent = usesCustomTheme ? palette.accent : Color.accentColor
+        let glow = usesCustomTheme ? palette.secondary : accent
+        let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
+                      "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
+                      "suggested-entertainment": "play.rectangle", "my-apps": "square.grid.2x2"][title] ?? "folder"
+        let shape = RoundedRectangle(cornerRadius: 13)
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if searching {
+                    if expanded { closedFolderSearchGroups.insert(title) }
+                    else { closedFolderSearchGroups.remove(title) }
+                } else if expanded {
+                    openFolderGroups.remove(title)
+                } else {
+                    openFolderGroups.insert(title)
+                }
+            } label: {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 32, height: 32)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                    Text(LocalizedStringKey(title))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(accent)
+                    Spacer()
+                    Text(apps.count.formatted())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(expanded ? accent : .secondary)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 52)
+                .background {
+                    shape.fill(LinearGradient(colors: [accent.opacity(expanded ? 0.23 : 0.10),
+                                                       glow.opacity(expanded ? 0.14 : 0.05)],
+                                              startPoint: .leading, endPoint: .trailing))
+                }
+                .overlay { shape.strokeBorder(accent.opacity(expanded ? 0.62 : 0.26)) }
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-folder-section-" + title)
+            .accessibilityLabel(Text(LocalizedStringKey(title)))
+            .accessibilityValue(Text(apps.count.formatted()))
+            if expanded {
+                ForEach(apps) { app in
+                    folderPickerRow(app)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func folderPickerRow(_ app: TrackedApp) -> some View {
+        let selected = folderDraftApps.contains(app.id)
+        let others = folderOtherNames(app.id)
+        return Button {
+            if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
+        } label: {
+            HStack(spacing: 10) {
+                AppIcon(app: app)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.displayName).foregroundStyle(.primary)
+                    if !others.isEmpty {
+                        Text(verbatim: folderAlsoInText(others))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(Text(verbatim: others.isEmpty ? "" : folderAlsoInText(others)))
+    }
+
     private func folderPickerSections(_ apps: [TrackedApp]) -> [(String, [TrackedApp])] {
         var remaining = apps
         var sections: [(String, [TrackedApp])] = []
@@ -1545,15 +1668,21 @@ struct WatchView: View {
         let name = appFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         let id = editingAppFolder ?? UUID()
-        let selected = folderDraftApps.intersection(store.apps.filter(\.inMyApps).map(\.id))
+        let available = Set(store.apps.filter(\.inMyApps).map(\.id))
+        let selected = folderDraftApps.intersection(available)
         var folders = appFolders
         if editingAppFolder != nil && !folders.contains(where: { $0.id == id }) { return }
+        // Only apps the user just added move out of other folders. Members that
+        // were already here are left alone so Build 42 duplicates are not resolved
+        // silently; the editor shows "Also in" until the user unchecks them.
+        let previous = Set(folders.first { $0.id == id }?.appIDs ?? [])
+        let moved = selected.subtracting(previous)
         for index in folders.indices {
             if folders[index].id == id {
                 folders[index].name = String(name.prefix(60))
                 if !folderRenameOnly { folders[index].appIDs = selected }
             } else if !folderRenameOnly {
-                folders[index].appIDs.subtract(selected)
+                folders[index].appIDs.subtract(moved)
             }
         }
         if editingAppFolder == nil { folders.append(MyAppFolder(id: id, name: String(name.prefix(60)), appIDs: selected)) }

@@ -8,7 +8,7 @@ import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
 import { commitHash, isCombinedLiveContainer, verifyCombinedNightly } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
-import { applyFolderEdit, groupFolderApps, pruneFolderApps, removeFolder } from './folders.mjs';
+import { applyFolderEdit, folderDuplicateNames, folderPickerApps, groupFolderApps, pruneFolderApps, removeFolder } from './folders.mjs';
 import { translations } from './translations.mjs';
 import { aboutWords, folderWords } from './string-tables.mjs';
 import { appVersionDisplay } from './version.mjs';
@@ -316,38 +316,113 @@ function moveAppToFolder(key, folderID) {
   render();
 }
 
+const folderSectionIcons = {
+  'suggested-featured': '★', 'suggested-tools': '🛠', 'suggested-signing': '✍',
+  'suggested-social': '💬', 'suggested-entertainment': '🚗', 'my-apps': '📱'
+};
+let folderSearchName = '';
+let folderDraftKeys = new Set();
+let folderOpenInitialized = false;
+const openFolderSections = new Set(['suggested-featured']);
+
+function folderOtherNames(key) {
+  return folderDuplicateNames(appFolders, key, editingFolder);
+}
+
+function renderFolderPicker() {
+  const picker = byId('folder-picker');
+  picker.replaceChildren();
+  if (folderRenameOnly) return;
+  const query = folderSearchName.trim().toLowerCase();
+  const candidates = folderPickerApps(appFolders, items.filter(inMyApps), editingFolder, appKey);
+  const matching = query ? candidates.filter(item => appName(item).toLowerCase().includes(query)) : candidates;
+  const groups = groupFolderApps(matching, folderGroupNames, item => appName(item), 'my-apps');
+  if (!folderOpenInitialized && groups.length) {
+    openFolderSections.clear();
+    openFolderSections.add(groups[0][0]);
+    for (const [key, entries] of groups) {
+      if (entries.some(item => folderDraftKeys.has(appKey(item)))) openFolderSections.add(key);
+    }
+    folderOpenInitialized = true;
+  }
+  if (!groups.length) {
+    picker.append(element('p', folderText(query ? 'searchEmpty' : 'empty')));
+    return;
+  }
+  for (const [key, entries] of groups) {
+    const title = key === 'my-apps' ? folderText('back') : folderText(key);
+    const expanded = Boolean(query) || openFolderSections.has(key);
+    const section = element('details');
+    section.className = 'folder-picker-section';
+    section.dataset.section = key;
+    section.open = expanded;
+    section.ontoggle = () => {
+      if (folderSearchName.trim()) return;
+      if (section.open) openFolderSections.add(key); else openFolderSections.delete(key);
+    };
+    const heading = element('summary');
+    heading.className = 'folder-picker-heading';
+    const icon = element('span', folderSectionIcons[key] ?? '📁');
+    icon.className = 'folder-picker-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const name = element('span', title);
+    name.className = 'folder-picker-name';
+    const count = element('span', new Intl.NumberFormat(language).format(entries.length));
+    count.className = 'folder-picker-count';
+    const chevron = element('span', '›');
+    chevron.className = 'folder-picker-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    heading.append(icon, name, count, chevron);
+    section.append(heading);
+    const rows = element('div');
+    rows.className = 'folder-picker-rows';
+    for (const item of entries) {
+      const keyOfApp = appKey(item);
+      const row = element('label');
+      row.className = 'folder-picker-row';
+      const text = element('div');
+      text.className = 'folder-picker-row-text';
+      text.append(appHeader(item));
+      const others = folderOtherNames(keyOfApp);
+      if (others.length) {
+        const hint = element('small', folderText('alsoIn').replace('{names}', others.join(', ')));
+        hint.className = 'folder-also-in';
+        text.append(hint);
+      }
+      const select = element('input');
+      select.type = 'checkbox';
+      select.value = keyOfApp;
+      select.checked = folderDraftKeys.has(keyOfApp);
+      select.onchange = () => {
+        if (select.checked) folderDraftKeys.add(keyOfApp); else folderDraftKeys.delete(keyOfApp);
+      };
+      row.append(text, select);
+      rows.append(row);
+    }
+    section.append(rows);
+    picker.append(section);
+  }
+}
+
 function showFolderEditor(folder = null, renameOnly = false) {
   editingFolder = folder?.id ?? null;
   folderRenameOnly = renameOnly;
+  folderSearchName = '';
+  folderDraftKeys = new Set(folder?.appKeys ?? []);
+  folderOpenInitialized = false;
+  openFolderSections.clear();
+  openFolderSections.add('suggested-featured');
   byId('folder-options').open = false;
   byId('folder-dialog-title').textContent = folderText(!folder ? 'new' : renameOnly ? 'rename' : 'edit');
   byId('folder-name-label').textContent = folderText('name');
   byId('folder-name').value = folder?.name ?? '';
   byId('folder-save').textContent = folderText('save');
   byId('folder-cancel').textContent = folderText('cancel');
-  const picker = byId('folder-picker');
-  picker.replaceChildren();
-  if (!renameOnly) {
-    const tracked = items.filter(inMyApps)
-      .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
-    const groups = folderGroupNames.map(([title, names]) => [folderText(title), names]);
-    for (const [title, entries] of groupFolderApps(tracked, groups, item => appName(item), folderText('back'))) {
-      const group = element('fieldset');
-      group.className = 'folder-picker-section';
-      group.append(element('legend', title));
-      for (const item of entries) {
-        const row = element('label');
-        row.className = 'folder-picker-row';
-        const select = element('input');
-        select.type = 'checkbox';
-        select.value = appKey(item);
-        select.checked = folder?.appKeys.includes(select.value) ?? false;
-        row.append(appHeader(item), select);
-        group.append(row);
-      }
-      picker.append(group);
-    }
-  }
+  byId('folder-search').value = '';
+  byId('folder-search').placeholder = folderText('search');
+  byId('folder-search').setAttribute('aria-label', folderText('search'));
+  byId('folder-search-wrap').hidden = renameOnly;
+  renderFolderPicker();
   byId('folder-dialog').showModal();
   byId('folder-name').focus();
 }
@@ -380,12 +455,17 @@ byId('folder-delete').onclick = () => {
   render();
 };
 byId('folder-cancel').onclick = () => byId('folder-dialog').close();
+byId('folder-search').oninput = event => {
+  folderSearchName = event.target.value;
+  renderFolderPicker();
+};
 byId('folder-form').onsubmit = event => {
   event.preventDefault();
   const input = byId('folder-name');
   const name = input.value.trim();
   if (!name) { input.value = ''; input.reportValidity(); return; }
-  const appKeys = [...byId('folder-picker').querySelectorAll('input:checked')].map(input => input.value);
+  const available = new Set(items.filter(inMyApps).map(appKey));
+  const appKeys = [...folderDraftKeys].filter(key => available.has(key));
   const id = editingFolder ?? crypto.randomUUID();
   const folders = applyFolderEdit(appFolders, { id }, { name, appKeys, renameOnly: folderRenameOnly });
   if (saveAppFolders(folders)) byId('folder-dialog').close();

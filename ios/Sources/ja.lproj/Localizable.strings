@@ -345,6 +345,7 @@
 "folder-delete" = "フォルダを削除";
 "folder-name" = "フォルダ名";
 "folder-empty" = "このフォルダにアプリはありません";
+"folder-also-in" = "{names} にもあります";
 "folder-move" = "フォルダに移動";
 "folder-main-list" = "メインリスト";
 "folder-rename" = "フォルダ名を変更";

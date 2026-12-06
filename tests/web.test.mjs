@@ -7,7 +7,7 @@ import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
 import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
 import { inspectIPA } from '../web/ipa.mjs';
 import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mjs';
-import { applyFolderEdit, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
+import { applyFolderEdit, folderDuplicateNames, folderPickerApps, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
 import { aboutWords, folderWords } from '../web/string-tables.mjs';
 import { appVersionDisplay } from '../web/version.mjs';
 
@@ -768,12 +768,64 @@ test('deleting a folder leaves its apps tracked and pruning only drops missing m
   ]);
 });
 
+test('folder picker hides apps in other folders and keeps the edited folder visible', () => {
+  const folders = [
+    { id: 'tools', name: 'Tools', appKeys: ['torrent', 'shared'] },
+    { id: 'car', name: 'Car', appKeys: ['nav', 'shared'] }
+  ];
+  const items = [{ key: 'torrent' }, { key: 'nav' }, { key: 'shared' }, { key: 'free' }];
+
+  // Creating a folder offers only apps that are not saved elsewhere.
+  assert.deepEqual(folderPickerApps(folders, items, null).map(item => item.key), ['free']);
+  // Editing Tools keeps its own members (including the duplicate) and still hides Car-only apps.
+  assert.deepEqual(folderPickerApps(folders, items, 'tools').map(item => item.key), ['torrent', 'shared', 'free']);
+  assert.deepEqual(folderDuplicateNames(folders, 'shared', 'tools'), ['Car']);
+  assert.deepEqual(folderDuplicateNames(folders, 'nav', 'tools'), ['Car']);
+  assert.deepEqual(folderDuplicateNames(folders, 'torrent', 'tools'), []);
+});
+
+test('saving an app in a folder makes it unavailable to other folders until released', () => {
+  const folders = [
+    { id: 'tools', name: 'Tools', appKeys: [] },
+    { id: 'car', name: 'Car', appKeys: [] }
+  ];
+  const items = [{ key: 'torrent' }, { key: 'nav' }];
+  const saved = applyFolderEdit(folders, { id: 'tools' }, { name: 'Tools', appKeys: ['torrent'] });
+  assert.deepEqual(folderPickerApps(saved, items, 'car').map(item => item.key), ['nav']);
+  assert.deepEqual(folderPickerApps(saved, items, 'tools').map(item => item.key), ['torrent', 'nav']);
+
+  // Removing the app and saving returns it to the candidate list everywhere.
+  const released = applyFolderEdit(saved, { id: 'tools' }, { name: 'Tools', appKeys: [] });
+  assert.deepEqual(folderPickerApps(released, items, 'car').map(item => item.key), ['torrent', 'nav']);
+
+  // Deleting the folder also frees its apps.
+  assert.deepEqual(folderPickerApps(removeFolder(saved, 'tools'), items, 'car').map(item => item.key), ['torrent', 'nav']);
+});
+
+test('saving an edited folder does not silently resolve legacy duplicates', () => {
+  const folders = [
+    { id: 'tools', name: 'Tools', appKeys: ['shared'] },
+    { id: 'car', name: 'Car', appKeys: ['shared', 'nav'] }
+  ];
+  // Keeping the existing member selected leaves the other folder untouched.
+  const kept = applyFolderEdit(folders, { id: 'tools' }, { name: 'Tools', appKeys: ['shared', 'free'] });
+  assert.deepEqual(kept.find(folder => folder.id === 'car').appKeys, ['shared', 'nav']);
+  assert.deepEqual(folderDuplicateNames(kept, 'shared', 'tools'), ['Car']);
+  assert.deepEqual(folderDuplicateNames(kept, 'shared', 'car'), ['Tools']);
+  // Explicitly unchecking it in Car is what removes the duplicate membership.
+  const released = applyFolderEdit(kept, { id: 'car' }, { name: 'Car', appKeys: ['nav'] });
+  assert.deepEqual(released.find(folder => folder.id === 'tools').appKeys, ['shared', 'free']);
+  assert.deepEqual(released.find(folder => folder.id === 'car').appKeys, ['nav']);
+});
+
 
 test('folder and About labels are translated and match the iOS strings', async () => {
   const languages = ['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur'];
   const folderKeys = ['options', 'new', 'edit', 'empty', 'back', 'rename', 'name', 'delete', 'move', 'main', 'save', 'cancel',
+    'search', 'searchEmpty', 'alsoIn',
     'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment'];
-  const iosKeys = { back: 'my-apps', save: 'save-source', cancel: 'cancel-source', main: 'folder-main-list' };
+  const iosKeys = { back: 'my-apps', save: 'save-source', cancel: 'cancel-source', main: 'folder-main-list',
+    search: 'search-apps', searchEmpty: 'catalog-search-empty', alsoIn: 'folder-also-in' };
   for (const language of languages) {
     assert.deepEqual(Object.keys(folderWords[language]).sort(), [...folderKeys].sort(), language);
     for (const key of folderKeys) assert.ok(folderWords[language][key].trim(), language + ' ' + key);

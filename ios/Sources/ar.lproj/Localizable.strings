@@ -410,3 +410,5 @@
 "folder-main-list" = "القائمة الرئيسية";
 "folder-edit" = "تعديل التطبيقات";
 "folder-empty" = "ما فيه تطبيقات في المجلد";
+
+"folder-also-in" = "أيضًا في {names}";

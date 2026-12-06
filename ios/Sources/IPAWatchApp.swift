@@ -14,6 +14,15 @@ struct IPAWatchApp: App {
         if ProcessInfo.processInfo.arguments.contains("--test-reset-folders") {
             UserDefaults.standard.removeObject(forKey: "ipa-watch-app-folders")
         }
+        if ProcessInfo.processInfo.arguments.contains("--test-duplicate-folders") {
+            // Build 42 could leave the same app in two folders. Seed that shape so
+            // UI tests can prove a save preserves it until the user unchecks it.
+            let folders = """
+            [{"id":"11111111-1111-1111-1111-111111111111","name":"Tools","appIDs":["ipa-watch-fixture/sidestore"]},\
+            {"id":"22222222-2222-2222-2222-222222222222","name":"Car","appIDs":["ipa-watch-fixture/sidestore","ipa-watch-fixture/itorrent"]}]
+            """
+            UserDefaults.standard.set(Data(folders.utf8), forKey: "ipa-watch-app-folders")
+        }
         if ProcessInfo.processInfo.arguments.contains("--test-badge") {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [UpdateFixtureProtocol.self]

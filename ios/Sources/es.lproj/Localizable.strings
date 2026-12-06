@@ -345,6 +345,7 @@
 "folder-delete" = "Eliminar carpeta";
 "folder-name" = "Nombre de la carpeta";
 "folder-empty" = "No hay apps en esta carpeta";
+"folder-also-in" = "También en {names}";
 "folder-move" = "Mover a carpeta";
 "folder-main-list" = "Lista principal";
 "folder-rename" = "Cambiar nombre de carpeta";

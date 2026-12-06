@@ -16,7 +16,7 @@ jobs:
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
       - name: Run iOS unit tests
-        timeout-minutes: 40
+        timeout-minutes: 50
         shell: bash
         run: |
           set -euo pipefail
@@ -28,6 +28,8 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testLanguagePickerPersistsSupportedLanguages \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleEnglish \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleArabic \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderMembershipMovesAndReleasesApps \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderDuplicatesStayUntilUserChooses \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndBuild \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
             -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO

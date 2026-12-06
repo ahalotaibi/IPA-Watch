@@ -345,6 +345,7 @@
 "folder-delete" = "Ordner löschen";
 "folder-name" = "Ordnername";
 "folder-empty" = "Keine Apps in diesem Ordner";
+"folder-also-in" = "Auch in {names}";
 "folder-move" = "In Ordner verschieben";
 "folder-main-list" = "Hauptliste";
 "folder-rename" = "Ordner umbenennen";

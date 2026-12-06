@@ -408,3 +408,5 @@
 "folder-main-list" = "Main list";
 "folder-edit" = "Edit apps";
 "folder-empty" = "No apps in this folder";
+
+"folder-also-in" = "Also in {names}";

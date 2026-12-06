@@ -345,6 +345,7 @@
 "folder-delete" = "فولڈر حذف کریں";
 "folder-name" = "فولڈر کا نام";
 "folder-empty" = "اس فولڈر میں کوئی ایپ نہیں ہے";
+"folder-also-in" = "{names} میں بھی ہے";
 "folder-move" = "فولڈر میں منتقل کریں";
 "folder-main-list" = "مرکزی فہرست";
 "folder-rename" = "فولڈر کا نام تبدیل کریں";

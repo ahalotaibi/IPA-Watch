@@ -345,6 +345,7 @@
 "folder-delete" = "폴더 삭제";
 "folder-name" = "폴더 이름";
 "folder-empty" = "이 폴더에 앱이 없습니다";
+"folder-also-in" = "{names}에도 있음";
 "folder-move" = "폴더로 이동";
 "folder-main-list" = "기본 목록";
 "folder-rename" = "폴더 이름 변경";

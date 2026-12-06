@@ -345,6 +345,7 @@
 "folder-delete" = "Supprimer le dossier";
 "folder-name" = "Nom du dossier";
 "folder-empty" = "Aucune app dans ce dossier";
+"folder-also-in" = "Aussi dans {names}";
 "folder-move" = "Déplacer vers un dossier";
 "folder-main-list" = "Liste principale";
 "folder-rename" = "Renommer le dossier";
