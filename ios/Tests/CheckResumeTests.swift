@@ -39,7 +39,8 @@ final class CheckResumeTests: XCTestCase {
         XCTAssertEqual(store.checkProgress?.completed ?? -1, 2)
         XCTAssertTrue(store.checkProgress?.active == true)
 
-        XCTAssertTrue(await store.resumeInterruptedCheckIfNeeded())
+        let resumed = await store.resumeInterruptedCheckIfNeeded()
+        XCTAssertTrue(resumed)
         XCTAssertEqual(store.checkProgress?.completed ?? -1, 3)
         XCTAssertFalse(store.checkProgress?.active == true)
         XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[0].id), 0)
@@ -50,7 +51,8 @@ final class CheckResumeTests: XCTestCase {
         let reopened = makeStore(defaults)
         XCTAssertEqual(reopened.checkProgress?.completed ?? -1, 3)
         XCTAssertFalse(reopened.checkProgress?.active == true)
-        XCTAssertFalse(await reopened.resumeInterruptedCheckIfNeeded())
+        let resumedAgain = await reopened.resumeInterruptedCheckIfNeeded()
+        XCTAssertFalse(resumedAgain)
         XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[2].id), 1)
     }
 
@@ -107,7 +109,8 @@ final class CheckResumeTests: XCTestCase {
         let reopened = makeStore(defaults)
         XCTAssertEqual(reopened.checkProgress?.completed ?? -1, saved.completed)
         XCTAssertTrue(reopened.checkProgress?.active == true)
-        XCTAssertTrue(await reopened.resumeInterruptedCheckIfNeeded())
+        let resumed = await reopened.resumeInterruptedCheckIfNeeded()
+        XCTAssertTrue(resumed)
         XCTAssertEqual(reopened.checkProgress?.completed ?? -1, apps.count)
         XCTAssertFalse(reopened.checkProgress?.active == true)
 
