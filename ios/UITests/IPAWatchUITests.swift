@@ -330,9 +330,6 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertFalse(torrent.waitForExistence(timeout: 2))
         XCTAssertTrue(app.staticTexts["No apps found"].waitForExistence(timeout: 2))
         search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
-        let featured = app.buttons["ipa-watch-folder-section-suggested-featured"]
-        reveal(featured, in: app)
-        if !side.isHittable { featured.tap() }
         reveal(side, in: app)
         side.tap()
         save.tap()
