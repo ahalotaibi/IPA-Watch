@@ -12,6 +12,80 @@
 <script type="module" src="./app.mjs"></script>
 </head>
 <body>
+<div class="theme-art" aria-hidden="true">
+<svg class="art-snow" viewBox="0 0 400 800" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+<circle cx="306" cy="112" r="44" fill="#f6fbff" opacity=".95"/>
+<circle cx="292" cy="98" r="9" fill="#d7e8fa" opacity=".55"/>
+<circle cx="318" cy="128" r="6" fill="#d7e8fa" opacity=".45"/>
+<g fill="#eef7ff" class="snow-fall">
+<circle cx="34" cy="46" r="1.8" opacity=".85"/><circle cx="88" cy="120" r="1.3" opacity=".6"/>
+<circle cx="140" cy="62" r="2" opacity=".8"/><circle cx="212" cy="28" r="1.4" opacity=".7"/>
+<circle cx="262" cy="150" r="1.7" opacity=".6"/><circle cx="344" cy="64" r="1.2" opacity=".75"/>
+<circle cx="372" cy="188" r="2" opacity=".55"/><circle cx="58" cy="222" r="1.5" opacity=".7"/>
+<circle cx="178" cy="196" r="1.2" opacity=".55"/><circle cx="236" cy="246" r="1.9" opacity=".65"/>
+<circle cx="320" cy="284" r="1.4" opacity=".6"/><circle cx="112" cy="318" r="1.6" opacity=".55"/>
+<circle cx="26" cy="372" r="1.3" opacity=".6"/><circle cx="196" cy="352" r="1.2" opacity=".5"/>
+<circle cx="360" cy="380" r="1.8" opacity=".55"/><circle cx="74" cy="438" r="1.4" opacity=".5"/>
+<circle cx="282" cy="452" r="1.3" opacity=".5"/><circle cx="158" cy="486" r="1.6" opacity=".45"/>
+<circle cx="332" cy="520" r="1.2" opacity=".45"/><circle cx="46" cy="548" r="1.5" opacity=".4"/>
+<circle cx="226" cy="566" r="1.3" opacity=".4"/><circle cx="130" cy="604" r="1.2" opacity=".35"/>
+<circle cx="350" cy="632" r="1.4" opacity=".35"/>
+</g>
+<path fill="#04101f" d="M0 800 L0 722 Q52 700 94 716 Q140 686 190 712 Q246 690 300 714 Q352 694 400 712 L400 800 Z"/>
+<g fill="#03101e">
+<path d="M30 760 L58 630 L86 760 Z"/><rect x="54" y="756" width="8" height="30"/>
+<path d="M96 772 L130 612 L164 772 Z"/><rect x="126" y="768" width="8" height="34"/>
+<path d="M178 766 L206 646 L234 766 Z"/><rect x="202" y="762" width="8" height="30"/>
+<path d="M258 778 L292 628 L326 778 Z"/><rect x="288" y="774" width="8" height="34"/>
+<path d="M330 764 L354 664 L378 764 Z"/><rect x="350" y="760" width="7" height="28"/>
+</g>
+</svg>
+<svg class="art-road" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<radialGradient id="road-glow" cx="50%" cy="54%" r="58%">
+<stop offset="0" stop-color="#ff2d95" stop-opacity=".55"/>
+<stop offset="1" stop-color="#ff2d95" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="road-fill" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#0a0618"/>
+<stop offset="1" stop-color="#02010a"/>
+</linearGradient>
+</defs>
+<circle cx="200" cy="430" r="170" fill="url(#road-glow)"/>
+<circle cx="200" cy="430" r="52" fill="#ff2d95" opacity=".9"/>
+<path d="M0 800 L168 430 L232 430 L400 800 Z" fill="url(#road-fill)"/>
+<path d="M168 430 L0 800 M232 430 L400 800" stroke="#ff2d95" stroke-width="3"/>
+<path d="M152 430 L92 800 M248 430 L308 800" stroke="#7a2dff" stroke-width="2" opacity=".8"/>
+<path d="M200 430 L200 800" stroke="#00e5ff" stroke-width="3" stroke-dasharray="10 18"/>
+</svg>
+<svg class="art-horizon" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="horizon-sun" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ffb347"/>
+<stop offset=".5" stop-color="#ff2d95"/>
+<stop offset="1" stop-color="#8a2dff"/>
+</linearGradient>
+<radialGradient id="horizon-haze" cx="50%" cy="45%" r="55%">
+<stop offset="0" stop-color="#ff2d95" stop-opacity=".4"/>
+<stop offset="1" stop-color="#ff2d95" stop-opacity="0"/>
+</radialGradient>
+</defs>
+<circle cx="200" cy="352" r="190" fill="url(#horizon-haze)"/>
+<circle cx="200" cy="352" r="96" fill="url(#horizon-sun)" opacity=".92"/>
+<g fill="#0a0618">
+<rect x="8" y="372" width="22" height="58"/><rect x="38" y="352" width="16" height="78"/>
+<rect x="62" y="386" width="26" height="44"/><rect x="120" y="366" width="14" height="64"/>
+<rect x="280" y="360" width="18" height="70"/><rect x="306" y="382" width="26" height="48"/>
+<rect x="340" y="350" width="16" height="80"/><rect x="366" y="376" width="24" height="54"/>
+</g>
+<path d="M0 430 H400" stroke="#00f0ff" stroke-width="2" opacity=".85"/>
+<g stroke="#00f0ff" opacity=".5" fill="none">
+<path d="M200 430 L-140 800 M200 430 L60 800 M200 430 L150 800 M200 430 L250 800 M200 430 L340 800 M200 430 L540 800"/>
+<path d="M0 470 H400"/><path d="M0 516 H400"/><path d="M0 574 H400"/>
+<path d="M0 646 H400"/><path d="M0 732 H400"/>
+</g>
+</svg>
+</div>
 <main>
 <header><h1>IPA Watch</h1></header>
 <div id="add-panel" hidden><p id="intro"></p>
@@ -75,7 +149,7 @@
 <option value=""></option><option value="sidestore">SideStore</option><option value="feather">Feather</option>
 </select></label>
 <label><span id="palette-label"></span><select id="palette">
-<option value="aurora"></option><option value="midnight-halo"></option><option value="neon-pulse"></option><option value="orange"></option><option value="cyan"></option><option value="black"></option>
+<option value="aurora"></option><option value="midnight-halo"></option><option value="neon-pulse"></option><option value="neon-horizon"></option><option value="snow"></option><option value="orange"></option><option value="cyan"></option><option value="black"></option>
 </select></label>
 <button id="backup-export" type="button"></button>
 <label><span id="backup-label"></span><input type="file" id="backup-file" accept=".json,application/json"></label>
@@ -115,6 +189,7 @@
 <button type="button" id="updates-tab" aria-pressed="false"><span id="updates-title"></span><span id="updates-badge" class="update-badge" hidden></span></button>
 </div>
 <header id="apps-heading"><h2 id="tracked"></h2><div class="my-app-tools">
+<button id="add-source" type="button" hidden></button>
 <button id="folder-new" type="button" hidden></button>
 <button id="refresh" type="button"></button></div></header>
 <label class="source-filter" hidden><span id="source-filter-label"></span><select id="source-filter">
@@ -162,6 +237,22 @@
 <ul id="inventory-results"></ul>
 <button id="inventory-confirm" type="button" disabled></button>
 <button id="inventory-cancel" type="button"></button>
+</dialog>
+<dialog id="add-source-dialog" aria-labelledby="add-source-title">
+<h2 id="add-source-title"></h2>
+<form id="add-source-form">
+<label><span id="add-source-url-label"></span><input id="add-source-url" type="url" dir="ltr" placeholder="https://" autocomplete="off" spellcheck="false"></label>
+<button id="add-source-fetch" type="submit"></button>
+</form>
+<label><span id="add-source-file-label"></span><input id="add-source-file" type="file" accept=".json,application/json"></label>
+<p id="add-source-error" role="status"></p>
+<div class="actions"><button id="add-source-close" type="button"></button></div>
+<section id="add-source-preview" hidden>
+<p><span id="add-source-name-label"></span> <strong id="add-source-name"></strong></p>
+<p id="add-source-count"></p>
+<div class="actions"><button id="add-source-save" type="button"></button>
+<button id="add-source-cancel" type="button"></button></div>
+</section>
 </dialog>
 <nav class="bottom-nav" aria-label="IPA Watch">
 <a id="bottom-add" href="#add-type"></a>

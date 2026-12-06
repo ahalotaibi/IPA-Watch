@@ -410,3 +410,17 @@
 "folder-empty" = "No apps in this folder";
 
 "folder-also-in" = "Also in {names}";
+
+"source-too-large" = "This source is too large. IPA Watch can read catalogs up to 8 MB and 500 apps.";
+"source-invalid-format" = "This link did not return a readable AltStore or SideStore source.";
+"source-saved" = "Source saved. Its apps are in Sources; none were added to My Apps.";
+"source-catalog-url" = "Source catalog URL";
+"preview-source" = "Preview Source";
+"add-source-file" = "Choose a Source JSON File";
+"source-preview" = "Source Preview";
+"source-name" = "Source Name";
+"source-program-count" = "Apps in Catalog";
+"add-source-save" = "Save Source";
+"theme-neon-pulse" = "Neon Night Road";
+"theme-neon-horizon" = "Cyberpunk Horizon";
+"theme-snow" = "Snow";

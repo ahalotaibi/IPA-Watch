@@ -412,3 +412,17 @@
 "folder-empty" = "ما فيه تطبيقات في المجلد";
 
 "folder-also-in" = "أيضًا في {names}";
+
+"source-too-large" = "هذا المصدر كبير جدًا. يستطيع IPA Watch قراءة كتالوجات حتى 8 ميجابايت و500 تطبيق.";
+"source-invalid-format" = "هذا الرابط ما رجّع ملف مصدر AltStore أو SideStore صالح.";
+"source-saved" = "تم حفظ المصدر. تطبيقاته في «المصادر» وما أضيف أي منها إلى «تطبيقاتي».";
+"source-catalog-url" = "رابط كتالوج المصدر";
+"preview-source" = "معاينة المصدر";
+"add-source-file" = "اختر ملف JSON للمصدر";
+"source-preview" = "معاينة المصدر";
+"source-name" = "اسم المصدر";
+"source-program-count" = "التطبيقات في الكتالوج";
+"add-source-save" = "حفظ المصدر";
+"theme-neon-pulse" = "طريق النيون الليلي";
+"theme-neon-horizon" = "أفق سايبربانك";
+"theme-snow" = "ثلج";

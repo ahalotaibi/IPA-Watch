@@ -109,7 +109,7 @@ final class IPAWatchUITests: XCTestCase {
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.1.0 (42)"
+        let expected = "1.2.0 (43)"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")
@@ -668,6 +668,37 @@ final class IPAWatchUITests: XCTestCase {
         }
         picker.tap()
         XCTAssertTrue(app.buttons["ipa-watch-close-document-picker"].waitForExistence(timeout: 12))
+    }
+
+    func testSourcesAddSourceReportsFormatErrorsWithoutSaving() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--test-folder-apps", UUID().uuidString, "--test-reset-folders",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en"]
+        app.launch()
+        let picker = app.segmentedControls["ipa-watch-app-list"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.buttons["Sources"].tap()
+        let add = app.buttons["ipa-watch-add-source"]
+        reveal(add, in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        let field = app.textFields["ipa-watch-add-source-url"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("not-a-source-link")
+        let preview = app.buttons["ipa-watch-source-preview"]
+        reveal(preview, in: app)
+        preview.tap()
+        let error = app.staticTexts["ipa-watch-source-error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertTrue(error.label.localizedCaseInsensitiveContains("source"), error.label)
+        XCTAssertFalse(app.buttons["ipa-watch-source-save"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "AddSource-Format-Error-en"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {

@@ -1,7 +1,7 @@
-name: IPA Watch 1.1.0 beta validation
+name: IPA Watch 1.2.0 beta validation
 on:
   push:
-    branches: [validation/beta-1.1.0]
+    branches: [validation/next-1.2.0]
 
 permissions:
   contents: read
@@ -34,6 +34,7 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcesAddSourceReportsFormatErrorsWithoutSaving \
             -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO
       - name: Export simulator screenshots
         if: always()
@@ -55,14 +56,14 @@ jobs:
           for test in json.loads((source / "manifest.json").read_text()):
               for item in test["attachments"]:
                   name = item["suggestedHumanReadableName"]
-                  if (name.startswith("Settings-") or name.startswith("Folder-") or name.startswith("About-")) and name.endswith(".png"):
+                  if (name.startswith("Settings-") or name.startswith("Folder-") or name.startswith("About-") or name.startswith("AddSource-")) and name.endswith(".png"):
                       shutil.copyfile(source / item["exportedFileName"], output / (name.split("_")[0] + ".png"))
           PY
           fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Build-42-simulator-screenshots
+          name: Build-43-simulator-screenshots
           path: ${{ runner.temp }}/simulator-screenshots/
           if-no-files-found: warn
   build:
@@ -107,7 +108,7 @@ jobs:
           test -s "$archive"
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=42 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=43 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
             SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
             OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
           app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -119,15 +120,15 @@ jobs:
           test -f "$app/idevice-LICENSE.txt"
           LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
           grep -Fq 'https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/' "$RUNNER_TEMP/ipa-watch-strings.txt"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 42
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.1.0
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 43
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.2.0
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/IPAWatch.app
           cd dist
-          /usr/bin/zip -q -r IPA-Watch-1.1.0-build-42-beta-unsigned.ipa Payload
-          /usr/bin/unzip -tq IPA-Watch-1.1.0-build-42-beta-unsigned.ipa
+          /usr/bin/zip -q -r IPA-Watch-1.2.0-build-43-beta-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.2.0-build-43-beta-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-1.1.0-build-42-beta-unsigned
-          path: dist/IPA-Watch-1.1.0-build-42-beta-unsigned.ipa
+          name: IPA-Watch-1.2.0-build-43-beta-unsigned
+          path: dist/IPA-Watch-1.2.0-build-43-beta-unsigned.ipa
           if-no-files-found: error

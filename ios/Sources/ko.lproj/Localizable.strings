@@ -349,3 +349,17 @@
 "folder-move" = "폴더로 이동";
 "folder-main-list" = "기본 목록";
 "folder-rename" = "폴더 이름 변경";
+
+"source-too-large" = "이 소스는 너무 큽니다. IPA Watch는 최대 8MB, 500개 앱의 카탈로그를 읽을 수 있습니다.";
+"source-invalid-format" = "이 링크는 읽을 수 있는 AltStore 또는 SideStore 소스를 반환하지 않았습니다.";
+"source-saved" = "소스를 저장했습니다. 앱은 소스에 표시되며 내 앱에는 추가되지 않습니다.";
+"source-catalog-url" = "소스 카탈로그 URL";
+"preview-source" = "소스 미리보기";
+"add-source-file" = "소스 JSON 파일 선택";
+"source-preview" = "소스 미리보기";
+"source-name" = "소스 이름";
+"source-program-count" = "카탈로그의 앱";
+"add-source-save" = "소스 저장";
+"theme-neon-pulse" = "네온 나이트 로드";
+"theme-neon-horizon" = "사이버펑크 지평선";
+"theme-snow" = "눈";

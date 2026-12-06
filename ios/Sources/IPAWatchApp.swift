@@ -177,6 +177,15 @@ final class WatchStore: ObservableObject {
         }
     }
 
+    /// A catalog waiting for confirmation on the Add Source sheet. Its apps are
+    /// saved as source entries only; none of them are tracked automatically.
+    struct CatalogPreview: Identifiable {
+        let id: String
+        let name: String
+        let count: Int
+        let entries: [TrackedApp]
+    }
+
     @Published private(set) var deliveredUpdateName: String?
     @Published private(set) var checkProgress: CheckProgress?
     private var checkSession: CheckSession?
@@ -192,6 +201,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var testNotificationStatus: String?
     @Published private(set) var inventoryPreview: [InstalledAppRecord]?
     @Published private(set) var sourcePreview: [TrackedApp]?
+    @Published private(set) var catalogPreview: CatalogPreview?
     @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
     @Published private(set) var findingSources = Set<String>()
     @Published private(set) var importing = false
@@ -611,8 +621,70 @@ final class WatchStore: ObservableObject {
         importing = true
         defer { importing = false }
         do { sourcePreview = try await sources.read(url) }
+        catch ImportError.sourceTooLarge { notice = "source-too-large" }
+        catch ImportError.sourceFormat { notice = "source-invalid-format" }
         catch { notice = "source-unavailable" }
     }
+
+    /// Reads a catalog without changing the saved state so the sheet can show
+    /// its name and app count first. Returns a localization key on failure.
+    func previewCatalogURL(_ input: String) async -> String? {
+        guard !importing, let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return "source-invalid-format"
+        }
+        importing = true
+        defer { importing = false }
+        catalogPreview = nil
+        do {
+            let entries = try await sources.read(url)
+            guard let first = entries.first else { return "source-invalid-format" }
+            catalogPreview = CatalogPreview(id: first.catalogGroup ?? url.absoluteString,
+                                            name: first.catalogTitle, count: entries.count, entries: entries)
+            return nil
+        } catch ImportError.sourceTooLarge { return "source-too-large" }
+        catch ImportError.sourceFormat { return "source-invalid-format" }
+        catch { return "source-unavailable" }
+    }
+
+    func previewCatalogFile(_ url: URL) async -> String? {
+        guard !importing else { return "source-unavailable" }
+        importing = true
+        defer { importing = false }
+        catalogPreview = nil
+        do {
+            let data = try await Task.detached {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let limit = 8 * 1024 * 1024
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                var data = Data()
+                while let chunk = try file.read(upToCount: min(64 * 1024, limit + 1 - data.count)), !chunk.isEmpty {
+                    data.append(chunk)
+                    guard data.count <= limit else { throw ImportError.sourceTooLarge }
+                }
+                return data
+            }.value
+            let entries = try sourceApps(data, filename: url.lastPathComponent)
+            guard let first = entries.first else { return "source-invalid-format" }
+            catalogPreview = CatalogPreview(id: first.catalogGroup ?? "file:" + url.lastPathComponent.lowercased(),
+                                            name: first.catalogTitle, count: entries.count, entries: entries)
+            return nil
+        } catch ImportError.sourceTooLarge { return "source-too-large" }
+        catch ImportError.sourceFormat { return "source-invalid-format" }
+        catch { return "source-invalid-format" }
+    }
+
+    func saveCatalogPreview() {
+        guard let preview = catalogPreview else { return }
+        catalogPreview = nil
+        _ = mergeSource(preview.entries)
+        save()
+        notice = "source-saved"
+        Task { await scheduleBackground() }
+    }
+
+    func dismissCatalogPreview() { catalogPreview = nil }
 
     func addWebsite(_ input: String, installed: String, direct: Bool) -> String? {
         guard let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)),

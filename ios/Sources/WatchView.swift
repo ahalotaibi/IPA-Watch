@@ -14,6 +14,7 @@ struct WatchView: View {
         case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
         case installedVersion(InstalledVersionDraft)
         case inventoryShortcutSetup
+        case addSource
 
         var id: String {
             switch self {
@@ -24,6 +25,7 @@ struct WatchView: View {
             case .inventoryShortcutSetup: return "inventory-shortcut-setup"
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
+            case .addSource: return "add-source"
             }
         }
     }
@@ -47,6 +49,8 @@ struct WatchView: View {
     private var palette: AuroraPalette {
         switch theme {
         case .neonPulse: .neonPulse
+        case .snow: .snow
+        case .neonHorizon: .neonHorizon
         case .midnightHalo: .aurora
         case .system, .aurora: auroraPalette
         }
@@ -58,6 +62,8 @@ struct WatchView: View {
         case .system: EmptyView()
         case .aurora: AuroraBackground(palette: palette)
         case .midnightHalo: MidnightHaloBackground()
+        case .snow: SnowBackground()
+        case .neonHorizon: NeonHorizonBackground()
         case .neonPulse:
             LinearGradient(
                 colors: [Color(red: 0.045, green: 0.063, blue: 0.12), palette.base,
@@ -105,6 +111,10 @@ struct WatchView: View {
     @State private var tokenInput = ""
     @State private var bulk = ""
     @State private var source = ""
+    @State private var addSourceURL = ""
+    @State private var addSourceError: String?
+    @State private var addSourceBusy = false
+    @State private var showSourceFilePicker = false
     @State private var website = ""
     @State private var directIPA = false
     @State private var websiteMode = false
@@ -163,6 +173,7 @@ struct WatchView: View {
                 }
             }
         }
+        .background { themeBackground }
         .onChange(of: Set(store.apps.filter(\.inMyApps).map(\.id))) { trackedIDs in
             let current = appFolders
             var folders = current
@@ -250,6 +261,7 @@ struct WatchView: View {
             if case .failure = result { store.notice = "backup-invalid" }
         }
         .sheet(item: $presentation, onDismiss: {
+            store.dismissCatalogPreview()
             if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
             else if scenePhase == .active { presentPendingInstallIfPossible() }
         }) { item in
@@ -292,6 +304,8 @@ struct WatchView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("ipa-watch-close-document-picker")
                 }
+            case .addSource:
+                addSourceSheet
             case .sourcePreview:
                 NavigationStack {
                     List(store.sourcePreview ?? []) { app in
@@ -469,7 +483,6 @@ struct WatchView: View {
             }
             .searchable(text: $search, prompt: Text("search-apps"))
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
-            .background { themeBackground }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("IPA Watch")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
@@ -809,7 +822,6 @@ struct WatchView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
-            .background { themeBackground }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
@@ -858,11 +870,15 @@ struct WatchView: View {
                         Text("theme-system").tag(WatchTheme.system)
                         Text("palette-aurora").tag(WatchTheme.aurora)
                         Text("theme-midnight-halo").tag(WatchTheme.midnightHalo)
-                        Text(verbatim: "Neon Pulse").tag(WatchTheme.neonPulse)
+                        Text("theme-neon-pulse").tag(WatchTheme.neonPulse)
+                        Text("theme-neon-horizon").tag(WatchTheme.neonHorizon)
+                        Text("theme-snow").tag(WatchTheme.snow)
                     }
                     if theme == .aurora {
                         Picker("theme-color", selection: $auroraPalette) {
-                            ForEach(AuroraPalette.allCases.filter { $0 != .neonPulse }, id: \.self) { option in
+                            ForEach(AuroraPalette.allCases.filter {
+                                $0 != .neonPulse && $0 != .snow && $0 != .neonHorizon
+                            }, id: \.self) { option in
                                 Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
                             }
                         }
@@ -915,7 +931,6 @@ struct WatchView: View {
                 aboutSection.listRowBackground(cardBackground)
             }
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
-            .background { themeBackground }
             .navigationTitle("settings")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
             .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
@@ -938,7 +953,8 @@ struct WatchView: View {
     }
 
     private var navigationBarBackground: Color {
-        usesCustomTheme ? palette.bar : Color(uiColor: .systemBackground)
+        usesCustomTheme ? palette.bar.opacity(reduceTransparency ? 1 : 0.86)
+            : Color(uiColor: .systemBackground)
     }
 
     private var cardBackground: Color? {
@@ -1115,7 +1131,8 @@ struct WatchView: View {
                 if store.importFailed > 0 {
                     Text("\(store.importFailed) files could not be read").foregroundStyle(.secondary)
                 }
-            } else if store.notice == "source-invalid" || store.notice == "source-unavailable" || store.notice == "inventory-invalid" {
+            } else if ["source-invalid", "source-unavailable", "source-too-large", "source-invalid-format",
+                        "inventory-invalid"].contains(store.notice ?? "") {
                 Text(LocalizedStringKey(store.notice ?? "")).foregroundStyle(.secondary)
             }
         }
@@ -1347,6 +1364,7 @@ struct WatchView: View {
                     Text("my-apps").tag(AppList.installed)
                     Text("sources-tab").tag(AppList.available)
                 }.pickerStyle(.segmented)
+                    .accessibilityIdentifier("ipa-watch-app-list")
                     .listRowBackground(cardBackground)
             }
             if list == .available {
@@ -1391,10 +1409,103 @@ struct WatchView: View {
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("ipa-watch-folder-menu")
                 }
+                if list == .available {
+                    Spacer()
+                    Button {
+                        addSourceURL = ""
+                        addSourceError = nil
+                        store.dismissCatalogPreview()
+                        presentation = .addSource
+                    } label: {
+                        Label("add-update-source", systemImage: "plus.circle")
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-add-source")
+                }
                 if list == .updates, count > 0 {
                     Text(count.formatted()).font(.caption.bold()).padding(.horizontal, 6)
                         .foregroundStyle(.white).background(.red, in: Capsule())
                         .accessibilityIdentifier("ipa-watch-updates-badge")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var addSourceSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("source-catalog-url", text: $addSourceURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .accessibilityIdentifier("ipa-watch-add-source-url")
+                    Button {
+                        addSourceError = nil
+                        addSourceBusy = true
+                        Task {
+                            addSourceError = await store.previewCatalogURL(addSourceURL)
+                            addSourceBusy = false
+                        }
+                    } label: {
+                        if addSourceBusy { ProgressView() } else { Text("preview-source") }
+                    }
+                    .disabled(addSourceBusy || addSourceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("ipa-watch-source-preview")
+                    Button("add-source-file") { showSourceFilePicker = true }
+                        .disabled(addSourceBusy)
+                        .accessibilityIdentifier("ipa-watch-source-file")
+                }
+                if let error = addSourceError {
+                    Section {
+                        Text(LocalizedStringKey(error))
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("ipa-watch-source-error")
+                    }
+                }
+                if let preview = store.catalogPreview {
+                    Section("source-preview") {
+                        LabeledContent("source-name") { Text(preview.name) }
+                        LabeledContent("source-program-count") { Text(preview.count.formatted()) }
+                    }
+                    Section {
+                        Button("add-source-save") {
+                            store.saveCatalogPreview()
+                            presentation = nil
+                        }
+                        .accessibilityIdentifier("ipa-watch-source-save")
+                        Button("cancel", role: .cancel) {
+                            store.dismissCatalogPreview()
+                            presentation = nil
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
+            .navigationTitle("add-update-source")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel") {
+                        store.dismissCatalogPreview()
+                        presentation = nil
+                    }
+                }
+            }
+            .fileImporter(isPresented: $showSourceFilePicker, allowedContentTypes: [.json]) { result in
+                switch result {
+                case .success(let url):
+                    addSourceError = nil
+                    addSourceBusy = true
+                    Task {
+                        addSourceError = await store.previewCatalogFile(url)
+                        addSourceBusy = false
+                    }
+                case .failure:
+                    addSourceError = "source-invalid-format"
                 }
             }
         }
@@ -1446,6 +1557,7 @@ struct WatchView: View {
             Text("empty-sources").foregroundStyle(.secondary)
         }
         if store.notice == "already-tracked" { Text("already-tracked").foregroundStyle(.secondary) }
+        if store.notice == "source-saved" { Text("source-saved").foregroundStyle(.secondary) }
     }
 
     @ViewBuilder
@@ -2741,7 +2853,7 @@ private struct MyAppFolder: Codable, Identifiable {
 }
 
 private enum WatchTheme: String, Hashable {
-    case system, aurora, midnightHalo, neonPulse
+    case system, aurora, midnightHalo, neonPulse, snow, neonHorizon
 }
 
 private struct NeonPulseEdge<Outline: InsettableShape>: View {
@@ -2808,13 +2920,135 @@ private struct MidnightHaloBackground: View {
     }
 }
 
+private struct SnowBackground: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || scenePhase != .active)) { timeline in
+            let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: 24) / 24
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let height = geometry.size.height
+                ZStack {
+                    LinearGradient(colors: [Color(red: 0.016, green: 0.063, blue: 0.122),
+                                            Color(red: 0.035, green: 0.145, blue: 0.271),
+                                            Color(red: 0.051, green: 0.192, blue: 0.341)],
+                                   startPoint: .top, endPoint: .bottom)
+                    Circle()
+                        .fill(Color(red: 0.965, green: 0.984, blue: 1))
+                        .overlay {
+                            Circle().fill(Color(red: 0.843, green: 0.910, blue: 0.980).opacity(0.55))
+                                .frame(width: width * 0.035, height: width * 0.035)
+                                .offset(x: -width * 0.035, y: -width * 0.018)
+                        }
+                        .frame(width: width * 0.20, height: width * 0.20)
+                        .position(x: width * 0.77, y: height * 0.13)
+                        .accessibilityHidden(true)
+                    Canvas { context, size in
+                        let ground = size.height * 0.86
+                        var groundPath = Path()
+                        groundPath.addRect(CGRect(x: 0, y: ground, width: size.width, height: size.height - ground))
+                        context.fill(groundPath, with: .color(Color(red: 0.012, green: 0.059, blue: 0.118)))
+                        for index in 0..<6 {
+                            let center = size.width * (0.08 + Double(index) * 0.17)
+                            let treeHeight = size.height * (0.08 + Double(index % 3) * 0.03)
+                            var tree = Path()
+                            tree.move(to: CGPoint(x: center, y: ground - treeHeight))
+                            tree.addLine(to: CGPoint(x: center - treeHeight * 0.34, y: ground))
+                            tree.addLine(to: CGPoint(x: center + treeHeight * 0.34, y: ground))
+                            tree.closeSubpath()
+                            context.fill(tree, with: .color(Color(red: 0.012, green: 0.059, blue: 0.118)))
+                        }
+                        for index in 0..<38 {
+                            let seed = Double(index)
+                            let x = size.width * (seed * 0.6180339887).truncatingRemainder(dividingBy: 1)
+                            let y = size.height * ((phase + seed * 0.137).truncatingRemainder(dividingBy: 1))
+                            let radius = 0.8 + (seed * 0.37).truncatingRemainder(dividingBy: 1.4)
+                            let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.55)))
+                        }
+                    }
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct NeonHorizonBackground: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            let sun = min(width, height) * 0.36
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.027, green: 0.012, blue: 0.078),
+                                        Color(red: 0.090, green: 0.039, blue: 0.192),
+                                        Color(red: 0.169, green: 0.051, blue: 0.251),
+                                        Color(red: 0.027, green: 0.012, blue: 0.078)],
+                               startPoint: .top, endPoint: .bottom)
+                Circle()
+                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.70, blue: 0.28),
+                                                  Color(red: 1, green: 0.18, blue: 0.58),
+                                                  Color(red: 0.54, green: 0.18, blue: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(width: sun, height: sun)
+                    .position(x: width / 2, y: height * 0.56 - sun * 0.28)
+                    .accessibilityHidden(true)
+                Canvas { context, size in
+                    let horizon = size.height * 0.56
+                    var baseline = Path()
+                    baseline.move(to: CGPoint(x: 0, y: horizon))
+                    baseline.addLine(to: CGPoint(x: size.width, y: horizon))
+                    context.stroke(baseline, with: .color(Color(red: 0.25, green: 0.95, blue: 1).opacity(0.85)),
+                                   lineWidth: 1.5)
+                    var grid = Path()
+                    let vanishing = CGPoint(x: size.width / 2, y: horizon)
+                    for step in -6...6 {
+                        grid.move(to: vanishing)
+                        grid.addLine(to: CGPoint(x: size.width / 2 + Double(step) * size.width * 0.18,
+                                                 y: size.height))
+                    }
+                    var line = horizon
+                    var gap = size.height * 0.035
+                    while line < size.height {
+                        line += gap
+                        gap *= 1.35
+                        grid.move(to: CGPoint(x: 0, y: line))
+                        grid.addLine(to: CGPoint(x: size.width, y: line))
+                    }
+                    context.stroke(grid, with: .color(Color(red: 0.25, green: 0.95, blue: 1).opacity(0.30)),
+                                   lineWidth: 1)
+                    for index in 0..<8 {
+                        let buildingWidth = size.width * (0.05 + Double(index % 3) * 0.012)
+                        let buildingHeight = size.height * (0.05 + Double(index % 4) * 0.022)
+                        let x = size.width * (0.02 + Double(index) * 0.125)
+                        var building = Path()
+                        building.addRect(CGRect(x: x, y: horizon - buildingHeight,
+                                                width: buildingWidth, height: buildingHeight))
+                        context.fill(building, with: .color(Color(red: 0.020, green: 0.008, blue: 0.059)))
+                    }
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 private enum AuroraPalette: String, CaseIterable {
-    case aurora, orange, cyan, black, neonPulse
+    case aurora, orange, cyan, black, neonPulse, snow, neonHorizon
 
     var accent: Color {
         switch self {
         case .aurora, .cyan: return Color(red: 0.36, green: 0.78, blue: 1)
-        case .neonPulse: return Color(red: 0.50, green: 0.75, blue: 1)
+        case .neonPulse, .neonHorizon: return Color(red: 0.50, green: 0.82, blue: 1)
+        case .snow: return Color(red: 0.66, green: 0.84, blue: 1)
         case .orange: return Color(red: 1, green: 0.61, blue: 0.32)
         case .black: return Color(white: 0.85)
         }
@@ -2824,6 +3058,8 @@ private enum AuroraPalette: String, CaseIterable {
         switch self {
         case .aurora: return Color(red: 0.66, green: 0.36, blue: 1)
         case .neonPulse: return Color(red: 0.69, green: 0.47, blue: 1)
+        case .neonHorizon: return Color(red: 1, green: 0.18, blue: 0.58)
+        case .snow: return Color(red: 0.85, green: 0.94, blue: 1)
         case .orange: return Color(red: 0.90, green: 0.31, blue: 0.13)
         case .cyan: return Color(red: 0.10, green: 0.66, blue: 0.70)
         case .black: return Color(white: 0.36)
@@ -2831,23 +3067,54 @@ private enum AuroraPalette: String, CaseIterable {
     }
 
     var topGlow: Color {
-        self == .aurora ? Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65) : accent.opacity(0.23)
+        switch self {
+        case .aurora: return Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65)
+        case .snow: return Color(red: 0.32, green: 0.55, blue: 0.85).opacity(0.40)
+        default: return accent.opacity(0.23)
+        }
     }
     var bottomGlow: Color {
-        self == .aurora ? Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48) : secondary.opacity(0.32)
+        switch self {
+        case .aurora: return Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48)
+        case .snow: return Color(red: 0.08, green: 0.32, blue: 0.52).opacity(0.42)
+        case .neonHorizon: return Color(red: 0.55, green: 0.08, blue: 0.45).opacity(0.38)
+        default: return secondary.opacity(0.32)
+        }
     }
-    var highlight: Color { self == .aurora ? Color(red: 0.24, green: 0.90, blue: 0.55) : accent }
+    var highlight: Color {
+        switch self {
+        case .aurora: return Color(red: 0.24, green: 0.90, blue: 0.55)
+        case .snow: return Color(red: 0.92, green: 0.97, blue: 1)
+        case .neonHorizon: return Color(red: 0.25, green: 0.95, blue: 1)
+        default: return accent
+        }
+    }
     var base: Color {
-        if self == .neonPulse { return Color(red: 0.025, green: 0.027, blue: 0.048) }
-        return self == .black ? Color(white: 0.025) : Color(red: 0.025, green: 0.042, blue: 0.09)
+        switch self {
+        case .neonPulse: return Color(red: 0.025, green: 0.027, blue: 0.048)
+        case .snow: return Color(red: 0.031, green: 0.090, blue: 0.180)
+        case .neonHorizon: return Color(red: 0.027, green: 0.012, blue: 0.078)
+        case .black: return Color(white: 0.025)
+        default: return Color(red: 0.025, green: 0.042, blue: 0.09)
+        }
     }
     var card: Color {
-        if self == .neonPulse { return Color(red: 0.065, green: 0.077, blue: 0.13) }
-        return self == .black ? Color(white: 0.11) : Color(red: 0.09, green: 0.12, blue: 0.21)
+        switch self {
+        case .neonPulse: return Color(red: 0.065, green: 0.077, blue: 0.13)
+        case .snow: return Color(red: 0.059, green: 0.145, blue: 0.259)
+        case .neonHorizon: return Color(red: 0.078, green: 0.043, blue: 0.149)
+        case .black: return Color(white: 0.11)
+        default: return Color(red: 0.09, green: 0.12, blue: 0.21)
+        }
     }
     var bar: Color {
-        if self == .neonPulse { return Color(red: 0.037, green: 0.045, blue: 0.083) }
-        return self == .black ? Color(white: 0.08) : Color(red: 0.06, green: 0.08, blue: 0.15)
+        switch self {
+        case .neonPulse: return Color(red: 0.037, green: 0.045, blue: 0.083)
+        case .snow: return Color(red: 0.043, green: 0.114, blue: 0.212)
+        case .neonHorizon: return Color(red: 0.055, green: 0.020, blue: 0.110)
+        case .black: return Color(white: 0.08)
+        default: return Color(red: 0.06, green: 0.08, blue: 0.15)
+        }
     }
 }
 

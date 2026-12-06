@@ -349,3 +349,17 @@
 "folder-move" = "フォルダに移動";
 "folder-main-list" = "メインリスト";
 "folder-rename" = "フォルダ名を変更";
+
+"source-too-large" = "このソースは大きすぎます。IPA Watch は最大8MB・500アプリのカタログを読み取れます。";
+"source-invalid-format" = "このリンクは有効な AltStore / SideStore ソースを返しませんでした。";
+"source-saved" = "ソースを保存しました。アプリは「ソース」に表示され、「マイアプリ」には追加されません。";
+"source-catalog-url" = "ソースカタログのURL";
+"preview-source" = "ソースをプレビュー";
+"add-source-file" = "ソースJSONファイルを選択";
+"source-preview" = "ソースのプレビュー";
+"source-name" = "ソース名";
+"source-program-count" = "カタログ内のアプリ";
+"add-source-save" = "ソースを保存";
+"theme-neon-pulse" = "ネオン夜景の道";
+"theme-neon-horizon" = "サイバーパンクの地平線";
+"theme-snow" = "雪";

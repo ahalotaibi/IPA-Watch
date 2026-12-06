@@ -349,3 +349,17 @@
 "folder-move" = "फ़ोल्डर में ले जाएँ";
 "folder-main-list" = "मुख्य सूची";
 "folder-rename" = "फ़ोल्डर का नाम बदलें";
+
+"source-too-large" = "यह स्रोत बहुत बड़ा है। IPA Watch 8 MB और 500 ऐप्स तक की कैटलॉग पढ़ सकता है।";
+"source-invalid-format" = "इस लिंक ने पढ़ने योग्य AltStore या SideStore स्रोत नहीं लौटाया।";
+"source-saved" = "स्रोत सहेजा गया। इसके ऐप्स स्रोत में हैं; कोई भी मेरे ऐप्स में नहीं जोड़ा गया।";
+"source-catalog-url" = "स्रोत कैटलॉग URL";
+"preview-source" = "स्रोत का पूर्वावलोकन";
+"add-source-file" = "स्रोत JSON फ़ाइल चुनें";
+"source-preview" = "स्रोत पूर्वावलोकन";
+"source-name" = "स्रोत का नाम";
+"source-program-count" = "कैटलॉग में ऐप्स";
+"add-source-save" = "स्रोत सहेजें";
+"theme-neon-pulse" = "नियॉन नाइट रोड";
+"theme-neon-horizon" = "साइबरपंक क्षितिज";
+"theme-snow" = "बर्फ़";

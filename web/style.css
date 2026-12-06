@@ -287,3 +287,80 @@ html[dir='rtl'] .my-app-folder-toggle[aria-expanded='true'] .my-app-folder-chevr
   background: var(--surface); border-radius: .6rem;
 }
 .folder-menu-actions button { white-space: nowrap; }
+
+/* Theme art reaches the screen edges behind the app chrome. The bars stay
+   translucent so the artwork is visible without covering their labels. */
+:root { --nav-surface: rgba(255, 255, 255, .78); }
+@media (prefers-color-scheme: dark) { :root { --nav-surface: rgba(20, 32, 56, .78); } }
+:root:is([data-palette="orange"], [data-palette="cyan"], [data-palette="black"]) { --nav-surface: rgba(25, 37, 54, .78); }
+:root[data-palette="black"] { --nav-surface: rgba(23, 23, 23, .8); }
+:root[data-palette="midnight-halo"] { --nav-surface: rgba(17, 26, 45, .78); }
+:root[data-palette="neon-pulse"] { --nav-surface: rgba(6, 7, 13, .72); }
+.bottom-nav {
+  background: var(--nav-surface);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.theme-art { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.theme-art svg { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+:root[data-palette="snow"] .theme-art .art-snow { display: block; }
+:root[data-palette="neon-pulse"] .theme-art .art-road { display: block; }
+:root[data-palette="neon-horizon"] .theme-art .art-horizon { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .theme-art .snow-fall { animation: snow-fall 22s linear infinite; }
+}
+@keyframes snow-fall { from { transform: translateY(-14px); } to { transform: translateY(42px); } }
+
+:root[data-palette="snow"] {
+  color-scheme: dark;
+  --page: #08172e;
+  --surface: #0f2542;
+  --text: #eef7ff;
+  --border: #4a6a92;
+  --link: #a9d6ff;
+  --update: #ffd08a;
+}
+:root[data-palette="snow"] body {
+  background: linear-gradient(180deg, #04101f 0%, #082545 48%, #0d3157 100%);
+  background-attachment: fixed;
+  isolation: isolate;
+}
+:root[data-palette="snow"] body::before { background: none; animation: none; }
+
+:root[data-palette="neon-horizon"] {
+  color-scheme: dark;
+  --page: #070314;
+  --surface: #140b26;
+  --text: #f2ecff;
+  --border: #6b4aa8;
+  --link: #a7ecff;
+  --update: #ffd197;
+}
+:root[data-palette="neon-horizon"] body {
+  background: linear-gradient(180deg, #070314 0%, #170a31 44%, #2b0d40 58%, #070314 100%);
+  background-attachment: fixed;
+  isolation: isolate;
+}
+:root[data-palette="neon-horizon"] body::before { background: none; animation: none; }
+:root[data-palette="neon-horizon"] :is(li, form, .dashboard > *, button) {
+  border-color: #6b4aa8 #3f7fa8 #3f7fa8 #6b4aa8;
+}
+:root[data-palette="neon-horizon"] form button { background: #241141; }
+:root[data-palette="neon-horizon"] :focus-visible { outline: 2px solid #9be9ff; }
+
+:root[data-palette="neon-pulse"] body {
+  background: linear-gradient(180deg, #05030f 0%, #0a0820 42%, #140b2c 60%, #05030f 100%);
+  background-attachment: fixed;
+}
+:root[data-palette="neon-pulse"] body::before { background: none; animation: none; }
+
+#add-source-dialog {
+  width: min(94vw, 34rem); max-height: 85dvh; overflow: auto;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 1rem; padding: 1rem;
+}
+#add-source-dialog::backdrop { background: #0009; }
+#add-source-dialog section { margin-top: 1rem; }
+#add-source-preview strong { overflow-wrap: anywhere; }
+#add-source-error { min-height: 1.5rem; }
+#add-source { font-size: .8rem; }

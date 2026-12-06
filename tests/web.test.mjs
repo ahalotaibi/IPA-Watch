@@ -10,6 +10,7 @@ import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mj
 import { applyFolderEdit, folderDuplicateNames, folderPickerApps, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
 import { aboutWords, folderWords } from '../web/string-tables.mjs';
 import { appVersionDisplay } from '../web/version.mjs';
+import { CatalogError, catalogSummary, readCatalog, readCatalogFile } from '../web/catalogs.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -857,5 +858,85 @@ test('web About version line matches the iOS marketing version and build', async
   const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
   assert.ok(version && build);
   assert.equal(appVersionDisplay, version + ' (' + build + ')');
-  assert.equal(appVersionDisplay, '1.1.0 (42)');
+  assert.equal(appVersionDisplay, '1.2.0 (43)');
+});
+
+test('the standalone landing page keeps its title, calls to action and current screenshots', async () => {
+  const html = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
+  assert.match(html, /<title>IPA Watch – iPhone Sideloaded App Update Tracker<\/title>/);
+  assert.match(html, /<h1>[^<]+<\/h1>/);
+  const downloads = [...html.matchAll(/<a class="button primary" href="([^"]+)">\s*(?:<span[^>]*>.*?<\/span>\s*)?Download for iPhone\s*<\/a>/g)];
+  assert.equal(downloads.length, 2);
+  for (const [, href] of downloads) {
+    assert.equal(href, 'https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1.0-build-42-unsigned.ipa');
+  }
+  const webLinks = [...html.matchAll(/<a class="button secondary" href="([^"]+)">Open Web App<\/a>/g)].map(match => match[1]);
+  assert.deepEqual(webLinks, ['./', './']);
+  assert.match(html, /Current iPhone release: <strong>1\.1\.0 \(Build 42\)<\/strong>/);
+  for (const name of ['app-desktop.png', 'app-aurora.png', 'app-snow.png', 'app-road.png',
+    'app-horizon.png', 'app-arabic.png', 'add-source.jpeg']) {
+    const image = await readFile(new URL('../web/landing/' + name, import.meta.url));
+    assert.ok(image.byteLength > 1000, name);
+    assert.ok(html.includes('./landing/' + name), name);
+  }
+  // The published web app and the Google verification file stay in place.
+  await readFile(new URL('../web/index.html', import.meta.url));
+  await readFile(new URL('../web/googleeee9b14d7f9640cf.html', import.meta.url));
+});
+
+test('the service worker serves the cached landing page instead of the app shell', async () => {
+  const sw = await readFile(new URL('../web/sw.js', import.meta.url), 'utf8');
+  assert.match(sw, /'\.\/landing\.html'/);
+  assert.match(sw, /'\.\/landing\.css'/);
+  assert.match(sw, /cache\.match\(event\.request\) \?\? cache\.match\('\.\/index\.html'\)/);
+});
+
+const catalogJSON = (name, count) => JSON.stringify({ name, apps: Array.from({ length: count }, (_, index) => ({
+  name: 'App ' + index, bundleIdentifier: 'com.example.app' + index,
+  versions: [{ version: '1.0', downloadURL: 'https://example.com/app' + index + '.ipa' }]
+})) });
+
+test('a catalog preview reads its display name and app count before saving', () => {
+  const summary = catalogSummary(catalogJSON('Alan’s Gigantic Repo', 3), { url: 'https://fastsign.dev/repo.json' });
+  assert.equal(summary.name, 'Alan’s Gigantic Repo');
+  assert.equal(summary.count, 3);
+  assert.equal(summary.url, 'https://fastsign.dev/repo.json');
+  assert.equal(catalogSummary(catalogJSON('', 1), { filename: 'My Repo.json' }).name, 'My Repo.json');
+});
+
+test('catalog errors distinguish format, size and connection problems', async () => {
+  const kind = async run => {
+    try { await run(); return null; } catch (error) { assert.ok(error instanceof CatalogError); return error.kind; }
+  };
+  assert.equal(await kind(() => Promise.resolve(catalogSummary('not json'))), 'format');
+  assert.equal(await kind(() => Promise.resolve(catalogSummary(JSON.stringify({ apps: 'no' })))), 'format');
+  assert.equal(await kind(() => Promise.resolve(catalogSummary(catalogJSON('Big', 501)))), 'size');
+  // fastsign.dev/repo.json is about 32.5 MB: rejected from its declared length
+  // instead of being downloaded and misreported as a malformed catalog.
+  assert.equal(await kind(() => readCatalog('https://fastsign.dev/repo.json', {
+    fetchImpl: async () => new Response('{}', { headers: { 'content-length': '32502060' } })
+  })), 'size');
+  assert.equal(await kind(() => readCatalog('https://slow.example/repo.json', {
+    fetchImpl: async () => { throw new Error('offline'); }
+  })), 'connection');
+  assert.equal(await kind(() => readCatalog('https://gone.example/repo.json', {
+    fetchImpl: async () => new Response('missing', { status: 404 })
+  })), 'connection');
+  assert.equal(await kind(() => readCatalog('https://big.example/repo.json', {
+    fetchImpl: async () => new Response('x'.repeat(64)), limit: 16
+  })), 'size');
+  assert.equal(await kind(() => readCatalog('https://html.example/repo.json', {
+    fetchImpl: async () => new Response('<html>nope</html>')
+  })), 'format');
+});
+
+test('a catalog file is bounded by size before it is parsed', async () => {
+  const file = { name: 'source.json', size: 8 * 1024 * 1024 + 1, text: async () => '{}' };
+  await assert.rejects(() => readCatalogFile(file), error => error instanceof CatalogError && error.kind === 'size');
+  const good = { name: 'source.json', size: 32, text: async () => catalogJSON('File Repo', 2) };
+  const { summary, entries } = await readCatalogFile(good);
+  assert.equal(summary.name, 'File Repo');
+  assert.equal(summary.count, 2);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].catalogID, 'file:source.json');
 });

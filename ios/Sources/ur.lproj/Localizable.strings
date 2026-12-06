@@ -349,3 +349,17 @@
 "folder-move" = "فولڈر میں منتقل کریں";
 "folder-main-list" = "مرکزی فہرست";
 "folder-rename" = "فولڈر کا نام تبدیل کریں";
+
+"source-too-large" = "یہ ذریعہ بہت بڑا ہے۔ IPA Watch 8 MB اور 500 ایپس تک کی کیٹلاگ پڑھ سکتا ہے۔";
+"source-invalid-format" = "اس لنک نے قابلِ پڑھنے والا AltStore یا SideStore ذریعہ نہیں دیا۔";
+"source-saved" = "ذریعہ محفوظ ہو گیا۔ اس کی ایپس ذرائع میں ہیں؛ کوئی بھی میری ایپس میں شامل نہیں ہوئی۔";
+"source-catalog-url" = "ذریعہ کیٹلاگ URL";
+"preview-source" = "ذریعہ کا پیش منظر";
+"add-source-file" = "ذریعہ JSON فائل منتخب کریں";
+"source-preview" = "ذریعہ پیش منظر";
+"source-name" = "ذریعہ کا نام";
+"source-program-count" = "کیٹلاگ میں ایپس";
+"add-source-save" = "ذریعہ محفوظ کریں";
+"theme-neon-pulse" = "نیون نائٹ روڈ";
+"theme-neon-horizon" = "سائبر پنک افق";
+"theme-snow" = "برف";

@@ -349,3 +349,17 @@
 "folder-move" = "Déplacer vers un dossier";
 "folder-main-list" = "Liste principale";
 "folder-rename" = "Renommer le dossier";
+
+"source-too-large" = "Cette source est trop volumineuse. IPA Watch lit les catalogues jusqu’à 8 Mo et 500 apps.";
+"source-invalid-format" = "Ce lien n’a pas renvoyé de source AltStore ou SideStore lisible.";
+"source-saved" = "Source enregistrée. Ses apps sont dans Sources ; aucune n’a été ajoutée à Mes apps.";
+"source-catalog-url" = "URL du catalogue";
+"preview-source" = "Aperçu de la source";
+"add-source-file" = "Choisir un fichier JSON de source";
+"source-preview" = "Aperçu de la source";
+"source-name" = "Nom de la source";
+"source-program-count" = "Apps du catalogue";
+"add-source-save" = "Enregistrer la source";
+"theme-neon-pulse" = "Route néon nocturne";
+"theme-neon-horizon" = "Horizon cyberpunk";
+"theme-snow" = "Neige";

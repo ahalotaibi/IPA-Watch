@@ -123,8 +123,10 @@ export class SourceClient {
   }
 
   async #download(url) {
-    if (!publicURL(url)) throw new Error('sourceInvalid');
-    const response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) });
+    if (!publicURL(url)) throw new Error('sourceFormat');
+    let response;
+    try { response = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15000) }); }
+    catch { throw new Error('sourceUnavailable'); }
     if (!response.ok || !publicURL(response.url)) throw new Error('sourceUnavailable');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -134,10 +136,15 @@ export class SourceClient {
         const { value, done } = await reader.read();
         if (done) break;
         length += value.length;
-        if (length > 8 * 1024 * 1024) throw new Error('sourceInvalid');
+        if (length > 8 * 1024 * 1024) throw new Error('sourceTooLarge');
         json += decoder.decode(value, { stream: true });
       }
-      return normalizeSource(JSON.parse(json + decoder.decode()), url);
+      let parsed;
+      try { parsed = JSON.parse(json + decoder.decode()); }
+      catch { throw new Error('sourceFormat'); }
+      if (Array.isArray(parsed?.apps) && parsed.apps.length > 500) throw new Error('sourceTooLarge');
+      try { return normalizeSource(parsed, url); }
+      catch { throw new Error('sourceFormat'); }
     } finally {
       await reader.cancel().catch(() => {});
     }

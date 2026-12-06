@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import ZIPFoundation
 
-enum ImportError: Error { case invalidSource, invalidIPA, invalidDownload }
+enum ImportError: Error { case invalidSource, invalidIPA, invalidDownload, sourceTooLarge, sourceFormat, sourceUnavailable }
 
 func publicURL(_ input: String, base: URL? = nil) -> URL? {
     guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -35,9 +35,11 @@ func sourceVariant(_ bundleID: String, _ label: String) -> String {
 }
 
 func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -> [TrackedApp] {
-    guard data.count <= 8 * 1024 * 1024,
-          let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let apps = json["apps"] as? [Any], apps.count <= 500 else { throw ImportError.invalidSource }
+    guard data.count <= 8 * 1024 * 1024 else { throw ImportError.sourceTooLarge }
+    guard let object = try? JSONSerialization.jsonObject(with: data),
+          let json = object as? [String: Any],
+          let apps = json["apps"] as? [Any] else { throw ImportError.sourceFormat }
+    guard apps.count <= 500 else { throw ImportError.sourceTooLarge }
     var seen: Set<String> = []
     let catalogID = url?.absoluteString ?? filename.map { "file:" + $0.lowercased() } ?? "legacy-local-catalog"
     let catalogName = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url?.host ?? filename
@@ -86,13 +88,21 @@ final class SourceClient {
         if !refresh, let entry = cached[url], entry.until > .now { return entry.apps }
         if let request = pending[url] { return try await request.value }
         let request = Task {
-            let (file, response) = try await URLSession.shared.download(
-                for: URLRequest(url: url, timeoutInterval: 15))
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let resultURL = http.url, publicURL(resultURL.absoluteString) != nil,
-                  let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
-            return try sourceApps(Data(contentsOf: file), url: url)
+            do {
+                let (file, response) = try await URLSession.shared.download(
+                    for: URLRequest(url: url, timeoutInterval: 15))
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      let resultURL = http.url, publicURL(resultURL.absoluteString) != nil else {
+                    throw ImportError.sourceUnavailable
+                }
+                guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= 8 * 1024 * 1024 else { throw ImportError.sourceTooLarge }
+                return try sourceApps(Data(contentsOf: file), url: url)
+            } catch let error as ImportError {
+                throw error
+            } catch {
+                throw ImportError.sourceUnavailable
+            }
         }
         pending[url] = request
         defer { pending[url] = nil }
