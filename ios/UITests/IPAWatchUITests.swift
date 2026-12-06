@@ -497,6 +497,80 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertEqual(monitor.value as? String, "0")
     }
 
+    func testCheckAllKeepsProgressWhenLeavingAndReturning() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--test-check-resume", UUID().uuidString,
+                               "-ipa-watch-language", "en"]
+        app.launch()
+        let checkAll = app.buttons["ipa-watch-check-all"]
+        reveal(checkAll, in: app)
+        checkAll.tap()
+
+        let progress = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@",
+                                  "Checking ", " of 21 apps")).firstMatch
+        let reached = waitForCheckingCount(progress, atLeast: 7)
+        XCTAssertGreaterThanOrEqual(reached, 7, "The check did not reach 7 of 21.")
+
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+
+        if progress.waitForExistence(timeout: 10) {
+            let resumed = checkingNumber(progress.label) ?? 0
+            XCTAssertGreaterThanOrEqual(resumed, reached,
+                                        "Returning to the app restarted the check from the first item.")
+        }
+        let summary = app.staticTexts["ipa-watch-check-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 40))
+    }
+
+    func testCheckAllResumesFromFirstUnfinishedAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--test-check-resume", UUID().uuidString,
+                               "-ipa-watch-language", "en"]
+        app.launch()
+        let checkAll = app.buttons["ipa-watch-check-all"]
+        reveal(checkAll, in: app)
+        checkAll.tap()
+
+        let progress = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@",
+                                  "Checking ", " of 21 apps")).firstMatch
+        let reached = waitForCheckingCount(progress, atLeast: 7)
+        XCTAssertGreaterThanOrEqual(reached, 7, "The check did not reach 7 of 21.")
+        app.terminate()
+        app.launch()
+
+        XCTAssertTrue(progress.waitForExistence(timeout: 15),
+                      "The saved queue and its progress were not restored.")
+        let resumed = checkingNumber(progress.label) ?? 0
+        XCTAssertGreaterThanOrEqual(resumed, reached,
+                                    "Relaunching restarted the check instead of resuming it.")
+        let summary = app.staticTexts["ipa-watch-check-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 40))
+    }
+
+    private func checkingNumber(_ label: String) -> Int? {
+        let parts = label.split(separator: " ")
+        guard parts.count >= 2, parts[0] == "Checking" else { return nil }
+        return Int(parts[1])
+    }
+
+    private func waitForCheckingCount(_ element: XCUIElement, atLeast target: Int) -> Int {
+        var best = 0
+        for _ in 0..<200 {
+            if element.exists, let number = checkingNumber(element.label) {
+                best = max(best, number)
+                if best >= target { return best }
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return best
+    }
+
     func testForegroundTestNotificationThroughIOS() {
         let app = launch(badgeFixture: true)
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch

@@ -32,6 +32,8 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderDuplicatesStayUntilUserChooses \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndBuild \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \
             -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO
       - name: Export simulator screenshots
         if: always()

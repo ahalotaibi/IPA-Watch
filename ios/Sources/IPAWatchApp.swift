@@ -42,6 +42,22 @@ struct IPAWatchApp: App {
             }
             return WatchStore(defaults: defaults)
         }
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-check-resume"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1),
+           let defaults = UserDefaults(suiteName: "org.ipawatch.test-check-resume." + ProcessInfo.processInfo.arguments[index + 1]) {
+            if defaults.data(forKey: "ipa-watch-v1") == nil {
+                let apps = (1...21).map { number in
+                    TrackedApp(repo: "ipa-watch-fixture/resume-\(number)", installed: "1.0", latest: nil,
+                               channel: .stable, name: "Resume \(number)", monitorUpdates: true)
+                }
+                defaults.set(try? JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
+            }
+            defaults.set(false, forKey: "ipa-watch-periodic")
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [CheckResumeFixtureProtocol.self]
+            return WatchStore(defaults: defaults,
+                              releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
+        }
         if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-version-editor"),
            ProcessInfo.processInfo.arguments.indices.contains(index + 1),
            let defaults = UserDefaults(suiteName: "org.ipawatch.test-version-editor." + ProcessInfo.processInfo.arguments[index + 1]) {
@@ -141,8 +157,29 @@ final class WatchStore: ObservableObject {
         var active = true
     }
 
+    /// A check queue that survives backgrounding and relaunches. Completed IDs
+    /// are never requested again; an interrupted run resumes at the first app
+    /// that did not finish.
+    struct CheckSession: Codable, Equatable {
+        var orderedIDs: [String]
+        var completedIDs: [String] = []
+        var checkedIDs: [String] = []
+        var skippedIDs: [String] = []
+        var refresh = false
+        var startedAt = Date()
+        var finishedAt: Date?
+
+        var remainingIDs: [String] { orderedIDs.filter { !completedIDs.contains($0) } }
+        var isComplete: Bool { remainingIDs.isEmpty }
+        var progress: CheckProgress {
+            CheckProgress(total: orderedIDs.count, completed: completedIDs.count,
+                          checkedIDs: checkedIDs, skippedIDs: skippedIDs, active: !isComplete)
+        }
+    }
+
     @Published private(set) var deliveredUpdateName: String?
     @Published private(set) var checkProgress: CheckProgress?
+    private var checkSession: CheckSession?
     @Published private(set) var lastSuccessfulCheck: Date?
     @Published private(set) var testingToken = false
     @Published private(set) var tokenQuota: ReleaseClient.TokenQuota?
@@ -162,6 +199,7 @@ final class WatchStore: ObservableObject {
     @Published private(set) var importFailed = 0
     @Published var notice: String?
     private let storageKey = "ipa-watch-v1"
+    private let checkSessionKey = "ipa-watch-check-session"
     private let resetKey = "ipa-watch-anonymous-reset"
     private let authenticatedResetKey = "ipa-watch-authenticated-reset"
     private let defaults: UserDefaults
@@ -206,6 +244,11 @@ final class WatchStore: ObservableObject {
         lastPeriodic = defaults.object(forKey: "ipa-watch-last-periodic") as? Date
         lastSuccessfulCheck = (defaults.object(forKey: "ipa-watch-last-success") as? Date) ??
             apps.compactMap { $0.release?.checked }.max()
+        if let data = defaults.data(forKey: checkSessionKey),
+           let session = try? JSONDecoder().decode(CheckSession.self, from: data) {
+            checkSession = session
+            checkProgress = session.progress
+        }
         for index in apps.indices where apps[index].channel == nil {
             apps[index].channel = .stable
             if let latest = apps[index].latest, !ReleaseChannel.stable.matches(latest.tag) {
@@ -331,6 +374,8 @@ final class WatchStore: ObservableObject {
             sourceSuggestions[id] = nil
         }
         checkProgress = nil
+        checkSession = nil
+        defaults.removeObject(forKey: checkSessionKey)
         save()
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
         scheduleRetry()
@@ -1249,11 +1294,11 @@ final class WatchStore: ObservableObject {
     func retryReportedCheck(_ id: String) async {
         await check(id, refresh: true)
         guard let app = apps.first(where: { $0.id == id }), app.canCheck,
-              var progress = checkProgress, !progress.active,
-              progress.skippedIDs.contains(id) else { return }
-        progress.skippedIDs.removeAll { $0 == id }
-        if !progress.checkedIDs.contains(id) { progress.checkedIDs.append(id) }
-        checkProgress = progress
+              var session = checkSession, session.isComplete,
+              session.skippedIDs.contains(id) else { return }
+        session.skippedIDs.removeAll { $0 == id }
+        if !session.checkedIDs.contains(id) { session.checkedIDs.append(id) }
+        persist(session)
     }
 
     func checkAll() async {
@@ -1262,8 +1307,14 @@ final class WatchStore: ObservableObject {
         Task {
             for id in unlinked { await discoverAndLinkSource(id) }
         }
-        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
-                         skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id))
+        // A queue interrupted by backgrounding or a relaunch is continued, never
+        // restarted: completed apps are not requested again.
+        if let session = checkSession, !session.isComplete {
+            await runCheckSession(session)
+        } else {
+            await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
+                             skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id))
+        }
     }
 
     func setMonitoring(_ id: String, enabled: Bool) {
@@ -1288,46 +1339,114 @@ final class WatchStore: ObservableObject {
     func setActive(_ active: Bool) {
         isActive = active
         scheduleRetry()
-        schedulePeriodic(resuming: active)
         if active {
             lastBadge = nil
             syncNotifications(alerting: apps.filter(\.monitorsUpdates).map(\.id))
+            // Resume an interrupted queue before scheduling the periodic check so
+            // returning from another app can never start a second, fresh batch.
+            Task { [weak self] in
+                guard let self, self.isActive else { return }
+                await self.resumeInterruptedCheckIfNeeded()
+                guard self.isActive else { return }
+                self.schedulePeriodic(resuming: true)
+            }
+        } else {
+            schedulePeriodic(resuming: false)
         }
         Task { await scheduleBackground() }
     }
 
     private var checkedSourceURLs = Set<URL>()
 
-    private func checkBatch(_ ids: [String], refresh: Bool = false, skipped: [String] = []) async {
-        guard !checkingAll else { return }
-        if ids.isEmpty {
-            if refresh { checkProgress = CheckProgress(total: 0, skippedIDs: skipped, active: false) }
-            return
+    /// Resumes a persisted queue after a relaunch. A live batch keeps its own
+    /// progress; this returns `true` without touching it so no second check starts.
+    @discardableResult
+    func resumeInterruptedCheckIfNeeded() async -> Bool {
+        guard let session = checkSession, !session.isComplete else { return false }
+        if checkingAll { return true }
+        await runCheckSession(session)
+        return true
+    }
+
+    @discardableResult
+    private func checkBatch(_ ids: [String], refresh: Bool = false, skipped: [String] = []) async -> Bool {
+        guard !checkingAll else { return false }
+        // Never replace a queue that still has unfinished apps. New work is
+        // appended so an interrupted resume keeps its place and completed apps
+        // are not requested a second time.
+        if var session = checkSession, !session.isComplete {
+            let known = Set(session.orderedIDs)
+            session.orderedIDs.append(contentsOf: ids.filter { !known.contains($0) })
+            for id in skipped where !session.skippedIDs.contains(id) {
+                session.skippedIDs.append(id)
+            }
+            if refresh { session.refresh = true }
+            return await runCheckSession(session)
         }
+        if ids.isEmpty {
+            if refresh {
+                checkSession = nil
+                defaults.removeObject(forKey: checkSessionKey)
+                checkProgress = CheckProgress(total: 0, skippedIDs: skipped, active: false)
+            }
+            return false
+        }
+        let session = CheckSession(orderedIDs: ids, skippedIDs: skipped, refresh: refresh)
+        return await runCheckSession(session)
+    }
+
+    @discardableResult
+    private func runCheckSession(_ initial: CheckSession) async -> Bool {
+        guard !checkingAll, !initial.isComplete else { return false }
         checkingAll = true
         checkedSourceURLs.removeAll()
-        var progress = CheckProgress(total: ids.count, skippedIDs: skipped)
-        checkProgress = progress
+        var session = initial
+        persist(session)
         defer {
-            progress.active = false
-            checkProgress = Task.isCancelled ? nil : progress
             checkingAll = false
             checkedSourceURLs.removeAll()
+            if session.isComplete {
+                session.finishedAt = session.finishedAt ?? Date()
+                persist(session)
+                rememberCompletedCheck(session)
+            } else {
+                // Keep the unfinished queue and its progress for the next launch.
+                persist(session)
+            }
             scheduleRetry()
         }
-        for id in ids {
+        let queue = session.remainingIDs
+        for id in queue {
             if Task.isCancelled { break }
             if pending.contains(id) {
                 while pending.contains(id), !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             } else {
-                await check(id, refresh: refresh)
+                await check(id, refresh: session.refresh)
             }
-            if apps.contains(where: { $0.id == id && $0.canCheck }) { progress.checkedIDs.append(id) }
-            progress.completed += 1
-            checkProgress = progress
+            if Task.isCancelled { break }
+            guard !session.completedIDs.contains(id) else { continue }
+            session.completedIDs.append(id)
+            if apps.contains(where: { $0.id == id && $0.canCheck }) {
+                session.checkedIDs.append(id)
+            }
+            persist(session)
         }
+        return session.isComplete
+    }
+
+    private func persist(_ session: CheckSession) {
+        checkSession = session
+        if let data = try? JSONEncoder().encode(session) {
+            defaults.set(data, forKey: checkSessionKey)
+        }
+        checkProgress = session.progress
+    }
+
+    private func rememberCompletedCheck(_ session: CheckSession) {
+        lastPeriodic = session.finishedAt ?? Date()
+        defaults.set(lastPeriodic, forKey: "ipa-watch-last-periodic")
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -1479,11 +1598,13 @@ final class WatchStore: ObservableObject {
     }
 
     private func performPeriodic(minimumInterval: TimeInterval = 1800) async {
+        // Never start a fresh full check while an interrupted queue is waiting.
+        if let session = checkSession, !session.isComplete { return }
         guard automatic, !checkingAll, pending.isEmpty, apps.contains(where: \.monitorsUpdates),
               lastPeriodic.map({ Date().timeIntervalSince($0) >= minimumInterval }) ?? true else { return }
         let start = Date()
-        await checkBatch(apps.filter(\.monitorsUpdates).map(\.id))
-        guard !Task.isCancelled else { return }
+        let completed = await checkBatch(apps.filter(\.monitorsUpdates).map(\.id))
+        guard completed, !Task.isCancelled else { return }
         lastPeriodic = start
         defaults.set(start, forKey: "ipa-watch-last-periodic")
     }
@@ -1541,6 +1662,58 @@ final class WatchStore: ObservableObject {
 }
 
 #if DEBUG
+private final class CheckResumeFixtureProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var requestCounts: [String: Int] = [:]
+
+    static func requestCount(for path: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return requestCounts[path, default: 0]
+    }
+
+    static func reset() {
+        lock.lock()
+        requestCounts.removeAll()
+        lock.unlock()
+    }
+
+    private var stopped = false
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard let url = request.url, url.host == "api.github.com" else { return false }
+        return url.path.hasPrefix("/repos/ipa-watch-fixture/resume-")
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        Self.lock.lock()
+        Self.requestCounts[url.path, default: 0] += 1
+        Self.lock.unlock()
+        // Slow enough that the UI can observe an in-flight batch and a resume.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, !self.stopped else { return }
+            let name = url.path.split(separator: "/").dropLast().last.map(String.init) ?? "resume-1"
+            let payload = #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/\#(name)/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
+            guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                 headerFields: ["Content-Type": "application/json"]) else {
+                self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: Data(payload.utf8))
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() { stopped = true }
+}
+
 private final class UpdateFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
         request.url?.host == "api.github.com" && request.url?.path == "/repos/ipa-watch-fixture/test-app/releases"

@@ -1219,9 +1219,12 @@ struct WatchView: View {
     private var checkActivity: some View {
         if let progress = store.checkProgress {
             if progress.active {
+                let position = min(progress.completed + 1, progress.total)
                 ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
-                    Text("Checking \(min(progress.completed + 1, progress.total)) of \(progress.total) apps")
-                }.accessibilityIdentifier("ipa-watch-check-progress")
+                    Text("Checking \(position) of \(progress.total) apps")
+                }
+                .accessibilityLabel("Checking \(position) of \(progress.total) apps")
+                .accessibilityIdentifier("ipa-watch-check-progress")
             } else if progress.total == 0 && progress.skippedIDs.isEmpty {
                 Text("check-no-apps").foregroundStyle(.secondary)
             } else {
