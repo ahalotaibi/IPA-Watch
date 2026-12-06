@@ -51,7 +51,7 @@ jobs:
           for test in json.loads((source / "manifest.json").read_text()):
               for item in test["attachments"]:
                   name = item["suggestedHumanReadableName"]
-                  if (name.startswith("Settings-") or name.startswith("Folder-")) and name.endswith(".png"):
+                  if (name.startswith("Settings-") or name.startswith("Folder-") or name.startswith("About-")) and name.endswith(".png"):
                       shutil.copyfile(source / item["exportedFileName"], output / (name.split("_")[0] + ".png"))
           PY
           fi

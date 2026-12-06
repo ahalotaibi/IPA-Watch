@@ -416,6 +416,7 @@ struct WatchView: View {
     @State private var editingAppFolder: UUID?
     @State private var appFolderName = ""
     @State private var showAppFolderEditor = false
+    @FocusState private var folderNameFocused: Bool
 
     private var appFolders: [MyAppFolder] {
         (try? JSONDecoder().decode([MyAppFolder].self, from: folderData)) ?? []
@@ -1476,6 +1477,9 @@ struct WatchView: View {
         return NavigationStack {
             List {
                 TextField("folder-name", text: $appFolderName)
+                    .focused($folderNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { folderNameFocused = false }
                     .accessibilityIdentifier("ipa-watch-folder-name")
                     .listRowBackground(cardBackground)
                 if !folderRenameOnly {
@@ -1492,6 +1496,7 @@ struct WatchView: View {
                                         Spacer()
                                         Image(systemName: folderDraftApps.contains(app.id) ? "checkmark.circle.fill" : "circle")
                                     }
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
@@ -1504,6 +1509,7 @@ struct WatchView: View {
             }
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
             .background { themeBackground }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle(LocalizedStringKey(editingAppFolder == nil ? "folder-new" : folderRenameOnly ? "folder-rename" : "folder-edit"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -125,6 +125,10 @@ final class IPAWatchUITests: XCTestCase {
             let version = app.descendants(matching: .any)["ipa-watch-app-version"].firstMatch
             reveal(version, in: app)
             XCTAssertEqual(version.value as? String, expected, language)
+            let aboutShot = XCTAttachment(screenshot: app.screenshot())
+            aboutShot.name = "About-" + language
+            aboutShot.lifetime = .keepAlways
+            add(aboutShot)
             app.terminate()
         }
     }
@@ -179,14 +183,21 @@ final class IPAWatchUITests: XCTestCase {
 
             field.tap()
             field.typeText(name + "\n")
+            let keyboardGone = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"), object: app.keyboards.element)
+            XCTAssertEqual(XCTWaiter.wait(for: [keyboardGone], timeout: 5), .completed, language.code)
             let sideStore = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/sidestore"]
             let iTorrent = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/itorrent"]
             reveal(sideStore, in: app)
             sideStore.tap()
+            let sideStoreSelected = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in sideStore.isSelected }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [sideStoreSelected], timeout: 5), .completed, language.code)
             reveal(iTorrent, in: app)
             iTorrent.tap()
-            // The folder page below verifies both picks were saved; the immediate
-            // isSelected trait on a just-tapped row is not reliably refreshed.
+            let iTorrentSelected = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in iTorrent.isSelected }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [iTorrentSelected], timeout: 5), .completed, language.code)
             let pickerShot = XCTAttachment(screenshot: app.screenshot())
             pickerShot.name = "Folder-Picker-" + language.code
             pickerShot.lifetime = .keepAlways
