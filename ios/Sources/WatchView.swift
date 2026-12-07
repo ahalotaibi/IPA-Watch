@@ -593,7 +593,7 @@ struct WatchView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
-                .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                .foregroundStyle(themedFieldForeground)
                 .onChange(of: suggestedSearch) { _ in closedSuggestedSearchGroups.removeAll() }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -970,10 +970,13 @@ struct WatchView: View {
             : Color(uiColor: .systemBackground)
     }
 
+    private var themedFieldForeground: Color { usesCustomTheme ? Color.white : Color.primary }
+
+    @ViewBuilder
     private var themeBarBackground: some View {
         if usesCustomTheme {
             // Same palette as page background so bars feel connected (no dark slab).
-            LinearGradient(colors: [palette.base.opacity(reduceTransparency ? 1 : 0.94), palette.top.opacity(reduceTransparency ? 1 : 0.94)],
+            LinearGradient(colors: [palette.base.opacity(reduceTransparency ? 1 : 0.94), palette.bar.opacity(reduceTransparency ? 1 : 0.94)],
                            startPoint: .top, endPoint: .bottom)
         } else {
             Color(.systemGroupedBackground)
@@ -1021,7 +1024,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                    .foregroundStyle(themedFieldForeground)
                     .focused($field, equals: .website)
                     .submitLabel(.next)
                     .onSubmit { field = .version }
@@ -1030,7 +1033,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                    .foregroundStyle(themedFieldForeground)
                     .focused($field, equals: .repository)
                     .accessibilityIdentifier("ipa-watch-add-link")
                     .submitLabel(.next)
@@ -1039,7 +1042,7 @@ struct WatchView: View {
             TextField("installed", text: $installed)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                .foregroundStyle(themedFieldForeground)
                 .focused($field, equals: .version)
                 .submitLabel(.done)
                 .onSubmit { if websiteMode { addWebsite() } else { addApp() } }
@@ -1077,7 +1080,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                    .foregroundStyle(themedFieldForeground)
                     .focused($field, equals: .source)
                     .submitLabel(.go)
                     .onSubmit(importURL)
@@ -1477,7 +1480,7 @@ struct WatchView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                        .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                        .foregroundStyle(themedFieldForeground)
                         .accessibilityIdentifier("ipa-watch-add-source-url")
                     Button {
                         addSourceError = nil
@@ -2376,7 +2379,7 @@ struct WatchView: View {
                             TextField("ai-bundle-id", text: $discoveryBundle)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                                .foregroundStyle(themedFieldForeground)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .focused($field, equals: .discoveryBundle)
                             Text("ai-bundle-id-help").font(.caption).foregroundStyle(.secondary)
@@ -2514,7 +2517,7 @@ struct WatchView: View {
             Form {
                 TextField("manual-source-url", text: $discoveryInput)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
+                    .foregroundStyle(themedFieldForeground)
                     .onChange(of: discoveryInput) { _ in resetManualValidation() }
                 Picker("github-release-channel", selection: $manualChannel) { channelOptions }
                     .onChange(of: manualChannel) { _ in resetManualValidation() }
