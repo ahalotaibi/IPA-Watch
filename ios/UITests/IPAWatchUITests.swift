@@ -9,6 +9,7 @@ final class IPAWatchUITests: XCTestCase {
                                "-ipa-watch-language", "en", "-ipa-watch-palette", "aurora"]
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
         let picker = app.descendants(matching: .any)["ipa-watch-theme-picker"].firstMatch
+        let auroraColor = app.descendants(matching: .any)["ipa-watch-aurora-color-picker"].firstMatch
 
         app.launch()
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -19,11 +20,13 @@ final class IPAWatchUITests: XCTestCase {
         let system = app.buttons["System"].firstMatch
         XCTAssertTrue(system.waitForExistence(timeout: 5))
         system.tap()
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: auroraColor)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
         picker.tap()
         let aurora = app.buttons["Aurora"].firstMatch
         XCTAssertTrue(aurora.waitForExistence(timeout: 5))
         aurora.tap()
-        XCTAssertEqual(picker.value as? String, "Aurora")
+        XCTAssertTrue(auroraColor.waitForExistence(timeout: 5), "Aurora-only Color setting should be visible")
         assertAuroraGutters(app, name: "Aurora-Settings")
 
         app.terminate()
@@ -33,7 +36,7 @@ final class IPAWatchUITests: XCTestCase {
 
         settings.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        XCTAssertEqual(picker.value as? String, "Aurora")
+        XCTAssertTrue(auroraColor.waitForExistence(timeout: 5), "Aurora-only Color setting should be visible")
     }
 
     private func assertAuroraGutters(_ app: XCUIApplication, name: String) {

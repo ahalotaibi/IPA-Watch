@@ -899,7 +899,7 @@ struct WatchView: View {
                             }, id: \.self) { option in
                                 Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
                             }
-                        }
+                        }.accessibilityIdentifier("ipa-watch-aurora-color-picker")
                     }
                 } header: {
                     HStack(spacing: 0) {
