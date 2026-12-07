@@ -16,11 +16,11 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         // Select a different theme first, then choose Aurora using the real picker.
         picker.tap()
-        let system = app.buttons["System"].lastMatch
+        let system = app.buttons["System"].firstMatch
         XCTAssertTrue(system.waitForExistence(timeout: 5))
         system.tap()
         picker.tap()
-        let aurora = app.buttons["Aurora"].lastMatch
+        let aurora = app.buttons["Aurora"].firstMatch
         XCTAssertTrue(aurora.waitForExistence(timeout: 5))
         aurora.tap()
         XCTAssertEqual(picker.value as? String, "Aurora")
