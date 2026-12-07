@@ -2,6 +2,76 @@ import XCTest
 import UIKit
 
 final class IPAWatchUITests: XCTestCase {
+    func testAuroraRendersInSettingsAndHomeAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-palette", "aurora"]
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        let picker = app.descendants(matching: .any)["ipa-watch-theme-picker"].firstMatch
+
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        // Select a different theme first, then choose Aurora using the real picker.
+        picker.tap()
+        let system = app.buttons["System"].lastMatch
+        XCTAssertTrue(system.waitForExistence(timeout: 5))
+        system.tap()
+        picker.tap()
+        let aurora = app.buttons["Aurora"].lastMatch
+        XCTAssertTrue(aurora.waitForExistence(timeout: 5))
+        aurora.tap()
+        XCTAssertEqual(picker.value as? String, "Aurora")
+        assertAuroraGutters(app, name: "Aurora-Settings")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["ipa-watch-check-all"].waitForExistence(timeout: 10))
+        assertAuroraGutters(app, name: "Aurora-Home-Relaunch")
+
+        settings.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, "Aurora")
+    }
+
+    private func assertAuroraGutters(_ app: XCUIApplication, name: String) {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let image = screenshot.image.cgImage else { return XCTFail("Missing " + name) }
+
+        // Sample between the frame and the list cards, away from toolbars or text.
+        // A black scroll surface must fail even if labels and buttons are tinted.
+        var colored = 0
+        var sampled = 0
+        for x in [0.028, 0.972] {
+            for y in stride(from: 0.31, through: 0.73, by: 0.035) {
+                let bounds = CGRect(x: Int(x * Double(image.width)), y: Int(y * Double(image.height)),
+                                    width: 1, height: 1)
+                guard let point = image.cropping(to: bounds) else { continue }
+                var pixel = [UInt8](repeating: 0, count: 4)
+                let drawn = pixel.withUnsafeMutableBytes { bytes -> Bool in
+                    guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                                                  bitsPerComponent: 8, bytesPerRow: 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                                              CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                    context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                    return true
+                }
+                guard drawn else { continue }
+                sampled += 1
+                if pixel[2] >= 35 && Int(pixel[2]) - Int(pixel[0]) >= 15 { colored += 1 }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(sampled, 20, name)
+        XCTAssertGreaterThanOrEqual(colored, 14, "\(name): expected a visible blue/purple wash, found \(colored)/\(sampled) colored pixels")
+    }
+
     func testLanguagePickerPersistsSupportedLanguages() {
         let app = XCUIApplication()
         app.launchArguments = ["--test-version-editor", UUID().uuidString]
@@ -109,7 +179,7 @@ final class IPAWatchUITests: XCTestCase {
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.2.0 (44)"
+        let expected = "1.2.0 (45)"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")

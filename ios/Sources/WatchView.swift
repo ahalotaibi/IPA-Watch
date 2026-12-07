@@ -177,7 +177,9 @@ struct WatchView: View {
                 }
             }
         }
-        .background { themeBackground }
+        .background {
+            if usesCustomTheme { palette.base.ignoresSafeArea() }
+        }
         .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
             // Keep folder membership for any saved record, even if it is temporarily
             // missing a source or excluded from a filtered view. Only explicit app
@@ -491,6 +493,8 @@ struct WatchView: View {
             }
             .searchable(text: $search, prompt: Text("search-apps"))
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
+            .overlay { auroraFrame }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("IPA Watch")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
@@ -834,6 +838,8 @@ struct WatchView: View {
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
             }
+            .background { themeBackground }
+            .overlay { auroraFrame }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
@@ -885,7 +891,7 @@ struct WatchView: View {
                         Text("theme-neon-pulse").tag(WatchTheme.neonPulse)
                         Text("theme-neon-horizon").tag(WatchTheme.neonHorizon)
                         Text("theme-snow").tag(WatchTheme.snow)
-                    }
+                    }.accessibilityIdentifier("ipa-watch-theme-picker")
                     if theme == .aurora {
                         Picker("theme-color", selection: $auroraPalette) {
                             ForEach(AuroraPalette.allCases.filter {
@@ -943,6 +949,8 @@ struct WatchView: View {
                 aboutSection.listRowBackground(cardBackground)
             }
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
+            .overlay { auroraFrame }
             .navigationTitle("settings")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
             .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
@@ -961,6 +969,22 @@ struct WatchView: View {
                     Button("done") { field = nil }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var auroraFrame: some View {
+        if theme == .aurora {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(LinearGradient(colors: [palette.accent.opacity(0.55),
+                                                      palette.secondary.opacity(0.46),
+                                                      palette.highlight.opacity(0.44)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing),
+                              lineWidth: 1)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -3202,20 +3226,28 @@ private struct AuroraBackground: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.layoutDirection) private var layoutDirection
-
     var body: some View {
+        // Always paint the color wash independently of the animated ribbons.
+        // It stays visible if iOS pauses the timeline or motion is reduced.
+        ZStack {
+            LinearGradient(colors: [palette.base, palette.bar, palette.base],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [palette.topGlow, .clear], center: .topTrailing,
+                           startRadius: 30, endRadius: 580)
+            RadialGradient(colors: [palette.bottomGlow, .clear], center: .bottomLeading,
+                           startRadius: 30, endRadius: 580)
+            ribbons
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var ribbons: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in
             let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: 24) * 2 * Double.pi / 24
             ZStack {
-                palette.base
-                RadialGradient(colors: [palette.topGlow, .clear],
-                               center: UnitPoint(x: 0.86 + 0.12 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
-                               startRadius: 15, endRadius: 420)
-                RadialGradient(colors: [palette.bottomGlow, .clear],
-                               center: UnitPoint(x: 0.14 - 0.10 * sin(phase), y: 0.84 - 0.10 * cos(phase)),
-                               startRadius: 12, endRadius: 360)
                 RadialGradient(colors: [palette.highlight.opacity(0.20 + 0.14 * sin(phase)), .clear],
                                center: UnitPoint(x: 0.48 + 0.22 * sin(phase), y: 0.34 + 0.18 * cos(phase)),
                                startRadius: 8, endRadius: 390)
