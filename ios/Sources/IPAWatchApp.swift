@@ -834,10 +834,15 @@ final class WatchStore: ObservableObject {
         let duplicate = apps.firstIndex { other in
             guard other.id != id else { return false }
             switch candidate.kind {
-            case .source: return other.id == candidate.entry?.id ||
-                other.sourceURL == candidate.url && other.catalogVariant == identity
-            case .github: return other.repo == candidate.repo
-            default: return false
+            case .source:
+                return other.id == candidate.entry?.id ||
+                    other.sourceURL == candidate.url && other.catalogVariant == identity
+            case .github:
+                return other.repo == candidate.repo
+            case .website:
+                return other.kind == .website && other.sourceURL == candidate.url
+            default:
+                return false
             }
         }
         if let duplicate {
@@ -1072,24 +1077,32 @@ final class WatchStore: ObservableObject {
 
     private func mergeSource(_ entries: [TrackedApp]) -> Int {
         for entry in entries {
-            let sameVariant = apps.firstIndex {
+            let sameRecord = apps.firstIndex { $0.sameTrackedRecord(as: entry) }
+            let sameVariant = sameRecord ?? apps.firstIndex {
                 $0.kind == .source && $0.catalogVariant == entry.catalogVariant &&
-                    $0.sourceMissing != true && $0.catalogGroup == entry.catalogGroup
+                    $0.catalogGroup == entry.catalogGroup
             }
             guard let index = sameVariant else {
                 var incoming = entry
+                // Catalog entries are available to add; do not auto-add them to My Apps.
+                incoming.trackedExplicit = nil
+                incoming.monitorUpdates = nil
                 while apps.contains(where: { $0.id == incoming.id }) { incoming.key = incoming.id + ":catalog" }
                 apps.append(incoming)
                 continue
             }
-            apps[index].name = entry.name
+            // Preserve the user's saved record/location/version; refresh source metadata only.
+            apps[index].name = apps[index].name ?? entry.name
             apps[index].iconURL = entry.iconURL ?? apps[index].iconURL
             apps[index].provider = .source
-            apps[index].sourceURL = entry.sourceURL
-            apps[index].catalogID = entry.catalogID
-            apps[index].catalogLabel = entry.catalogLabel
+            if let sourceURL = entry.sourceURL { apps[index].sourceURL = sourceURL }
+            apps[index].catalogID = entry.catalogID ?? apps[index].catalogID
+            apps[index].catalogLabel = entry.catalogLabel ?? apps[index].catalogLabel
             apps[index].sourceMissing = nil
-            apps[index].latest = entry.latest ?? apps[index].latest
+            if apps[index].latest == nil {
+                apps[index].latest = entry.latest
+                apps[index].latestLabel = entry.latestLabel
+            }
         }
         return entries.count
     }
@@ -1104,14 +1117,20 @@ final class WatchStore: ObservableObject {
 
     func trackSuggestedApp(name: String, bundleID: String, source: URL, installed: String) async -> Bool {
         let identity = sourceVariant(bundleID, name)
-        if apps.contains(where: { $0.inMyApps && $0.catalogVariant == identity }) { return true }
+        if let existing = apps.first(where: { $0.inMyApps && $0.catalogVariant == identity }) {
+            notice = "already-tracked"
+            return true
+        }
         guard let entries = try? await sources.read(source),
               let entry = entries.first(where: { $0.catalogVariant == identity && $0.latest != nil }) else {
             return false
         }
-        if apps.contains(where: { $0.inMyApps && $0.catalogVariant == identity }) { return true }
+        if let existing = apps.first(where: { $0.inMyApps && $0.sameTrackedRecord(as: entry) && !$0.isDistinctVariant(from: entry) }) {
+            notice = "already-tracked"
+            return true
+        }
         _ = mergeSource([entry])
-        guard let match = apps.first(where: { $0.catalogGroup == entry.catalogGroup && $0.catalogVariant == identity }) else {
+        guard let match = apps.first(where: { $0.catalogVariant == identity }) ?? apps.first(where: { $0.sameTrackedRecord(as: entry) }) else {
             return false
         }
         if !installed.isEmpty { edit(match.id, installed: installed) }
@@ -1121,7 +1140,15 @@ final class WatchStore: ObservableObject {
 
     func trackApp(_ id: String) {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
-        if let identity = apps[index].catalogVariant,
+        let app = apps[index]
+        if let dup = apps.firstIndex(where: { $0.id != id && $0.inMyApps && $0.sameTrackedRecord(as: app) }) {
+            // Same identity+variant already tracked: keep existing record/location.
+            if app.isDistinctVariant(from: apps[dup]) == false {
+                notice = "already-tracked"
+                return
+            }
+        }
+        if let identity = app.catalogVariant,
            apps.contains(where: { $0.id != id && $0.inMyApps && $0.catalogVariant == identity }) {
             notice = "already-tracked"
             return
@@ -1340,7 +1367,9 @@ final class WatchStore: ObservableObject {
                     errors[id] = "ipa-package-mismatch"
                 }
             } else {
-                errors[id] = verificationError ?? (release.assets.count > 1 ? "ipa-package-selection-needed" : "ipa-package-unverified")
+                // Keep source-type specific failures (website/range/metadata) instead of a generic GitHub-style message.
+                errors[id] = verificationError ?? (app.kind == .website ? "ipa-package-unverified" :
+                    (release.assets.count > 1 ? "ipa-package-selection-needed" : "ipa-package-unverified"))
             }
         }
         if let release = result.release, let variantError = app.packageVariantReview(release),
@@ -1348,8 +1377,9 @@ final class WatchStore: ObservableObject {
             errors[id] = verificationError ?? variantError
         }
         let packageError = errors[id]
-        errors[id] = packageError ?? (websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
-            websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue)
+        let unavailable = websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
+            websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue
+        errors[id] = packageError ?? verificationError ?? unavailable
         if errors[id] == nil, checkReviewReason(apps[index]) == nil,
            let checked = (result.release ?? result.feed)?.checked ?? websiteMetadata?.checked,
            lastSuccessfulCheck.map({ $0 < checked }) ?? true {

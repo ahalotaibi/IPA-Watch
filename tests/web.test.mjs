@@ -858,7 +858,7 @@ test('web About version line matches the iOS marketing version and build', async
   const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
   assert.ok(version && build);
   assert.equal(appVersionDisplay, version + ' (' + build + ')');
-  assert.equal(appVersionDisplay, '1.2.0 (43)');
+  assert.equal(appVersionDisplay, '1.2.0 (44)');
 });
 
 test('the standalone landing page keeps its title, calls to action and current screenshots', async () => {

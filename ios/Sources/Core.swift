@@ -85,7 +85,8 @@ struct TrackedApp: Identifiable, Codable {
     }
 
     var inMyApps: Bool {
-        isInstalled || trackedExplicit == true || monitorUpdates == true || kind == .github || kind == .website
+        // sourceMissing means the saved record lost its source, not that the user deleted it.
+        isInstalled || trackedExplicit == true || monitorUpdates == true || kind == .github || kind == .website || sourceMissing == true
     }
     var monitorsUpdates: Bool { canCheck && inMyApps && monitorUpdates != false }
     var catalogGroup: String? {
@@ -96,6 +97,35 @@ struct TrackedApp: Identifiable, Codable {
         catalogLabel ?? sourceURL?.host ?? WatchLanguage.text("local-catalog")
     }
     var catalogVariant: String? { bundleId.map { sourceVariant($0, name ?? "") } }
+
+    var trackedRecordID: String? {
+        let bundle = bundleId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let bundle, !bundle.isEmpty { return "bundle:" + bundle.lowercased() }
+        switch kind {
+        case .github:
+            return repo.isEmpty ? nil : "github:" + repo.lowercased()
+        case .source:
+            if let sourceURL { return "source-url:" + sourceURL.absoluteString.lowercased() }
+            return catalogVariant.map { "source-variant:" + $0 }
+        case .ipa:
+            return catalogVariant.map { "ipa-variant:" + $0 }
+        case .website:
+            guard let sourceURL else { return nil }
+            return "website:" + sourceURL.absoluteString.lowercased()
+        }
+    }
+
+    func sameTrackedRecord(as other: TrackedApp) -> Bool {
+        if id == other.id { return true }
+        if let left = trackedRecordID, let right = other.trackedRecordID { return left == right }
+        guard let left = catalogVariant, let right = other.catalogVariant else { return false }
+        return left == right
+    }
+
+    func isDistinctVariant(from other: TrackedApp) -> Bool {
+        guard let left = catalogVariant, let right = other.catalogVariant else { return false }
+        return left != right
+    }
 
     var displayIconURL: URL? {
         if let iconURL { return iconURL }

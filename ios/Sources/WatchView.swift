@@ -139,6 +139,7 @@ struct WatchView: View {
     @State private var pendingUnlink: String?
     @State private var sourceConflict = false
     @State private var downloadTasks: [URL: Task<Void, Never>] = [:]
+    @State private var expandedAppDetailID: String?
     @State private var downloadProgress: [URL: (received: Int64, total: Int64)] = [:]
     @State private var downloadErrors: [URL: (message: String, installer: SigningInstaller)] = [:]
     @State private var installConfirmation: InstallConfirmation?
@@ -169,15 +170,22 @@ struct WatchView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
                 .background {
-                    navigationBarBackground.ignoresSafeArea(edges: .bottom)
+                    themeBarBackground.ignoresSafeArea(edges: .bottom)
+                }
+                .overlay(alignment: .top) {
+                    if usesCustomTheme { Rectangle().fill(palette.accent.opacity(0.18)).frame(height: 1) }
                 }
             }
         }
         .background { themeBackground }
-        .onChange(of: Set(store.apps.filter(\.inMyApps).map(\.id))) { trackedIDs in
+        .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
+            // Keep folder membership for any saved record, even if it is temporarily
+            // missing a source or excluded from a filtered view. Only explicit app
+            // deletion should remove it from a folder.
+            guard !knownIDs.isEmpty else { return }
             let current = appFolders
             var folders = current
-            for index in folders.indices { folders[index].appIDs.formIntersection(trackedIDs) }
+            for index in folders.indices { folders[index].appIDs.formIntersection(knownIDs) }
             if zip(current, folders).contains(where: { pair in pair.0.appIDs != pair.1.appIDs }) {
                 saveAppFolders(folders)
             }
@@ -527,15 +535,18 @@ struct WatchView: View {
         ("LiveContainer", "", "https://github.com/LiveContainer/LiveContainer"),
         ("ryP0", "", "https://github.com/Sami-Wali/ryP0"),
         ("LCSign", "", ""),
+        ("Zeus", "", "https://github.com/Zeus-Dev0/Zeus"),
         ("ESign Reborn", "dev.esignreborn.app", "https://esignreborn.com/source.json"),
         ("Carlizu", "", ""),
         ("CastCar", "", ""),
         ("CarScreen", "", ""),
         ("APTV", "", ""),
         ("Nuvio", "", "https://github.com/NuvioMedia/NuvioMobile"),
+        ("MovieBoxPro", "com.xd.mbp31", "https://www.movieboxpro.app/ipa"),
         ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),
+        ("Andarium", "", "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/source.json"),
+        ("TubeHaus", "", "https://github.com/biolend83/tubehaus"),
         ("rootshell", "", "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662"),
-        ("iPadn", "", "https://github.com/mengangs/ipadn"),
         ("iCTRL", "", "https://github.com/OpenMinis/iCTRL"),
         ("Minis", "", ""),
         ("iSH", "app.ish.iSH", "https://community-apps.sidestore.io/sidecommunity.json"),
@@ -552,13 +563,13 @@ struct WatchView: View {
         ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")
     ]
 
-    private let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]
+    private let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "GestaltX", "iCTRL", "Andarium", "TubeHaus"]
 
     private let suggestedGroups = [
-        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "iPadn", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
-        ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "ESign Reborn", "Husk"]),
+        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
+        ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
-        ("suggested-entertainment", ["Stremio", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
+        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
     ]
 
     private var suggestedAppsSection: some View {
@@ -582,6 +593,7 @@ struct WatchView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
+                .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                 .onChange(of: suggestedSearch) { _ in closedSuggestedSearchGroups.removeAll() }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -953,8 +965,19 @@ struct WatchView: View {
     }
 
     private var navigationBarBackground: Color {
-        usesCustomTheme ? palette.bar.opacity(reduceTransparency ? 1 : 0.86)
+        // Use the same theme surface as the page so top/bottom bars don't form dark slabs.
+        usesCustomTheme ? palette.base.opacity(reduceTransparency ? 1 : 0.96)
             : Color(uiColor: .systemBackground)
+    }
+
+    private var themeBarBackground: some View {
+        if usesCustomTheme {
+            // Same palette as page background so bars feel connected (no dark slab).
+            LinearGradient(colors: [palette.base.opacity(reduceTransparency ? 1 : 0.94), palette.top.opacity(reduceTransparency ? 1 : 0.94)],
+                           startPoint: .top, endPoint: .bottom)
+        } else {
+            Color(.systemGroupedBackground)
+        }
     }
 
     private var cardBackground: Color? {
@@ -998,6 +1021,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                     .focused($field, equals: .website)
                     .submitLabel(.next)
                     .onSubmit { field = .version }
@@ -1006,6 +1030,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                     .focused($field, equals: .repository)
                     .accessibilityIdentifier("ipa-watch-add-link")
                     .submitLabel(.next)
@@ -1014,6 +1039,7 @@ struct WatchView: View {
             TextField("installed", text: $installed)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                 .focused($field, equals: .version)
                 .submitLabel(.done)
                 .onSubmit { if websiteMode { addWebsite() } else { addApp() } }
@@ -1051,6 +1077,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                     .focused($field, equals: .source)
                     .submitLabel(.go)
                     .onSubmit(importURL)
@@ -1373,9 +1400,17 @@ struct WatchView: View {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
                 ForEach(folders) { folder in
-                    let members = ordered.filter { folder.appIDs.contains($0.id) }
+                    let memberIDs = folder.appIDs
+                    // Resolve by saved record ID so a folder can still show an app whose
+                    // source is temporarily unavailable. Never invent missing records.
+                    let members = store.apps.filter { app in
+                        memberIDs.contains(app.id) && (search.isEmpty || app.displayName.localizedCaseInsensitiveContains(search))
+                    }
+                    let hasSavedMembers = store.apps.contains(where: { memberIDs.contains($0.id) })
                     if search.isEmpty || !members.isEmpty {
-                        appFolderRow(folder, members: members)
+                        appFolderRow(folder, members: members, missingCount: search.isEmpty ? 0 : max(0, memberIDs.count - members.count))
+                    } else if hasSavedMembers && search.isEmpty {
+                        appFolderRow(folder, members: members, missingCount: 0)
                     }
                 }
                 if !needsSetup.isEmpty {
@@ -1442,6 +1477,7 @@ struct WatchView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
+                        .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                         .accessibilityIdentifier("ipa-watch-add-source-url")
                     Button {
                         addSourceError = nil
@@ -1807,7 +1843,7 @@ struct WatchView: View {
         showAppFolderEditor = false
     }
 
-    private func appFolderRow(_ folder: MyAppFolder, members: [TrackedApp]) -> some View {
+    private func appFolderRow(_ folder: MyAppFolder, members: [TrackedApp], missingCount: Int = 0) -> some View {
         let expanded = !search.isEmpty || openAppFolders.contains(folder.id)
         let count = store.apps.lazy.filter { $0.inMyApps && folder.appIDs.contains($0.id) }.count
         return VStack(alignment: .leading, spacing: 6) {
@@ -1871,7 +1907,7 @@ struct WatchView: View {
             .buttonStyle(.borderless)
             if expanded {
                 if members.isEmpty {
-                    Text("folder-empty").font(.caption).foregroundStyle(.secondary)
+                    Text(search.isEmpty ? "folder-empty" : "catalog-search-empty").font(.caption).foregroundStyle(.secondary)
                 } else {
                     ForEach(members) { app in
                         removableAppRow(app)
@@ -2057,7 +2093,27 @@ struct WatchView: View {
             ForEach(app.release?.assets ?? app.websiteAsset.map { [$0] } ?? []) { asset in
                 ipaTransferStatus(asset, appID: app.id)
             }
-            DisclosureGroup("app-details") {
+            let detailsExpanded = expandedAppDetailID == app.id
+            Button {
+                // Keep the list position stable: expand only this card inline.
+                if detailsExpanded { expandedAppDetailID = nil }
+                else { expandedAppDetailID = app.id }
+            } label: {
+                HStack {
+                    Text("app-details")
+                    Spacer(minLength: 8)
+                    Image(systemName: detailsExpanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("ipa-watch-app-details")
+            .accessibilityValue(Text(LocalizedStringKey(detailsExpanded ? "source-options-expanded" : "source-options-collapsed")))
+            if detailsExpanded {
+            VStack(alignment: .leading, spacing: 12) {
             if let version = app.markableVersion {
                 Button("mark-installed") { installConfirmation = InstallConfirmation(id: app.id, version: version) }
                     .accessibilityIdentifier("ipa-watch-confirm-installation")
@@ -2183,6 +2239,8 @@ struct WatchView: View {
                     .disabled(store.pending.contains(app.id))
             }
             .buttonStyle(.borderless)
+            }
+            .padding(.top, 4)
             }
         }
         .padding(.horizontal, usesCustomTheme ? 12 : 0)
@@ -2318,6 +2376,7 @@ struct WatchView: View {
                             TextField("ai-bundle-id", text: $discoveryBundle)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .focused($field, equals: .discoveryBundle)
                             Text("ai-bundle-id-help").font(.caption).foregroundStyle(.secondary)
@@ -2333,6 +2392,9 @@ struct WatchView: View {
                             Text("ai-not-configured").foregroundStyle(.secondary)
                         } else if let aiSearchMessage {
                             Text(LocalizedStringKey(aiSearchMessage)).foregroundStyle(.secondary)
+                        }
+                        if !store.findingSources.contains(id), let suggestions = store.sourceSuggestions[id], suggestions.isEmpty {
+                            Text("no-discovery-match").foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -2452,6 +2514,7 @@ struct WatchView: View {
             Form {
                 TextField("manual-source-url", text: $discoveryInput)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .foregroundStyle(usesCustomTheme ? palette.text : .primary)
                     .onChange(of: discoveryInput) { _ in resetManualValidation() }
                 Picker("github-release-channel", selection: $manualChannel) { channelOptions }
                     .onChange(of: manualChannel) { _ in resetManualValidation() }
@@ -2538,8 +2601,15 @@ struct WatchView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+        let canInstall = release.verifiedPackage != nil || (app.kind == .website && store.errors[app.id] == nil)
         ForEach(assets.filter { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) { asset in
-            downloadButton(asset, appID: app.id, version: release.tag)
+            if canInstall {
+                downloadButton(asset, appID: app.id, version: release.tag)
+            } else {
+                Label(asset.name, systemImage: "questionmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -2909,13 +2979,19 @@ private struct MidnightHaloBackground: View {
 
     private func halos(phase: Double) -> some View {
         ZStack {
-            Color(red: 0.027, green: 0.043, blue: 0.098)
-            RadialGradient(colors: [Color(red: 0.20, green: 0.42, blue: 0.90).opacity(0.31), .clear],
-                           center: UnitPoint(x: 0.04 + 0.08 * sin(phase), y: 0.16 + 0.13 * cos(phase)),
-                           startRadius: 8, endRadius: 340)
-            RadialGradient(colors: [Color(red: 0.53, green: 0.30, blue: 0.93).opacity(0.33), .clear],
-                           center: UnitPoint(x: 0.98 + 0.08 * cos(phase), y: 0.76 + 0.14 * sin(phase)),
-                           startRadius: 6, endRadius: 360)
+            LinearGradient(colors: [Color(red: 0.024, green: 0.055, blue: 0.122),
+                                    Color(red: 0.047, green: 0.078, blue: 0.165),
+                                    Color(red: 0.063, green: 0.051, blue: 0.145)],
+                           startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Color(red: 0.20, green: 0.52, blue: 0.98).opacity(0.34), .clear],
+                           center: UnitPoint(x: 0.10 + 0.08 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
+                           startRadius: 8, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.62, green: 0.34, blue: 0.98).opacity(0.30), .clear],
+                           center: UnitPoint(x: 0.90 + 0.08 * cos(phase), y: 0.82 + 0.10 * sin(phase)),
+                           startRadius: 6, endRadius: 420)
+            RadialGradient(colors: [Color(red: 0.16, green: 0.84, blue: 0.72).opacity(0.12), .clear],
+                           center: UnitPoint(x: 0.55, y: 0.45),
+                           startRadius: 10, endRadius: 520)
         }
     }
 }

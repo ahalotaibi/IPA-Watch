@@ -75,4 +75,30 @@ final class SourceCatalogTests: XCTestCase {
         app.recordNotification(for: "2.0")
         XCTAssertEqual(app.notifiedReleases, ["2.0"])
     }
+
+    func testSourceMissingRecordStaysInMyApps() {
+        let app = TrackedApp(repo: "", installed: "1.0", latest: nil, provider: .ipa,
+                             name: "Car App", bundleId: "com.example.car", sourceMissing: true)
+        XCTAssertTrue(app.inMyApps)
+        XCTAssertFalse(app.monitorsUpdates)
+    }
+
+    func testTrackedRecordIdentityMatchesBundleVariant() {
+        let a = TrackedApp(repo: "", installed: "1.0", latest: nil, provider: .source,
+                           name: "App", bundleId: "com.example.app")
+        let b = TrackedApp(repo: "", installed: "2.0", latest: nil, provider: .ipa,
+                           name: "App Renamed", bundleId: "com.example.app")
+        let c = TrackedApp(repo: "", installed: "1.0", latest: nil, provider: .source,
+                           name: "App", bundleId: "com.example.app.other")
+        XCTAssertTrue(a.sameTrackedRecord(as: b))
+        XCTAssertFalse(a.sameTrackedRecord(as: c))
+        XCTAssertTrue(a.isDistinctVariant(from: c))
+    }
+
+    func testIsAppIPAFiltersTvOSAndTestBundles() {
+        XCTAssertTrue(isAppIPA("TubeHaus-2.7.0-ipad.ipa"))
+        XCTAssertFalse(isAppIPA("TubeHaus-2.7.0-appletv.ipa"))
+        XCTAssertFalse(isAppIPA("iCTRL-UITests.ipa"))
+        XCTAssertFalse(isAppIPA("AppTests.ipa"))
+    }
 }

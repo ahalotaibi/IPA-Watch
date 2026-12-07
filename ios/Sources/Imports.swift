@@ -16,11 +16,14 @@ func publicURL(_ input: String, base: URL? = nil) -> URL? {
 func isAppIPA(_ name: String) -> Bool {
     guard name.lowercased().hasSuffix(".ipa") else { return false }
     let stem = String(name.dropLast(4))
+    // Exclude test bundles and platform-specific builds that are not iPhone/iPad app IPAs.
     return stem.range(of: #"(?:ui[-_. ]?tests?|unit[-_. ]?tests?|test[-_. ]?runner|xctest)"#,
                       options: [.regularExpression, .caseInsensitive]) == nil &&
         stem.range(of: #"(?:^|[-_. ])(?:runner|tests?)(?=$|[-_. ])"#,
                    options: [.regularExpression, .caseInsensitive]) == nil &&
-        stem.range(of: #"Tests(?:Runner)?$"#, options: .regularExpression) == nil
+        stem.range(of: #"Tests(?:Runner)?$"#, options: .regularExpression) == nil &&
+        stem.range(of: #"(?:^|[-_. ])(?:tvos|appletv|apple[-_. ]?tv)(?=$|[-_. ])"#,
+                   options: [.regularExpression, .caseInsensitive]) == nil
 }
 
 func bulkRepositories(_ input: String) -> [String] {
