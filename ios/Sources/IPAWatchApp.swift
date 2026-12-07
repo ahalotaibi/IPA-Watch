@@ -1101,7 +1101,6 @@ final class WatchStore: ObservableObject {
             apps[index].sourceMissing = nil
             if apps[index].latest == nil {
                 apps[index].latest = entry.latest
-                apps[index].latestLabel = entry.latestLabel
             }
         }
         return entries.count
