@@ -109,7 +109,7 @@ final class IPAWatchUITests: XCTestCase {
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.2.0 (43)"
+        let expected = "1.2.0 (44)"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")
@@ -136,16 +136,16 @@ final class IPAWatchUITests: XCTestCase {
     func testFolderCreationAllLanguages() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let languages: [(code: String, locale: String, make: String, featured: String, tools: String, save: String, cancel: String)] = [
-            ("en", "en_US", "Make a Folder", "Featured apps", "Tools", "Save", "Cancel"),
-            ("ar", "ar_KW", "إنشاء مجلد", "أهم التطبيقات", "أدوات", "حفظ", "إلغاء"),
-            ("es", "es_ES", "Crear carpeta", "Aplicaciones destacadas", "Herramientas", "Guardar", "Cancelar"),
-            ("fr", "fr_FR", "Créer un dossier", "Applications en vedette", "Outils", "Enregistrer", "Annuler"),
-            ("de", "de_DE", "Ordner erstellen", "Empfohlene Apps", "Werkzeuge", "Speichern", "Abbrechen"),
-            ("ja", "ja_JP", "フォルダを作成", "注目のアプリ", "ツール", "保存", "キャンセル"),
-            ("ko", "ko_KR", "폴더 만들기", "추천 앱", "도구", "저장", "취소"),
-            ("hi", "hi_IN", "फ़ोल्डर बनाएँ", "दिखाए गए ऐप्स", "औजार", "सहेजें", "रद्द करें"),
-            ("ur", "ur_PK", "فولڈر بنائیں", "نمایاں ایپس", "اوزار", "محفوظ کریں", "منسوخ کریں")
+        let languages: [(code: String, locale: String, make: String, signing: String, tools: String, save: String, cancel: String)] = [
+            ("en", "en_US", "Make a Folder", "Sideload & Signing", "Tools", "Save", "Cancel"),
+            ("ar", "ar_KW", "إنشاء مجلد", "التثبيت والتوقيع", "أدوات", "حفظ", "إلغاء"),
+            ("es", "es_ES", "Crear carpeta", "Carga lateral y firma", "Herramientas", "Guardar", "Cancelar"),
+            ("fr", "fr_FR", "Créer un dossier", "Chargement latéral et signature", "Outils", "Enregistrer", "Annuler"),
+            ("de", "de_DE", "Ordner erstellen", "Seitenladen und Signieren", "Werkzeuge", "Speichern", "Abbrechen"),
+            ("ja", "ja_JP", "フォルダを作成", "サイドロードと署名", "ツール", "保存", "キャンセル"),
+            ("ko", "ko_KR", "폴더 만들기", "사이드로드 및 서명", "도구", "저장", "취소"),
+            ("hi", "hi_IN", "फ़ोल्डर बनाएँ", "साइडलोड और हस्ताक्षर", "औजार", "सहेजें", "रद्द करें"),
+            ("ur", "ur_PK", "فولڈر بنائیں", "سائڈ لوڈ اور دستخط کرنا", "اوزار", "محفوظ کریں", "منسوخ کریں")
         ]
         for (index, language) in languages.enumerated() {
             let name = "Folder 42 " + String(index + 1)
@@ -172,12 +172,12 @@ final class IPAWatchUITests: XCTestCase {
             let field = app.textFields["ipa-watch-folder-name"]
             XCTAssertTrue(field.waitForExistence(timeout: 8), language.code)
             XCTAssertTrue(app.navigationBars[language.make].waitForExistence(timeout: 5), language.code)
-            let featured = app.buttons["ipa-watch-folder-section-suggested-featured"]
+            let signing = app.buttons["ipa-watch-folder-section-suggested-signing"]
             let tools = app.buttons["ipa-watch-folder-section-suggested-tools"]
-            XCTAssertTrue(featured.waitForExistence(timeout: 5), language.code)
+            XCTAssertTrue(signing.waitForExistence(timeout: 5), language.code)
             reveal(tools, in: app)
             XCTAssertTrue(tools.waitForExistence(timeout: 5), language.code)
-            XCTAssertEqual(featured.label, language.featured, language.code)
+            XCTAssertEqual(signing.label, language.signing, language.code)
             XCTAssertEqual(tools.label, language.tools, language.code)
             let save = app.buttons["ipa-watch-folder-save"]
             let cancel = app.buttons["ipa-watch-folder-cancel"]
@@ -191,22 +191,22 @@ final class IPAWatchUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [keyboardGone], timeout: 5), .completed, language.code)
             let sideStore = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/sidestore"]
             let iTorrent = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/itorrent"]
-            reveal(sideStore, in: app)
-            sideStore.tap()
-            let sideStoreSelected = XCTNSPredicateExpectation(
-                predicate: NSPredicate { _, _ in sideStore.isSelected }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [sideStoreSelected], timeout: 5), .completed, language.code)
-            // Tools starts collapsed; opening the card must keep SideStore selected.
-            reveal(tools, in: app)
-            if !iTorrent.isHittable { tools.tap() }
+            // Tools is the first section for these fixtures and opens by default.
             reveal(iTorrent, in: app)
             iTorrent.tap()
             let iTorrentSelected = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in iTorrent.isSelected }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [iTorrentSelected], timeout: 5), .completed, language.code)
-            let sideStoreStillSelected = XCTNSPredicateExpectation(
+            reveal(signing, in: app)
+            signing.tap()
+            reveal(sideStore, in: app)
+            sideStore.tap()
+            let sideStoreSelected = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in sideStore.isSelected }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [sideStoreStillSelected], timeout: 5), .completed, language.code)
+            XCTAssertEqual(XCTWaiter.wait(for: [sideStoreSelected], timeout: 5), .completed, language.code)
+            // Selecting SideStore in Signing must keep iTorrent selected in Tools.
+            reveal(iTorrent, in: app, swipeTowardsTop: true)
+            XCTAssertTrue(iTorrent.isSelected, language.code)
             let pickerShot = XCTAttachment(screenshot: app.screenshot())
             pickerShot.name = "Folder-Picker-" + language.code
             pickerShot.lifetime = .keepAlways
@@ -705,10 +705,10 @@ final class IPAWatchUITests: XCTestCase {
         add(shot)
     }
 
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, swipeTowardsTop: Bool = false) {
         for _ in 0..<4 {
             if element.waitForExistence(timeout: 3) && element.isHittable { return }
-            app.swipeUp()
+            if swipeTowardsTop { app.swipeDown() } else { app.swipeUp() }
         }
         XCTAssertTrue(element.isHittable, "Could not reach \(element)")
     }
