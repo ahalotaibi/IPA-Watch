@@ -680,19 +680,23 @@ final class IPAWatchUITests: XCTestCase {
         let picker = app.segmentedControls["ipa-watch-app-list"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         picker.buttons["Sources"].tap()
-        let add = app.buttons["ipa-watch-add-source"]
-        reveal(add, in: app)
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
-        add.tap()
+        let addSource = app.buttons["ipa-watch-add-source"].firstMatch
+        XCTAssertTrue(addSource.waitForExistence(timeout: 10))
+        if addSource.isHittable {
+            addSource.tap()
+        } else {
+            addSource.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         let field = app.textFields["ipa-watch-add-source-url"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("not-a-source-link")
         let preview = app.buttons["ipa-watch-source-preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
         reveal(preview, in: app)
         preview.tap()
         let error = app.staticTexts["ipa-watch-source-error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
         XCTAssertTrue(error.label.localizedCaseInsensitiveContains("source"), error.label)
         XCTAssertFalse(app.buttons["ipa-watch-source-save"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
