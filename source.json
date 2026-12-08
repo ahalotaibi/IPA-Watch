@@ -19,6 +19,16 @@
       ],
       "versions": [
         {
+          "version": "1.3.0",
+          "buildVersion": "53",
+          "date": "2026-12-09",
+          "localizedDescription": "Track sideloaded apps with organized sources, in-app update checks, and a new Lighthouse theme.",
+          "downloadURL": "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.0/IPA-Watch-1.3.0-build-53-unsigned.ipa",
+          "size": 4144185,
+          "minOSVersion": "16.0",
+          "sha256": "9dd761bd4925bb8cad00e2a5ee219035ac92cbc7d48cb7fedbca15bf7b3c80fe"
+        },
+        {
           "version": "1.1.0",
           "buildVersion": "42",
           "date": "2026-12-06",
