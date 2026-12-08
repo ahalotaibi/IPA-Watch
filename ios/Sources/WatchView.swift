@@ -543,7 +543,6 @@ struct WatchView: View {
         ("Carlizu", "", "https://apps.apple.com/us/app/carlizu/id6818243651"),
         ("CastCar", "", "https://apps.apple.com/us/app/castcar-watch-everything/id6834363699"),
         ("CarScreen", "", "https://apps.apple.com/us/app/carscreen-video-iptv/id6824029240"),
-        ("CarScreen (TestFlight)", "", "https://testflight.apple.com/join/qhSC25jc"),
         ("APTV", "", "https://aptv.app"),
         ("Nuvio", "", "https://github.com/NuvioMedia/NuvioMobile"),
         ("MovieBoxPro", "com.xd.mbp31", "https://www.movieboxpro.app/ipa"),
@@ -573,7 +572,7 @@ struct WatchView: View {
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
-        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "CarScreen (TestFlight)", "APTV", "Nuvio"])
+        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
     ]
 
     private var suggestedAppsSection: some View {
@@ -769,8 +768,15 @@ struct WatchView: View {
             HStack {
                 Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Spacer()
-                Link("suggested-open-app-store", destination: url)
-                    .buttonStyle(.bordered)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Link("suggested-open-app-store", destination: url)
+                        .buttonStyle(.bordered)
+                    if name == "CarScreen",
+                       let beta = URL(string: "https://testflight.apple.com/join/qhSC25jc") {
+                        Link("TestFlight", destination: beta)
+                            .font(.caption)
+                    }
+                }
             }
         } else if let url = publicURL(source) {
             let repo = url.host == "github.com" ? repository(source) : nil

@@ -23,6 +23,24 @@ final class SourceCatalogTests: XCTestCase {
         XCTAssertFalse(apps.contains(where: \.inMyApps))
     }
 
+    func testMatchingCatalogEntriesNeverCrossSourcesOrVariants() throws {
+        let firstURL = try XCTUnwrap(URL(string: "https://example.com/source-a.json"))
+        let secondURL = try XCTUnwrap(URL(string: "https://example.com/source-b.json"))
+        let data = try catalogData(name: "Test", apps: [
+            entry(name: "Alpha", bundle: "com.example.alpha"),
+            entry(name: "Alpha Modified", bundle: "com.example.alpha")
+        ])
+        let first = try sourceApps(data, url: firstURL)
+        let second = try sourceApps(data, url: secondURL)
+        XCTAssertEqual(first.count, 2)
+        XCTAssertEqual(second.count, 2)
+        XCTAssertTrue(first[0].isSameCatalogEntry(as: first[0]))
+        XCTAssertFalse(first[0].isSameCatalogEntry(as: first[1]))
+        XCTAssertFalse(first[0].isSameCatalogEntry(as: second[0]))
+        XCTAssertTrue(first[0].sameTrackedRecord(as: second[0]))
+        XCTAssertFalse((first + second).contains(where: \.inMyApps))
+    }
+
     func testCatalogFileUsesTheFileNameAsItsIdentity() throws {
         let data = try catalogData(name: "Local Repo", apps: [entry(name: "Alpha", bundle: "com.example.alpha")])
         let apps = try sourceApps(data, filename: "My Repo.json")

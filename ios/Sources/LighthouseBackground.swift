@@ -15,7 +15,7 @@ final class LighthouseVideoLooper: ObservableObject {
             return
         }
         let item = AVPlayerItem(url: url)
-        let queuePlayer = AVQueuePlayer(playerItem: item)
+        let queuePlayer = AVQueuePlayer()
         queuePlayer.isMuted = true
         queuePlayer.actionAtItemEnd = .none
         queuePlayer.automaticallyWaitsToMinimizeStalling = false

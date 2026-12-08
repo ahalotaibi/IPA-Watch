@@ -1038,7 +1038,9 @@ test('web catalog groups place tool and featured apps in the intended folders wi
   for (const [name, id] of [['CastCar', '6834363699'], ['Carlizu', '6818243651'], ['CarScreen', '6824029240']]) {
     assert.ok(app.includes("['" + name + "', ['App Store', 'https://apps.apple.com/app/id" + id + "']]"));
   }
-  assert.match(app, /\['CarScreen \(TestFlight\)', \['TestFlight', 'https:\/\/testflight\.apple\.com\/join\/qhSC25jc'\]\]/);
+  assert.equal((group('entertainment').match(/'CarScreen'/g) ?? []).length, 1);
+  assert.doesNotMatch(group('entertainment'), /CarScreen \(TestFlight\)/);
+  assert.match(app, /name === 'CarScreen' \? \['TestFlight', 'https:\/\/testflight\.apple\.com\/join\/qhSC25jc'\]/);
   assert.match(app, /\['APTV', \['Website', 'https:\/\/aptv\.app\/'\]\]/);
   assert.match(app, /suggestedReferences\.get\(name\)/);
   const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');

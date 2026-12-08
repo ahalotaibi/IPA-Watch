@@ -115,6 +115,13 @@ struct TrackedApp: Identifiable, Codable {
         }
     }
 
+    func isSameCatalogEntry(as other: TrackedApp) -> Bool {
+        guard kind == .source, other.kind == .source,
+              let group = catalogGroup, group == other.catalogGroup,
+              let variant = catalogVariant else { return false }
+        return variant == other.catalogVariant
+    }
+
     func sameTrackedRecord(as other: TrackedApp) -> Bool {
         if !id.isEmpty && id == other.id { return true }
         if let left = trackedRecordID, let right = other.trackedRecordID { return left == right }

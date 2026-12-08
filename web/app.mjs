@@ -192,7 +192,7 @@ const folderGroupNames = [
   ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent', 'VidGrab', 'Mori']],
   ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'Zeus', 'ESign Reborn', 'Husk']],
   ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
-  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'CarScreen (TestFlight)', 'APTV', 'Nuvio']]
+  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio']]
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
@@ -201,7 +201,6 @@ const suggestedReferences = new Map([
   ['Carlizu', ['App Store', 'https://apps.apple.com/app/id6818243651']],
   ['CastCar', ['App Store', 'https://apps.apple.com/app/id6834363699']],
   ['CarScreen', ['App Store', 'https://apps.apple.com/app/id6824029240']],
-  ['CarScreen (TestFlight)', ['TestFlight', 'https://testflight.apple.com/join/qhSC25jc']],
   ['APTV', ['Website', 'https://aptv.app/']]
 ]);
 function renderSuggestedReferences() {
@@ -220,10 +219,11 @@ function renderSuggestedReferences() {
       const row = document.createElement('li');
       row.textContent = name === 'WQFiles' ? 'WQ Files' : name;
       const reference = suggestedReferences.get(name);
-      if (reference) {
+      const betaReference = name === 'CarScreen' ? ['TestFlight', 'https://testflight.apple.com/join/qhSC25jc'] : null;
+      for (const [label, href] of [reference, betaReference].filter(Boolean)) {
         const link = document.createElement('a');
-        link.href = reference[1];
-        link.textContent = reference[0];
+        link.href = href;
+        link.textContent = label;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         row.append(' · ', link);

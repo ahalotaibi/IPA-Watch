@@ -1146,11 +1146,9 @@ final class WatchStore: ObservableObject {
 
     private func mergeSource(_ entries: [TrackedApp]) -> Int {
         for entry in entries {
-            let sameRecord = apps.firstIndex { $0.sameTrackedRecord(as: entry) }
-            let sameVariant = sameRecord ?? apps.firstIndex {
-                $0.kind == .source && $0.catalogVariant == entry.catalogVariant &&
-                    $0.catalogGroup == entry.catalogGroup
-            }
+            // A catalog import may refresh its own copy, not relink a tracked
+            // app or move an identically named app out of a different source.
+            let sameVariant = apps.firstIndex { $0.isSameCatalogEntry(as: entry) }
             guard let index = sameVariant else {
                 var incoming = entry
                 // Catalog entries are available to add; do not auto-add them to My Apps.
