@@ -372,3 +372,8 @@
 "theme-neon-horizon" = "サイバーパンクの地平線";
 "theme-snow" = "雪";
 "theme-lighthouse" = "灯台";
+
+"lighthouse-accent" = "灯台のアクセントカラー";
+"lighthouse-accent-gold" = "ゴールド";
+"lighthouse-accent-blue" = "ライトブルー";
+"catalog-app-not-found" = "このソースに該当するアプリまたはそのバージョンがありません。";

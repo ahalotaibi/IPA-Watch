@@ -43,6 +43,7 @@ struct WatchView: View {
     @AppStorage("ipa-watch-palette") private var auroraPalette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
     @AppStorage("ipa-watch-theme") private var themeSelection = ""
+    @AppStorage("ipa-watch-lighthouse-accent") private var lighthouseAccentChoice = LighthouseAccent.gold
     @AppStorage(WatchLanguage.preference) private var languageChoice = ""
 
     private var theme: WatchTheme { Self.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
@@ -54,6 +55,28 @@ struct WatchView: View {
         case .system, .aurora: auroraPalette
         }
     }
+
+    private enum LighthouseAccent: String {
+        case gold, blue
+
+        var color: Color {
+            self == .gold ? Color(red: 1, green: 0.85, blue: 0.35)
+                : Color(red: 0.53, green: 0.81, blue: 1)
+        }
+
+        var glass: Color {
+            // Dark tinted glass: a small accent contribution preserves readability.
+            self == .gold ? Color(red: 0.136, green: 0.148, blue: 0.134)
+                : Color(red: 0.089, green: 0.144, blue: 0.199)
+        }
+    }
+
+    private var themeAccent: Color {
+        if theme == .lighthouse { return lighthouseAccentChoice.color }
+        return usesCustomTheme ? palette.accent : .accentColor
+    }
+
+    private var lighthouseInk: Color { Color(red: 0.96, green: 0.95, blue: 0.92) }
 
     static func resolveTheme(selection: String, legacyAuroraEnabled: Bool) -> WatchTheme {
         // Migrate retired themes only; keep Aurora/Snow/System and other valid presets.
@@ -216,7 +239,7 @@ struct WatchView: View {
                 saveAppFolders(folders)
             }
         }
-        .tint(usesCustomTheme ? palette.accent : .accentColor)
+        .tint(themeAccent)
         .preferredColorScheme(usesCustomTheme ? .dark : nil)
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
@@ -658,7 +681,7 @@ struct WatchView: View {
 
     private func suggestedFilter(_ title: String, value: String?) -> some View {
         let selected = selectedSuggestedGroup == value
-        let accent = usesCustomTheme ? palette.accent : Color.accentColor
+        let accent = themeAccent
         return Button {
             selectedSuggestedGroup = value
             closedSuggestedSearchGroups.removeAll()
@@ -677,7 +700,7 @@ struct WatchView: View {
 
     private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> some View {
         let expanded = searching ? !closedSuggestedSearchGroups.contains(title) : openSuggestedGroups.contains(title)
-        let accent = usesCustomTheme ? palette.accent : Color.accentColor
+        let accent = themeAccent
         let glow = usesCustomTheme ? palette.secondary : accent
         let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
                       "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
@@ -750,7 +773,7 @@ struct WatchView: View {
         let repo = repository(source) ?? ""
         let iconURL = suggestedCatalogIcons[name].flatMap { publicURL($0) }
             ?? TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL
-        let accent = usesCustomTheme ? palette.accent : Color.accentColor
+        let accent = themeAccent
         return ZStack {
             RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.14))
             Image(systemName: "app").font(.system(size: 15, weight: .semibold)).foregroundStyle(accent)
@@ -925,6 +948,11 @@ struct WatchView: View {
                                 Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
                             }
                         }.accessibilityIdentifier("ipa-watch-aurora-color-picker")
+                    } else if theme == .lighthouse {
+                        Picker("lighthouse-accent", selection: $lighthouseAccentChoice) {
+                            Text("lighthouse-accent-gold").tag(LighthouseAccent.gold)
+                            Text("lighthouse-accent-blue").tag(LighthouseAccent.blue)
+                        }.accessibilityIdentifier("ipa-watch-lighthouse-accent-picker")
                     }
                 } header: {
                     HStack(spacing: 0) {
@@ -1029,7 +1057,9 @@ struct WatchView: View {
 
     private var cardBackground: Color? {
         guard usesCustomTheme else { return nil }
-        return reduceTransparency ? palette.card : palette.card.opacity(0.56)
+        if reduceTransparency { return palette.card }
+        if theme == .lighthouse { return lighthouseAccentChoice.glass.opacity(0.55) }
+        return palette.card.opacity(0.56)
     }
 
     private var appVersionDisplay: String {
@@ -1801,7 +1831,7 @@ struct WatchView: View {
 
     private func folderPickerSection(_ title: String, apps: [TrackedApp], searching: Bool) -> some View {
         let expanded = searching ? !closedFolderSearchGroups.contains(title) : openFolderGroups.contains(title)
-        let accent = usesCustomTheme ? palette.accent : Color.accentColor
+        let accent = themeAccent
         let glow = usesCustomTheme ? palette.secondary : accent
         let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
                       "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
@@ -2147,7 +2177,7 @@ struct WatchView: View {
             HStack(alignment: .top, spacing: 12) {
                 AppIcon(app: app)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(app.displayName).font(.headline)
+                    Text(app.displayName).font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
                     if let release = app.release, !app.isInstalled,
                        let label = release.verifiedPackage?.label ?? (app.kind == .github ? nil : release.versionLabel) {
                         Text(label).font(.caption.monospacedDigit())
@@ -2198,9 +2228,21 @@ struct WatchView: View {
                     .buttonStyle(.borderless)
             }
             Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
-            if let identity = app.kind == .github ? app.repo : app.bundleId, !identity.isEmpty {
-                Text(identity).font(.caption).foregroundStyle(.secondary)
+            if app.kind == .github, !app.repo.isEmpty {
+                Text(app.repo).font(.caption).foregroundStyle(.secondary)
             }
+            LabeledContent("ai-bundle-id") {
+                if let bundleID = app.bundleId, !bundleID.isEmpty {
+                    Text(verbatim: bundleID)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .environment(\.layoutDirection, .leftToRight)
+                } else {
+                    Text("unknown-version").foregroundStyle(.secondary)
+                }
+            }
+            .foregroundStyle(theme == .lighthouse ? lighthouseInk : .primary)
+            .accessibilityIdentifier("ipa-watch-app-bundle-id")
             if app.canCheck {
                 Toggle("monitor-app", isOn: Binding(
                     get: { store.apps.first { $0.id == app.id }?.monitorsUpdates ?? false },
@@ -2250,7 +2292,7 @@ struct WatchView: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            Text("update-source-heading").font(.headline)
+            Text("update-source-heading").font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
             if app.canCheck {
                 let expanded = openUpdateSources.contains(app.id)
                 Button {
@@ -2331,7 +2373,7 @@ struct WatchView: View {
         .overlay {
             if usesCustomTheme {
                 shape.strokeBorder(
-                    LinearGradient(colors: [palette.accent.opacity(0.48), palette.secondary.opacity(0.35)],
+                    LinearGradient(colors: [themeAccent.opacity(theme == .lighthouse ? 0.19 : 0.48), palette.secondary.opacity(theme == .lighthouse ? 0.12 : 0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 1
                 )

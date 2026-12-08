@@ -372,3 +372,8 @@
 "theme-neon-horizon" = "साइबरपंक क्षितिज";
 "theme-snow" = "बर्फ़";
 "theme-lighthouse" = "लाइटहाउस";
+
+"lighthouse-accent" = "लाइटहाउस का रंग";
+"lighthouse-accent-gold" = "सुनहरा";
+"lighthouse-accent-blue" = "हल्का नीला";
+"catalog-app-not-found" = "इस स्रोत में मेल खाने वाला ऐप या उसका संस्करण नहीं है।";

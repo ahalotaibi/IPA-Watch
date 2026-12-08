@@ -433,3 +433,8 @@
 "theme-neon-horizon" = "Cyberpunk Horizon";
 "theme-snow" = "Snow";
 "theme-lighthouse" = "Lighthouse";
+
+"lighthouse-accent" = "Lighthouse accent";
+"lighthouse-accent-gold" = "Gold";
+"lighthouse-accent-blue" = "Light blue";
+"catalog-app-not-found" = "This source does not list the matching app or version.";

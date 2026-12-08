@@ -372,3 +372,8 @@
 "theme-neon-horizon" = "Horizonte cyberpunk";
 "theme-snow" = "Nieve";
 "theme-lighthouse" = "Faro";
+
+"lighthouse-accent" = "Color de acento del faro";
+"lighthouse-accent-gold" = "Dorado";
+"lighthouse-accent-blue" = "Azul claro";
+"catalog-app-not-found" = "Esta fuente no incluye la aplicación correspondiente o su versión.";

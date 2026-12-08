@@ -372,3 +372,8 @@
 "theme-neon-horizon" = "سائبر پنک افق";
 "theme-snow" = "برف";
 "theme-lighthouse" = "منارہ";
+
+"lighthouse-accent" = "لائٹ ہاؤس کا نمایاں رنگ";
+"lighthouse-accent-gold" = "سنہری";
+"lighthouse-accent-blue" = "ہلکا نیلا";
+"catalog-app-not-found" = "اس ذریعے میں متعلقہ ایپ یا اس کا ورژن دستیاب نہیں۔";

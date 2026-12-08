@@ -1321,6 +1321,7 @@ final class WatchStore: ObservableObject {
         var sourceMetadata: TrackedApp?
         var websiteMetadata: WebsiteRelease?
         var websiteUnavailable = false
+        var catalogError: String?
         if let url = app.sourceURL, app.kind == .website {
             do { websiteMetadata = try await websites.check(url, direct: app.websiteDirect == true, refresh: refresh) }
             catch { websiteUnavailable = true }
@@ -1349,8 +1350,14 @@ final class WatchStore: ObservableObject {
                         catch { verificationError = ipaVerificationReason(error) }
                     }
                     result = ReleaseResult(release: release)
-                } else { result = ReleaseResult(warning: .missing) }
-            } catch { result = ReleaseResult(warning: .failed) }
+                } else {
+                    catalogError = "catalog-app-not-found"
+                    result = ReleaseResult()
+                }
+            } catch {
+                catalogError = "source-unavailable"
+                result = ReleaseResult()
+            }
         } else {
             var checked = await client.check(app.repo, cached: app.latest, feed: app.feed,
                                              channel: app.selectedChannel, refresh: refresh)
@@ -1435,7 +1442,7 @@ final class WatchStore: ObservableObject {
         let packageError = errors[id]
         let unavailable = websiteUnavailable ? (app.isAppStoreSource ? "app-store-unavailable" : "website-unavailable") :
             websiteMetadata.map { $0.version == nil } == true ? "website-unknown" : result.warning?.rawValue
-        errors[id] = packageError ?? verificationError ?? unavailable
+        errors[id] = packageError ?? verificationError ?? catalogError ?? unavailable
         if errors[id] == nil, checkReviewReason(apps[index]) == nil,
            let checked = (result.release ?? result.feed)?.checked ?? websiteMetadata?.checked,
            lastSuccessfulCheck.map({ $0 < checked }) ?? true {

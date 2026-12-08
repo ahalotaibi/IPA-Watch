@@ -372,3 +372,8 @@
 "theme-neon-horizon" = "Cyberpunk-Horizont";
 "theme-snow" = "Schnee";
 "theme-lighthouse" = "Leuchtturm";
+
+"lighthouse-accent" = "Leuchtturm-Akzent";
+"lighthouse-accent-gold" = "Gold";
+"lighthouse-accent-blue" = "Hellblau";
+"catalog-app-not-found" = "Diese Quelle enthält weder die passende App noch deren Version.";

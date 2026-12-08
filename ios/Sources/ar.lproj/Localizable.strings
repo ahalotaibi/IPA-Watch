@@ -435,3 +435,8 @@
 "theme-neon-horizon" = "أفق سايبربانك";
 "theme-snow" = "ثلج";
 "theme-lighthouse" = "المنارة";
+
+"lighthouse-accent" = "لون تمييز المنارة";
+"lighthouse-accent-gold" = "ذهبي";
+"lighthouse-accent-blue" = "أزرق فاتح";
+"catalog-app-not-found" = "المصدر لا يحتوي على التطبيق المطابق أو إصداره.";

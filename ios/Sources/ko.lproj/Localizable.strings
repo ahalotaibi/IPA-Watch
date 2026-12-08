@@ -372,3 +372,8 @@
 "theme-neon-horizon" = "사이버펑크 지평선";
 "theme-snow" = "눈";
 "theme-lighthouse" = "등대";
+
+"lighthouse-accent" = "등대 강조 색상";
+"lighthouse-accent-gold" = "골드";
+"lighthouse-accent-blue" = "하늘색";
+"catalog-app-not-found" = "이 출처에 일치하는 앱 또는 버전이 없습니다.";
