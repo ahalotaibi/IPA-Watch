@@ -177,7 +177,9 @@ struct WatchView: View {
             }
         }
         .background {
-            if usesCustomTheme { palette.base.ignoresSafeArea() }
+            // Lighthouse is rendered behind the whole app. An opaque base
+            // here would cover it in every tab and make the picker look broken.
+            if usesCustomTheme && theme != .lighthouse { palette.base.ignoresSafeArea() }
         }
         .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
             // Keep folder membership for any saved record, even if it is temporarily
@@ -992,7 +994,8 @@ struct WatchView: View {
 
     private var navigationBarBackground: Color {
         // Use the same theme surface as the page so top/bottom bars don't form dark slabs.
-        usesCustomTheme ? palette.base.opacity(reduceTransparency ? 1 : 0.96)
+        if theme == .lighthouse && !reduceTransparency { return palette.base.opacity(0.40) }
+        return usesCustomTheme ? palette.base.opacity(reduceTransparency ? 1 : 0.96)
             : Color(uiColor: .systemBackground)
     }
 
@@ -1002,7 +1005,8 @@ struct WatchView: View {
     private var themeBarBackground: some View {
         if usesCustomTheme {
             // Same palette as page background so bars feel connected (no dark slab).
-            LinearGradient(colors: [palette.base.opacity(reduceTransparency ? 1 : 0.94), palette.bar.opacity(reduceTransparency ? 1 : 0.94)],
+            let opacity: Double = reduceTransparency ? 1 : (theme == .lighthouse ? 0.48 : 0.94)
+            LinearGradient(colors: [palette.base.opacity(opacity), palette.bar.opacity(opacity)],
                            startPoint: .top, endPoint: .bottom)
         } else {
             Color(.systemGroupedBackground)

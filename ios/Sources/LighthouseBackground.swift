@@ -40,23 +40,24 @@ struct LighthouseBackground: View {
     @StateObject private var looper = LighthouseVideoLooper.shared
 
     var body: some View {
-        ZStack {
-            // Deep night-sea base keeps a stable background when video is unavailable.
-            Color(red: 0.02, green: 0.035, blue: 0.06)
-            Image("lighthouse-background")
-                .resizable()
-                .scaledToFill()
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        GeometryReader { geometry in
+            ZStack {
+                // Keep the still visible under the video, including in Reduce Motion.
+                Color(red: 0.02, green: 0.035, blue: 0.06)
+                Image("lighthouse-background")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
 
-            if !reduceMotion, looper.isReady {
-                LighthouseVideoLayer(player: looper.player)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .opacity(scenePhase == .active ? 1 : 0)
+                if !reduceMotion, looper.isReady {
+                    LighthouseVideoLayer(player: looper.player)
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .opacity(scenePhase == .active ? 1 : 0)
+                }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

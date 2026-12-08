@@ -136,6 +136,7 @@ final class IPAWatchUITests: XCTestCase {
         var deepBluePixels = 0
         var warmHighlightPixels = 0
         var sampled = 0
+        var seaBlueLevels = [Int]()
         for x in [0.028, 0.972] {
             for y in stride(from: 0.31, through: 0.73, by: 0.035) {
                 let bounds = CGRect(x: Int(x * Double(image.width)), y: Int(y * Double(image.height)),
@@ -153,9 +154,12 @@ final class IPAWatchUITests: XCTestCase {
                 }
                 guard drawn else { continue }
                 sampled += 1
-                // Deep night sea: blue channel dominant, low red, low overall brightness
-                if pixel[2] > pixel[0] + 20 && pixel[2] > pixel[1] + 10 && pixel[2] < 120 {
+                // The shipped photo has a muted cyan sea (green and blue are
+                // close), not the saturated blues of the old mockup.
+                let (red, green, blue) = (Int(pixel[0]), Int(pixel[1]), Int(pixel[2]))
+                if blue >= red + 9 && green >= red + 6 && (12...145).contains(blue) {
                     deepBluePixels += 1
+                    seaBlueLevels.append(blue)
                 }
                 // Warm lighthouse beam highlights: red+green high (amber/yellow), blue lower
                 if pixel[0] > 100 && pixel[1] > 80 && pixel[0] > pixel[2] && pixel[1] > pixel[2] {
@@ -165,6 +169,8 @@ final class IPAWatchUITests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(sampled, 20, name)
         XCTAssertGreaterThanOrEqual(deepBluePixels, 8, "\(name): expected deep night sea blues, found \(deepBluePixels)/\(sampled)")
+        XCTAssertGreaterThanOrEqual((seaBlueLevels.max() ?? 0) - (seaBlueLevels.min() ?? 0), 14,
+                                    "\(name): a flat palette fill must not pass as the photo")
         // Warm highlights may be intermittent due to sweeping beam animation; log but don't require minimum
         print("\(name): deepBlue=\(deepBluePixels), warmHighlights=\(warmHighlightPixels), sampled=\(sampled)")
     }
