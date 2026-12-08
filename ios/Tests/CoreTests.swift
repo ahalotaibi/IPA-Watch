@@ -1,7 +1,61 @@
 import XCTest
+import SwiftUI
+import UIKit
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testWatchThemeIncludesLighthouse() {
+        let themes = WatchTheme.allCases
+        XCTAssertTrue(themes.contains(.lighthouse), "WatchTheme should include lighthouse case")
+        XCTAssertEqual(themes, [.system, .aurora, .snow, .lighthouse])
+        XCTAssertEqual(WatchTheme.lighthouse.rawValue, "lighthouse")
+    }
+
+    func testLighthousePaletteColors() {
+        let palette = AuroraPalette.lighthouse
+        func colorComponents(_ color: Color) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+            let uiColor = UIColor(color)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return (r, g, b, a)
+        }
+        let accent = colorComponents(palette.accent)
+        XCTAssertEqual(accent.r, 1.0, accuracy: 0.01)
+        XCTAssertEqual(accent.g, 0.85, accuracy: 0.01)
+        XCTAssertEqual(accent.b, 0.35, accuracy: 0.01)
+        let secondary = colorComponents(palette.secondary)
+        XCTAssertEqual(secondary.r, 0.45, accuracy: 0.01)
+        XCTAssertEqual(secondary.g, 0.65, accuracy: 0.01)
+        XCTAssertEqual(secondary.b, 0.85, accuracy: 0.01)
+        let base = colorComponents(palette.base)
+        XCTAssertEqual(base.r, 0.02, accuracy: 0.01)
+        XCTAssertEqual(base.g, 0.035, accuracy: 0.01)
+        XCTAssertEqual(base.b, 0.06, accuracy: 0.01)
+        let card = colorComponents(palette.card)
+        XCTAssertEqual(card.r, 0.04, accuracy: 0.01)
+        XCTAssertEqual(card.g, 0.07, accuracy: 0.01)
+        XCTAssertEqual(card.b, 0.11, accuracy: 0.01)
+        let bar = colorComponents(palette.bar)
+        XCTAssertEqual(bar.r, 0.03, accuracy: 0.01)
+        XCTAssertEqual(bar.g, 0.055, accuracy: 0.01)
+        XCTAssertEqual(bar.b, 0.09, accuracy: 0.01)
+    }
+
+    func testRetiredThemesMigrateToAuroraButKeepSnowAndAuroraDistinct() {
+        XCTAssertEqual(WatchView.resolveTheme(selection: "cyberpunk", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "midnightHalo", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "neonNightRoad", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "neonPulse", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "neonHorizon", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "aurora", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "snow", legacyAuroraEnabled: false), .snow)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "lighthouse", legacyAuroraEnabled: false), .lighthouse)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "system", legacyAuroraEnabled: true), .system)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "unknown", legacyAuroraEnabled: true), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "unknown", legacyAuroraEnabled: false), .system)
+        XCTAssertNotEqual(WatchTheme.aurora.rawValue, WatchTheme.snow.rawValue)
+    }
+
     func testLanguageSelectionAndWritingDirection() {
         let codes = ["en", "ar", "es", "fr", "de", "ja", "ko", "hi", "ur"]
         XCTAssertEqual(WatchLanguage.allCases.map(\.rawValue), codes)

@@ -360,6 +360,15 @@
 "source-name" = "Nombre de la fuente";
 "source-program-count" = "Apps en el catálogo";
 "add-source-save" = "Guardar fuente";
+"paste-sources" = "Pegar varias fuentes";
+"paste-sources-help" = "Una URL de catálogo por línea. Cada una se comprueba por separado, los duplicados se omiten y nada se sigue automáticamente.";
+"import-sources" = "Validar y guardar fuentes";
+"sources-saved-count" = "%lld fuentes guardadas";
+"sources-skipped-count" = "%lld duplicados omitidos";
+"sources-failed-count" = "%lld fuentes fallidas";
+"sources-saved" = "Fuentes guardadas. Sus apps aparecen en Fuentes; ninguna se añadió a Mis apps.";
+"sources-none" = "No se pudo guardar ninguna fuente.";
 "theme-neon-pulse" = "Camino neón nocturno";
 "theme-neon-horizon" = "Horizonte cyberpunk";
 "theme-snow" = "Nieve";
+"theme-lighthouse" = "Faro";

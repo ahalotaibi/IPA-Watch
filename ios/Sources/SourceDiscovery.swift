@@ -70,12 +70,12 @@ final class SourceDiscovery {
         "com.husk.app": Known(name: "husk", catalog: "https://itslevii.dev/repo.json"),
         "com.mori.downloader": Known(name: "mori", repo: "coflyn/mori"),
         "app.stremioorigin.ios": Known(name: "stremioorigin", repo: "stremio-origin/ios"),
-        "com.xd.mbp31": Known(name: "movieboxpro", website: "https://www.movieboxpro.app/ipa"),
         "com.carcanvas.wq": Known(name: "carcanvas", catalog: "https://linkpass888.github.io/Sideload/source.json"),
         "com.ry0.ryp0": Known(name: "ryp0", repo: "sami-wali/ryp0"),
         "com.kuschqin.madeira.steamui": Known(name: "ideck", repo: "kuscholar/ideck"),
         "app.ish.ish": Known(name: "ish", repo: "ish-app/ish"),
-        "com.stremio.pal": Known(name: "stremio", catalog: stremio)
+        "com.stremio.pal": Known(name: "stremio", catalog: stremio),
+        "app.reiko.zeus": Known(name: "zeus", catalog: "https://repo.getzeus.app/")
     ]
 
     private struct Repository: Codable {
@@ -195,7 +195,7 @@ final class SourceDiscovery {
 
     private func inspect(_ url: URL, app: TrackedApp, catalogs: SourceClient, websites: WebsiteClient) async -> [DiscoveryCandidate] {
         let direct = url.pathExtension.lowercased() == "ipa"
-        if !direct && url.absoluteString != Self.published["com.xd.mbp31"]?.website {
+        if !direct {
             let matches = (try? await catalogs.read(url))?.compactMap { catalogCandidate($0, for: app) } ?? []
             if url.absoluteString == Self.stremio {
                 var validated: [DiscoveryCandidate] = []
@@ -313,6 +313,11 @@ final class SourceDiscovery {
         let known = storedIdentity?.name == name ? storedIdentity : nil
         if !manual.isEmpty && manualRepo == nil {
             guard let url = publicURL(manual) else { return [] }
+            // Repo bundle/id verification is not available here; accept only official catalog matches.
+            if url.host?.lowercased() == "repo.getzeus.app" {
+                let matches = await inspect(url, app: app, catalogs: catalogs, websites: websites)
+                return matches.filter { $0.bundleID?.lowercased() == "app.reiko.zeus" }
+            }
             return await inspect(url, app: app, catalogs: catalogs, websites: websites)
         }
         var results: [DiscoveryCandidate] = []

@@ -13,6 +13,17 @@ func publicURL(_ input: String, base: URL? = nil) -> URL? {
     return url
 }
 
+/// One catalog URL per line, deduplicated after normalization. Each URL is
+/// validated independently so one bad line cannot block the rest.
+func bulkSourceURLs(_ input: String) -> [URL] {
+    var seen: Set<String> = []
+    return input.components(separatedBy: .newlines).compactMap { line in
+        guard let url = publicURL(line.trimmingCharacters(in: .whitespacesAndNewlines)),
+              seen.insert(url.absoluteString).inserted else { return nil }
+        return url
+    }
+}
+
 func isAppIPA(_ name: String) -> Bool {
     guard name.lowercased().hasSuffix(".ipa") else { return false }
     let stem = String(name.dropLast(4))

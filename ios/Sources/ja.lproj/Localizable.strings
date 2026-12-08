@@ -360,6 +360,15 @@
 "source-name" = "ソース名";
 "source-program-count" = "カタログ内のアプリ";
 "add-source-save" = "ソースを保存";
+"paste-sources" = "複数のソースを貼り付け";
+"paste-sources-help" = "1行に1つのカタログURL。それぞれ個別に確認し、重複はスキップされ、自動的に追跡されるものはありません。";
+"import-sources" = "ソースを確認して保存";
+"sources-saved-count" = "%lld 件のソースを保存しました";
+"sources-skipped-count" = "%lld 件の重複をスキップしました";
+"sources-failed-count" = "%lld 件のソースに失敗しました";
+"sources-saved" = "ソースを保存しました。アプリは「ソース」に表示され、「マイアプリ」には追加されていません。";
+"sources-none" = "ソースを保存できませんでした。";
 "theme-neon-pulse" = "ネオン夜景の道";
 "theme-neon-horizon" = "サイバーパンクの地平線";
 "theme-snow" = "雪";
+"theme-lighthouse" = "灯台";

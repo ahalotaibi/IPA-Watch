@@ -360,6 +360,15 @@
 "source-name" = "स्रोत का नाम";
 "source-program-count" = "कैटलॉग में ऐप्स";
 "add-source-save" = "स्रोत सहेजें";
+"paste-sources" = "कई स्रोत चिपकाएँ";
+"paste-sources-help" = "प्रति पंक्ति एक कैटलॉग URL। हर एक अलग जाँचा जाता है, डुप्लिकेट छोड़े जाते हैं, और कुछ भी अपने आप ट्रैक नहीं होता।";
+"import-sources" = "स्रोत जाँचें और सहेजें";
+"sources-saved-count" = "%lld स्रोत सहेजे गए";
+"sources-skipped-count" = "%lld डुप्लिकेट छोड़े गए";
+"sources-failed-count" = "%lld स्रोत विफल";
+"sources-saved" = "स्रोत सहेजे गए। उनके ऐप्स स्रोत में दिखते हैं; कोई भी मेरे ऐप्स में नहीं जोड़ा गया।";
+"sources-none" = "कोई स्रोत सहेजा नहीं जा सका।";
 "theme-neon-pulse" = "नियॉन नाइट रोड";
 "theme-neon-horizon" = "साइबरपंक क्षितिज";
 "theme-snow" = "बर्फ़";
+"theme-lighthouse" = "लाइटहाउस";

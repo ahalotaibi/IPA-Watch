@@ -423,6 +423,15 @@
 "source-name" = "اسم المصدر";
 "source-program-count" = "التطبيقات في الكتالوج";
 "add-source-save" = "حفظ المصدر";
+"paste-sources" = "لصق عدة مصادر";
+"paste-sources-help" = "رابط كتالوج في كل سطر. يتم فحص كل رابط على حدة، وتُتجاهل التكرارات، ولا تتم متابعة أي تطبيق تلقائيًا.";
+"import-sources" = "تحقّق من المصادر واحفظها";
+"sources-saved-count" = "تم حفظ %lld مصادر";
+"sources-skipped-count" = "تم تجاهل %lld تكرارات";
+"sources-failed-count" = "فشل %lld مصادر";
+"sources-saved" = "تم حفظ المصادر. تطبيقاتها ظاهرة في «المصادر» وما أضيف أي منها إلى «تطبيقاتي».";
+"sources-none" = "تعذّر حفظ أي مصدر.";
 "theme-neon-pulse" = "طريق النيون الليلي";
 "theme-neon-horizon" = "أفق سايبربانك";
 "theme-snow" = "ثلج";
+"theme-lighthouse" = "المنارة";

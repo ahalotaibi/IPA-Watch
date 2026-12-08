@@ -3,7 +3,7 @@ import { buildNumber, isInstalled, installationStatus, mergeInventory, normalize
   sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, readInventory, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
-import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
+import { appKey, appName, bulkRepositories, bulkSourceURLs, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
 import { CatalogError, readCatalog, readCatalogFile } from './catalogs.mjs';
 import { inspectIPA } from './ipa.mjs';
 import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
@@ -16,6 +16,13 @@ import { appVersionDisplay } from './version.mjs';
 
 const languages = new Set(['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur']);
 const rtlLanguages = new Set(['ar', 'ur']);
+const themes = new Set(['aurora', 'snow', 'lighthouse', 'orange', 'cyan', 'black']);
+const retiredThemes = new Set(['midnight-halo', 'neon-pulse', 'neon-horizon', 'sunset', 'cyberpunk', 'neonNightRoad']);
+function normalizeTheme(value) {
+  if (themes.has(value)) return value;
+  if (retiredThemes.has(value)) return 'aurora';
+  return 'aurora';
+}
 const extras = {
   en: {
     language: 'Language', editSource: 'Edit Source', needsSetup: 'Needs setup', githubAuthenticated: 'GitHub authenticated',
@@ -23,7 +30,8 @@ const extras = {
     checkedProgress: 'Checked {current} apps · {total} updates', checkSuccessCount: 'Successful checks: {count}',
     checkAvailableCount: 'Available updates: {count}', checkFailedCount: 'Could not verify: {count}',
     sourceChannel: 'Provided by source', retryCheck: 'Retry', sourceProgramCount: '{count} apps in this catalog',
-    iTorrentUnverified: 'The iTorrent release could not be matched to the official catalog. Check the source and app variant, then retry.'
+    iTorrentUnverified: 'The iTorrent release could not be matched to the official catalog. Check the source and app variant, then retry.',
+    bulkSourceURLs: 'Catalog URLs, one per line', bulkSourceAdd: 'Import catalogs', bulkSourceResult: 'Catalog import results'
   },
   ar: {
     language: 'اللغة', editSource: 'عدّل المصدر', needsSetup: 'يحتاج تجهيز', githubAuthenticated: 'تم التحقق من GitHub',
@@ -31,7 +39,8 @@ const extras = {
     checkedProgress: 'تم فحص {current} تطبيق · {total} تحديث', checkSuccessCount: 'عمليات الفحص الناجحة: {count}',
     checkAvailableCount: 'التحديثات المتاحة: {count}', checkFailedCount: 'تعذّر التحقق: {count}',
     sourceChannel: 'يحددها المصدر', retryCheck: 'أعد الفحص', sourceProgramCount: '{count} تطبيق في هذا الكتالوج',
-    iTorrentUnverified: 'تعذّرت مطابقة إصدار iTorrent مع الكتالوج الرسمي. تأكد من المصدر ونسخة التطبيق وأعد الفحص.'
+    iTorrentUnverified: 'تعذّرت مطابقة إصدار iTorrent مع الكتالوج الرسمي. تأكد من المصدر ونسخة التطبيق وأعد الفحص.',
+    bulkSourceURLs: 'روابط الكتالوجات، رابط في كل سطر', bulkSourceAdd: 'استيراد الكتالوجات', bulkSourceResult: 'نتائج استيراد الكتالوجات'
   }
 };
 
@@ -71,7 +80,7 @@ const words = {
     all: 'All apps', updates: 'Updates', noUpdates: 'No updates found for apps with an installed version.',
     sourceInvalid: 'The source is invalid or too large.', sourceUnavailable: 'Could not read the source URL. Try importing its JSON file.',
     ipaInvalid: 'Could not read the IPA metadata.', imported: 'Import finished', importFailed: 'Could not import',
-    duplicateImport: 'No new apps to import.', noSource: 'Add a GitHub repository to check this app for updates.',
+    duplicateImport: 'No new apps to import.', noSource: 'Add a source to check this app for updates.',
     bundleMismatch: 'That repository is already linked to a different bundle ID.',
     sourceFile: 'Source snapshot. Import its URL to check for new versions.', importedVersion: 'IPA version',
     useInstalled: 'Use as installed version', linkRepository: 'Link repository', download: 'Download',
@@ -131,7 +140,7 @@ const words = {
     all: 'كل التطبيقات', updates: 'التحديثات', noUpdates: 'لا توجد تحديثات مكتشفة للتطبيقات التي لها إصدار مثبّت.',
     sourceInvalid: 'المصدر غير صالح أو حجمه كبير.', sourceUnavailable: 'تعذّرت قراءة الرابط. جرّب استيراد ملف JSON للمصدر.',
     ipaInvalid: 'تعذّرت قراءة معلومات ملف IPA.', imported: 'اكتمل الاستيراد', importFailed: 'تعذّر استيراد',
-    duplicateImport: 'لا توجد تطبيقات جديدة للاستيراد.', noSource: 'أضف مستودع GitHub لفحص تحديثات هذا التطبيق.',
+    duplicateImport: 'لا توجد تطبيقات جديدة للاستيراد.', noSource: 'أضف مصدرًا لفحص تحديثات هذا التطبيق.',
     bundleMismatch: 'هذا المستودع مرتبط بالفعل بمعرّف تطبيق مختلف.',
     sourceFile: 'نسخة من ملف المصدر. استورد رابط المصدر لفحص الإصدارات الجديدة.', importedVersion: 'إصدار ملف IPA',
     useInstalled: 'استخدمه كإصدار مثبّت', linkRepository: 'اربط المستودع', download: 'تنزيل',
@@ -167,6 +176,7 @@ let language = 'en', items = [], notice = '', checkingAll = false;
 let batchStatus, lastSuccess = 0, tokenQuota, tokenError, testingToken = false;
 let originFilter = 'all';
 let page = 'home', searchName = '', installer = '', theme = 'aurora', preview = null, backupStatus = '';
+let sourceBulkReport = [];
 const openCatalogs = new Set();
 const expandedFolders = new Set();
 let folderRenameOnly = false;
@@ -178,14 +188,75 @@ let sourceLoading = false;
 let sourceDraft = null;
 let sourceError = '';
 const folderGroupNames = [
-  ['suggested-featured', ["WQFiles", "WQ Toolkit", "Regitela", "SideStore", "StikDebug", "StikPair", "GestaltX", "LiveContainer", "ryP0", "LCSign"]],
+  ['suggested-featured', ["Andarium", "TubeHaus"]],
   ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent', 'VidGrab', 'Mori']],
-  ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'ESign Reborn', 'Husk']],
+  ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'Zeus', 'ESign Reborn', 'Husk']],
   ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
-  ['suggested-entertainment', ['Stremio', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio']]
+  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'CarScreen (TestFlight)', 'APTV', 'Nuvio']]
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
+const suggestedReferences = new Map([
+  ['MovieBoxPro', ['Website', 'https://www.movieboxpro.app/ipa']],
+  ['Carlizu', ['App Store', 'https://apps.apple.com/app/id6818243651']],
+  ['CastCar', ['App Store', 'https://apps.apple.com/app/id6834363699']],
+  ['CarScreen', ['App Store', 'https://apps.apple.com/app/id6824029240']],
+  ['CarScreen (TestFlight)', ['TestFlight', 'https://testflight.apple.com/join/qhSC25jc']],
+  ['APTV', ['Website', 'https://aptv.app/']]
+]);
+function renderSuggestedReferences() {
+  const section = byId('suggested-references');
+  section.replaceChildren();
+  const labels = language === 'ar'
+    ? ['مميّزة', 'أدوات', 'الترفيه والسيارة']
+    : ['Featured', 'Tools', 'Entertainment & Car'];
+  for (const [index, key] of ['suggested-featured', 'suggested-tools', 'suggested-entertainment'].entries()) {
+    const apps = folderGroupNames.find(([group]) => group === key)?.[1] ?? [];
+    const details = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = labels[index];
+    const list = document.createElement('ul');
+    for (const name of apps) {
+      const row = document.createElement('li');
+      row.textContent = name === 'WQFiles' ? 'WQ Files' : name;
+      const reference = suggestedReferences.get(name);
+      if (reference) {
+        const link = document.createElement('a');
+        link.href = reference[1];
+        link.textContent = reference[0];
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append(' · ', link);
+      }
+      list.append(row);
+    }
+    details.append(title, list);
+    section.append(details);
+  }
+}
+
+// One root-owned Lighthouse backdrop. The still frame stays visible until the
+// video can actually play, and under Reduce Motion the video is never started.
+const lighthouseScene = document.querySelector('.lighthouse-scene');
+const lighthouseVideo = document.querySelector('.lighthouse-video');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+if (lighthouseScene && lighthouseVideo) {
+  lighthouseVideo.addEventListener('playing', () => lighthouseScene.classList.add('playing'));
+  lighthouseVideo.addEventListener('pause', () => lighthouseScene.classList.remove('playing'));
+}
+function syncLighthouse() {
+  if (!lighthouseScene || !lighthouseVideo) return;
+  const active = theme === 'lighthouse' && !reducedMotion.matches && !document.hidden;
+  if (!active) {
+    lighthouseVideo.pause();
+    lighthouseScene.classList.remove('playing');
+    return;
+  }
+  if (!lighthouseVideo.getAttribute('src')) lighthouseVideo.src = './lighthouse-loop.mp4';
+  if (!lighthouseVideo.paused) return;
+  const started = lighthouseVideo.play();
+  if (started?.catch) started.catch(() => lighthouseScene.classList.remove('playing'));
+}
 let appFolders = [];
 let editingFolder = null;
 try {
@@ -214,7 +285,9 @@ let anonymousReset = 0;
 let resetTimer;
 try {
   installer = localStorage.getItem('ipa-watch-signer') ?? '';
-  theme = localStorage.getItem('ipa-watch-palette') ?? 'aurora';
+  const savedTheme = localStorage.getItem('ipa-watch-palette') ?? 'aurora';
+  theme = normalizeTheme(savedTheme);
+  if (savedTheme && savedTheme !== theme) localStorage.setItem('ipa-watch-palette', theme);
   const savedLanguage = localStorage.getItem('ipa-watch-language');
   language = languages.has(savedLanguage) ? savedLanguage : 'en';
   items = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]');
@@ -271,7 +344,9 @@ const originLabels = {
     empty: 'ما فيه تطبيقات من هذا المصدر.' }
 };
 const libraryWords = {
-  en: { findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
+  en: { bulkSourceURLs: 'Catalog URLs, one per line', bulkSourceAdd: 'Import catalogs', bulkSourceResult: 'Catalog import results',
+    bulkSourceSaved: 'Saved catalogs', bulkSourceFailed: 'Failed catalogs', bulkSourceNone: 'No valid catalog URLs.',
+    findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
     noReliableSource: 'No source could be verified. Try the app’s official website, catalog, App Store link, or direct IPA link.', manualSource: 'Enter a source URL or GitHub repository',
     reviewSource: 'Identity needs review', catalogMatch: 'Matches the app name and publisher metadata',
     manualEntry: 'Enter Source Manually', sourceHeading: 'Update Source', githubReleaseChannel: 'GitHub release channel', validateSource: 'Validate Source', validatingSource: 'Validating source…',
@@ -283,7 +358,7 @@ const libraryWords = {
     trackedApp: 'Tracked', removeCatalog: 'Remove source', keepTracked: 'Apps in My Apps will be kept.',
     missingSource: 'Update source is no longer available.', alreadyTracked: 'This app is already tracked.',
     noSources: 'No sources or imported files here.', addCatalog: 'Add entire catalog', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
-    ask: 'Ask each time', palette: 'Theme', aurora: 'Aurora', 'midnight-halo': 'Midnight Halo', 'neon-pulse': 'Neon Night Road', 'neon-horizon': 'Cyberpunk Horizon', snow: 'Snow', orange: 'Orange', cyan: 'Cyan', black: 'Black',
+    ask: 'Ask each time', palette: 'Theme', aurora: 'Aurora', snow: 'Snow', orange: 'Orange', cyan: 'Cyan', black: 'Black', lighthouse: 'Lighthouse',
     resetMyApps: 'Clear My Apps', resetMyAppsConfirm: 'Remove every app from My Apps? Your installed apps and imported catalogs will stay.',
     export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
@@ -291,7 +366,9 @@ const libraryWords = {
     addSource: '+ Add Source', addSourceTitle: 'Add a source', addSourceURL: 'Source catalog URL',
     addSourceFile: 'Or choose a source JSON file', previewSource: 'Preview source', saveSource: 'Save source',
     sourceName: 'Source name' },
-  ar: { findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
+  ar: { bulkSourceURLs: 'روابط الكتالوجات، رابط في كل سطر', bulkSourceAdd: 'استيراد الكتالوجات', bulkSourceResult: 'نتائج استيراد الكتالوجات',
+    bulkSourceSaved: 'الكتالوجات المحفوظة', bulkSourceFailed: 'الكتالوجات الفاشلة', bulkSourceNone: 'لا توجد روابط كتالوج صالحة.',
+    findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
     noReliableSource: 'ما قدرنا نتحقق من المصدر. جرّب رابط الموقع الرسمي أو الكتالوج أو App Store أو رابط IPA مباشر.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
     reviewSource: 'تأكّد من هوية التطبيق', catalogMatch: 'مطابق لاسم التطبيق وبيانات الناشر',
     manualEntry: 'أدخل المصدر يدويًا', sourceHeading: 'مصدر التحديث', githubReleaseChannel: 'قناة إصدار GitHub', validateSource: 'تحقّق من المصدر', validatingSource: 'جاري التحقق من المصدر…',
@@ -303,7 +380,7 @@ const libraryWords = {
     trackedApp: 'متابَع', removeCatalog: 'إزالة المصدر', keepTracked: 'التطبيقات في «تطبيقاتي» راح تبقى.',
     missingSource: 'مصدر التحديث غير متاح.', alreadyTracked: 'هذا التطبيق متابَع بالفعل.',
     noSources: 'ما فيه مصادر أو ملفات مستوردة هنا.', addCatalog: 'إضافة الكتالوج بالكامل', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
-    ask: 'اسألني كل مرة', palette: 'الثيم', aurora: 'أورورا', 'midnight-halo': 'ميدنايت هالو', 'neon-pulse': 'طريق النيون الليلي', 'neon-horizon': 'أفق سايبربانك', snow: 'ثلج', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
+    ask: 'اسألني كل مرة', palette: 'الثيم', aurora: 'أورورا', snow: 'ثلج', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود', lighthouse: 'المنارة',
     resetMyApps: 'امسح قائمة تطبيقاتي', resetMyAppsConfirm: 'تشيل كل التطبيقات من «تطبيقاتي»؟ تطبيقات الآيفون والكتالوجات اللي استوردتها راح تبقى.',
     export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
     invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
@@ -726,18 +803,21 @@ function render() {
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
     'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'test-token': 'tokenTest', 'imports-label': 'imports',
     'bulk-label': 'bulk', 'bulk-add': 'bulkAdd', 'source-label': 'source', 'source-add': 'sourceAdd',
+    'bulk-source-label': 'bulkSourceURLs', 'bulk-source-add': 'bulkSourceAdd',
     'add-github': 'githubType', 'add-website': 'websiteType', 'website-label': 'website',
     'website-version-label': 'installed', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
     'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
     'automatic-label': 'automatic', notifications: 'notifications', 'test-notification': 'testNotification',
     'bottom-add': 'navAdd', 'bottom-apps': 'navApps', 'bottom-settings': 'navSettings',
-    'updates-title': 'updates', 'all-tab': 'installedApps', 'available-tab': 'availableApps', 'scan-installed': 'inventoryFile', 'scan-installed-help': 'inventoryHelp'
-  })) byId(id).textContent = t(key);
+    'all-tab': 'installedApps', 'available-tab': 'availableApps', 'scan-installed': 'inventoryFile', 'scan-installed-help': 'inventoryHelp'
+  })) byId(id).textContent = t(key) ?? w(key);
   byId('add').hidden = websiteMode;
   byId('website-form').hidden = !websiteMode;
   byId('add-github').setAttribute('aria-pressed', String(!websiteMode));
   byId('add-website').setAttribute('aria-pressed', String(websiteMode));
+  if (byId("suggested-references").dataset.language !== language) { renderSuggestedReferences(); byId("suggested-references").dataset.language = language; }
   document.documentElement.dataset.palette = theme;
+  syncLighthouse();
   byId('add-panel').hidden = page !== 'add';
   byId('settings-panel').hidden = page !== 'settings';
   byId('apps-section').hidden = page !== 'home' && page !== 'updates';
@@ -774,6 +854,15 @@ function render() {
     byId('add-source-name').textContent = sourceDraft.summary.name;
     byId('add-source-count').textContent = message('sourceProgramCount', { count: sourceDraft.summary.count });
   }
+  if (sourceBulkReport.length) {
+    const saved = sourceBulkReport.filter(entry => entry.ok).length;
+    const failed = sourceBulkReport.length - saved;
+    byId('bulk-source-result').textContent = w('bulkSourceResult') + ': ' + saved + ' ' +
+      w('bulkSourceSaved') + (failed ? ' · ' + failed + ' ' + w('bulkSourceFailed') : '') + ' — ' +
+      sourceBulkReport.map(entry => `${entry.url} — ${entry.ok ? w('bulkSourceSaved') : (w(entry.error) || entry.error)}`).join(' | ');
+  } else {
+    byId('bulk-source-result').textContent = '';
+  }
   syncUpdateBadges();
   const showFolders = page === 'home' && appList === 'installed';
   byId('folder-new').hidden = !showFolders;
@@ -795,7 +884,7 @@ function render() {
   byId('test-notification-state').textContent = testNotificationStatus ? t(testNotificationStatus) : '';
   byId('share-file-label').hidden = !navigator.share || !navigator.canShare;
   byId('share-file-action').hidden = !shareFile;
-  for (const id of ['bulk-add', 'source-add', 'source-file', 'inventory-file', 'ipa-file']) byId(id).disabled = importing;
+  for (const id of ['bulk-add', 'source-add', 'source-file', 'inventory-file', 'ipa-file', 'bulk-source-add']) byId(id).disabled = importing;
   for (const option of byId('channel').options) option.textContent = t(option.value);
   byId('token-help').textContent = t(tokenAllowed ? 'tokenHelp' : 'tokenHTTPS');
   byId('token-state').textContent = t(client.hasToken ? 'tokenSet' : 'tokenUnset');
@@ -1288,7 +1377,8 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     }
   } catch (error) {
     if (isCurrent()) {
-      errors.set(item, t(error.message) ? error.message : 'failed');
+      const fallback = item.provider === 'github' ? 'failed' : item.provider === 'website' ? (isAppStoreURL(item.sourceURL) ? 'appStoreUnavailable' : 'websiteUnavailable') : 'missing';
+      errors.set(item, t(error.message) ? error.message : fallback);
       item.retry = error.message === 'limited';
     }
   } finally {
@@ -1496,7 +1586,7 @@ for (const [id, target] of [['bottom-apps', 'home'], ['bottom-updates-link', 'up
 }
 byId('app-search').oninput = event => { searchName = event.target.value; render(); };
 byId('signer').onchange = event => { installer = event.target.value; localStorage.setItem('ipa-watch-signer', installer); };
-byId('palette').onchange = event => { theme = event.target.value; localStorage.setItem('ipa-watch-palette', theme); render(); };
+byId('palette').onchange = event => { theme = normalizeTheme(event.target.value); localStorage.setItem('ipa-watch-palette', theme); render(); syncLighthouse(); };
 byId('preview-cancel').onclick = () => { preview = null; render(); };
 byId('preview-all').onclick = () => {
   const entries = preview ?? [];
@@ -1861,7 +1951,7 @@ function mergeSource(entries) {
   return entries.length;
 }
 
-function saveCatalogSource(summary, entries) {
+function saveCatalogRecord(summary, entries) {
   const id = summary.url ?? ('file:' + summary.filename.toLowerCase());
   const record = {
     id, url: summary.url ?? null, filename: summary.filename ?? null, name: summary.name,
@@ -1871,6 +1961,11 @@ function saveCatalogSource(summary, entries) {
   if (index >= 0) savedSources[index] = record; else savedSources.push(record);
   mergeSource(entries);
   openCatalogs.add(id);
+  return id;
+}
+
+function saveCatalogSource(summary, entries) {
+  saveCatalogRecord(summary, entries);
   catalogNotice = '';
   sourceDraft = null;
   sourceError = '';
@@ -1883,6 +1978,44 @@ function saveCatalogSource(summary, entries) {
   save();
   render();
   byId('add-source-dialog').close();
+}
+
+// Paste-many sources is a separate workflow: each catalog is validated and
+// saved on its own, duplicates are skipped, failures are reported per URL, and
+// none of the imported apps are tracked automatically.
+async function importBulkSources(text) {
+  const urls = bulkSourceURLs(text);
+  const invalid = [...new Set(text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !publicURL(line)))];
+  if (!urls.length && !invalid.length) { sourceBulkReport = []; notice = 'sourceInvalid'; render(); return; }
+  if (importing) return;
+  importing = true;
+  sourceBulkReport = invalid.map(url => ({ url, ok: false, error: "sourceInvalid" }));
+  render();
+  for (const url of urls) {
+    if (savedSources.some(source => source.id === url)) {
+      sourceBulkReport.push({ url, ok: true });
+      continue;
+    }
+    try {
+      const { summary, entries } = await readCatalog(url);
+      if (!entries.length) throw new CatalogError('format');
+      saveCatalogRecord(summary, entries);
+      sourceBulkReport.push({ url, ok: true });
+    } catch (error) {
+      const kind = error instanceof CatalogError ? error.kind : 'connection';
+      sourceBulkReport.push({
+        url, ok: false,
+        error: kind === 'size' ? 'sourceTooLarge' : kind === 'format' ? 'sourceFormat' : 'sourceConnection'
+      });
+    }
+  }
+  importing = false;
+  page = 'home';
+  appList = 'available';
+  originFilter = 'all';
+  notice = '';
+  save();
+  render();
 }
 
 function removeSavedSource(id) {
@@ -1987,6 +2120,14 @@ byId('source-form').onsubmit = event => {
   if (!url) { importResult = null; notice = 'sourceInvalid'; render(); return; }
   document.activeElement?.blur();
   void importSource(() => sourceClient.read(url));
+};
+byId('bulk-source-form').onsubmit = event => {
+  event.preventDefault();
+  const input = byId('bulk-source-urls');
+  const text = input.value;
+  document.activeElement?.blur();
+  if (bulkSourceURLs(text).length) input.value = '';
+  void importBulkSources(text);
 };
 function addWebsite(input, installed, direct) {
   importResult = null;
@@ -2285,7 +2426,9 @@ window.addEventListener('pageshow', () => {
   promptReturnedInstaller();
   void periodicCheck(true);
 });
+reducedMotion.addEventListener?.('change', syncLighthouse);
 document.addEventListener('visibilitychange', () => {
+  syncLighthouse();
   if (!document.hidden) {
     lastBadge = undefined;
     render();

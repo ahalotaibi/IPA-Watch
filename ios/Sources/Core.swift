@@ -549,3 +549,13 @@ private func compareVersionParts(_ left: VersionParts?, _ right: VersionParts?,
     guard let a = buildNumber(installedBuild) ?? left.build, let b = expectedBuild else { return .buildUnverified }
     return versionStatus(a, b)
 }
+
+// MARK: - Shared Theme Types
+
+enum WatchTheme: String, CaseIterable, Hashable {
+    case system, aurora, snow, lighthouse
+}
+
+enum AuroraPalette: String, CaseIterable {
+    case aurora, orange, cyan, black, snow, lighthouse
+}

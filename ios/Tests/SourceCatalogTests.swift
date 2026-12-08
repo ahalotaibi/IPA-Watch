@@ -101,4 +101,62 @@ final class SourceCatalogTests: XCTestCase {
         XCTAssertFalse(isAppIPA("iCTRL-UITests.ipa"))
         XCTAssertFalse(isAppIPA("AppTests.ipa"))
     }
+
+    func testBulkSourcesDeduplicateAndRejectNonPublicLines() {
+        let input = [
+            "https://a.example/repo.json",
+            "not a url",
+            "https://a.example/repo.json",
+            "http://insecure.example/repo.json",
+            " https://c.example/repo.json "
+        ].joined(separator: "\n")
+        XCTAssertEqual(bulkSourceURLs(input).map(\.absoluteString),
+                       ["https://a.example/repo.json", "https://c.example/repo.json"])
+        XCTAssertTrue(bulkSourceURLs("").isEmpty)
+    }
+
+    /// A website that publishes only a version must never be treated as if that
+    /// version were also the build number.
+    func testSysMetricMeasurementNeverGuessesABuild() throws {
+        let url = try XCTUnwrap(URL(string: "https://sysmetricmeasurement.example/"))
+        let app = TrackedApp(repo: "", installed: "1.4.2", latest: nil, provider: .website,
+                             name: "SysMetricMeasurement",
+                             bundleId: "com.example.sysmetricmeasurement")
+        let release = Release(tag: "1.4.2", url: url, assets: [], source: "website")
+        XCTAssertNil(VersionParts("1.4.2")?.build)
+        XCTAssertNil(release.build)
+        XCTAssertEqual(app.comparison(with: release), .buildUnverified)
+    }
+
+    /// Zeus is only accepted through its official catalog identity. A catalog
+    /// entry with a different bundle ID stays a separate, untrusted variant.
+    func testZeusRequiresThePublishedCatalogIdentity() throws {
+        let app = TrackedApp(repo: "", installed: "", latest: nil, provider: .source,
+                             name: "Zeus", bundleId: "app.reiko.zeus",
+                             sourceURL: try XCTUnwrap(URL(string: "https://repo.getzeus.app/")))
+        XCTAssertTrue(matchesDiscoveryIdentity(app, bundle: "app.reiko.zeus", name: "Zeus"))
+        XCTAssertFalse(matchesDiscoveryIdentity(app, bundle: "co.spookysoft.zeus", name: "Zeus"))
+        let catalog = try XCTUnwrap(URL(string: "https://repo.getzeus.app/"))
+        let ipa = try XCTUnwrap(URL(string: "https://repo.getzeus.app/Zeus.ipa"))
+        let verified = DiscoveryCandidate(kind: .source, url: catalog, name: "Zeus", developer: nil,
+                                          iconURL: nil, release: Release(tag: "1.0", url: ipa, assets: []),
+                                          reliable: true, bundleID: "app.reiko.zeus")
+        XCTAssertNotNil(verifiedAutomaticSource(app, candidates: [verified]))
+        let impostor = DiscoveryCandidate(kind: .source,
+                                          url: try XCTUnwrap(URL(string: "https://example.com/Zeus.json")),
+                                          name: "Zeus", developer: nil, iconURL: nil,
+                                          release: Release(tag: "1.0", url: ipa, assets: []),
+                                          reliable: true, bundleID: "co.spookysoft.zeus")
+        XCTAssertNil(verifiedAutomaticSource(app, candidates: [impostor]))
+    }
+
+    func testMovieBoxProCatalogStaysAvailableUntilTracked() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/moviebox.json"))
+        let data = Data(#"{"name":"MovieBoxPro","apps":[{"name":"MovieBoxPro","bundleIdentifier":"com.xd.mbp31","versions":[{"version":"1.0","downloadURL":"https://example.com/MovieBoxPro.ipa"}]}]}"#.utf8)
+        let entries = try sourceApps(data, url: url)
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?.provider, .source)
+        XCTAssertEqual(entries.first?.catalogID, url.absoluteString)
+        XCTAssertFalse(entries.first?.inMyApps == true)
+    }
 }

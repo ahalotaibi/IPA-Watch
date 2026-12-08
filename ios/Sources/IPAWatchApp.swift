@@ -93,10 +93,20 @@ struct IPAWatchApp: App {
 
     @UIApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
 
+    @AppStorage("ipa-watch-theme") private var themeSelection = ""
+    @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
+
+    private var theme: WatchTheme { WatchView.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
+
     var body: some Scene {
         let language = WatchLanguage.resolve(languageChoice)
         WindowGroup {
-            WatchView(store: store)
+            ZStack {
+                if theme == .lighthouse {
+                    LighthouseBackground()
+                }
+                WatchView(store: store)
+            }
                 .environment(\.locale, Locale(identifier: language.rawValue))
                 .environment(\.layoutDirection, language.rightToLeft ? .rightToLeft : .leftToRight)
                 .onReceive(appDelegate.$selectedUpdate) { id in
@@ -186,6 +196,18 @@ final class WatchStore: ObservableObject {
         let entries: [TrackedApp]
     }
 
+    struct SourceBatchFailure: Identifiable {
+        let url: String
+        let reason: String
+        var id: String { url }
+    }
+
+    struct SourceBatchReport {
+        let saved: Int
+        let skipped: Int
+        let failures: [SourceBatchFailure]
+    }
+
     @Published private(set) var deliveredUpdateName: String?
     @Published private(set) var checkProgress: CheckProgress?
     private var checkSession: CheckSession?
@@ -202,6 +224,8 @@ final class WatchStore: ObservableObject {
     @Published private(set) var inventoryPreview: [InstalledAppRecord]?
     @Published private(set) var sourcePreview: [TrackedApp]?
     @Published private(set) var catalogPreview: CatalogPreview?
+    @Published private(set) var sourceBatchReport: SourceBatchReport?
+    @Published private(set) var sourceBatchBusy = false
     @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
     @Published private(set) var findingSources = Set<String>()
     @Published private(set) var importing = false
@@ -685,6 +709,51 @@ final class WatchStore: ObservableObject {
     }
 
     func dismissCatalogPreview() { catalogPreview = nil }
+
+    /// A separate paste-many workflow: every catalog URL is validated on its
+    /// own, duplicates are skipped, healthy catalogs are saved, and failures are
+    /// reported per URL. Nothing is added to My Apps automatically.
+    func importCatalogURLs(_ input: String) async {
+        guard !sourceBatchBusy else { return }
+        sourceBatchReport = nil
+        let urls = bulkSourceURLs(input)
+        let invalid = Set(input.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && publicURL($0) == nil }).sorted()
+        guard !urls.isEmpty || !invalid.isEmpty else { notice = "source-invalid"; return }
+        sourceBatchBusy = true
+        defer { sourceBatchBusy = false }
+        var saved = 0
+        var skipped = 0
+        var failures = invalid.map { SourceBatchFailure(url: $0, reason: "source-invalid") }
+        for url in urls {
+            let id = url.absoluteString
+            if apps.contains(where: { $0.catalogID == id }) {
+                skipped += 1
+                continue
+            }
+            do {
+                let entries = try await sources.read(url)
+                guard !entries.isEmpty else {
+                    failures.append(SourceBatchFailure(url: id, reason: "source-invalid-format"))
+                    continue
+                }
+                if mergeSource(entries) > 0 { saved += 1 } else { skipped += 1 }
+            } catch ImportError.sourceTooLarge {
+                failures.append(SourceBatchFailure(url: id, reason: "source-too-large"))
+            } catch ImportError.sourceFormat {
+                failures.append(SourceBatchFailure(url: id, reason: "source-invalid-format"))
+            } catch {
+                failures.append(SourceBatchFailure(url: id, reason: "source-unavailable"))
+            }
+        }
+        sourceBatchReport = SourceBatchReport(saved: saved, skipped: skipped, failures: failures)
+        save()
+        notice = saved > 0 ? "sources-saved" : "sources-none"
+        Task { await scheduleBackground() }
+    }
+
+    func dismissSourceBatchReport() { sourceBatchReport = nil }
 
     func addWebsite(_ input: String, installed: String, direct: Bool) -> String? {
         guard let url = publicURL(input.trimmingCharacters(in: .whitespacesAndNewlines)),

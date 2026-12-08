@@ -7,11 +7,11 @@ const verified = new Map([
   ['com.husk.app', { name: 'husk', catalog: 'https://itslevii.dev/repo.json' }],
   ['com.mori.downloader', { name: 'mori', repo: 'coflyn/mori' }],
   ['app.stremioorigin.ios', { name: 'stremioorigin', repo: 'stremio-origin/ios' }],
-  ['com.xd.mbp31', { name: 'movieboxpro', website: 'https://www.movieboxpro.app/ipa' }],
   ['com.carcanvas.wq', { name: 'carcanvas', catalog: 'https://linkpass888.github.io/Sideload/source.json' }],
   ['com.ry0.ryp0', { name: 'ryp0', repo: 'sami-wali/ryp0' }],
   ['com.kuschqin.madeira.steamui', { name: 'ideck', repo: 'kuscholar/ideck' }],
   ['app.ish.ish', { name: 'ish', repo: 'ish-app/ish' }],
+  ['app.reiko.zeus', { name: 'zeus', catalog: 'https://repo.getzeus.app/' }],
   ['com.stremio.pal', { name: 'stremio', catalog: 'https://dl.strem.io/apple/altstore/source.json' }]
 ]);
 const identity = name => typeof name === 'string' ? name.normalize('NFC').toLowerCase().replace(/[\s_.-]+/g, '') : '';
@@ -110,7 +110,7 @@ export class SourceDiscovery {
   async #inspectURL(app, url) {
     const direct = /\.ipa(?:$|[?#])/i.test(url);
     try {
-      const entries = direct || url === verified.get('com.xd.mbp31')?.website ? [] : await this.catalogs.read(url);
+      const entries = direct ? [] : await this.catalogs.read(url);
       const matches = entries.map(entry => this.#catalogCandidate(app, entry)).filter(Boolean);
       if (url === verified.get('com.stremio.pal').catalog) {
         return (await Promise.all(matches.map(async candidate => {
@@ -167,7 +167,12 @@ export class SourceDiscovery {
       return [{ kind: 'github', url: 'https://github.com/LiveContainer/LiveContainer', repo,
         name: 'LiveContainer + SideStore', bundleId: 'com.kdt.livecontainer', release, reliable: true }];
     }
-    if (manual && !manualRepo) return manualURL ? this.#inspectURL(app, manualURL) : [];
+    if (manual && !manualRepo) {
+      if (!manualURL) return [];
+      const found = await this.#inspectURL(app, manualURL);
+      return new URL(manualURL).hostname === 'repo.getzeus.app'
+        ? found.filter(candidate => candidate.bundleId?.toLowerCase() === 'app.reiko.zeus') : found;
+    }
     if (!manual) {
       result.push(...items.map(item => this.#catalogCandidate(app, item))
         .filter(candidate => candidate && candidate.url !== verified.get('com.stremio.pal').catalog));

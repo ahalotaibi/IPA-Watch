@@ -360,6 +360,15 @@
 "source-name" = "소스 이름";
 "source-program-count" = "카탈로그의 앱";
 "add-source-save" = "소스 저장";
+"paste-sources" = "여러 소스 붙여넣기";
+"paste-sources-help" = "줄마다 카탈로그 URL 하나. 각각 따로 확인하고 중복은 건너뛰며 아무것도 자동으로 추적하지 않습니다.";
+"import-sources" = "소스 확인 및 저장";
+"sources-saved-count" = "소스 %lld개 저장됨";
+"sources-skipped-count" = "중복 %lld개 건너뜀";
+"sources-failed-count" = "소스 %lld개 실패";
+"sources-saved" = "소스를 저장했습니다. 앱은 소스에 표시되며 내 앱에는 추가되지 않았습니다.";
+"sources-none" = "저장할 수 있는 소스가 없습니다.";
 "theme-neon-pulse" = "네온 나이트 로드";
 "theme-neon-horizon" = "사이버펑크 지평선";
 "theme-snow" = "눈";
+"theme-lighthouse" = "등대";

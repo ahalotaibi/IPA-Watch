@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
+import AVFoundation
 
 struct WatchView: View {
     private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }
@@ -44,16 +45,23 @@ struct WatchView: View {
     @AppStorage("ipa-watch-theme") private var themeSelection = ""
     @AppStorage(WatchLanguage.preference) private var languageChoice = ""
 
-    private var theme: WatchTheme { WatchTheme(rawValue: themeSelection) ?? (legacyAuroraEnabled ? .aurora : .system) }
+    private var theme: WatchTheme { Self.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
     private var usesCustomTheme: Bool { theme != .system }
     private var palette: AuroraPalette {
         switch theme {
-        case .neonPulse: .neonPulse
         case .snow: .snow
-        case .neonHorizon: .neonHorizon
-        case .midnightHalo: .aurora
+        case .lighthouse: .lighthouse
         case .system, .aurora: auroraPalette
         }
+    }
+
+    static func resolveTheme(selection: String, legacyAuroraEnabled: Bool) -> WatchTheme {
+        // Migrate retired themes only; keep Aurora/Snow/System and other valid presets.
+        if selection == "midnightHalo" || selection == "neonHorizon" || selection == "cyberpunk" || selection == "neonPulse" || selection == "neonNightRoad" {
+            return .aurora
+        }
+        if let parsed = WatchTheme(rawValue: selection) { return parsed }
+        return legacyAuroraEnabled ? .aurora : .system
     }
 
     @ViewBuilder
@@ -61,18 +69,8 @@ struct WatchView: View {
         switch theme {
         case .system: EmptyView()
         case .aurora: AuroraBackground(palette: palette)
-        case .midnightHalo: MidnightHaloBackground()
         case .snow: SnowBackground()
-        case .neonHorizon: NeonHorizonBackground()
-        case .neonPulse:
-            LinearGradient(
-                colors: [Color(red: 0.045, green: 0.063, blue: 0.12), palette.base,
-                         Color(red: 0.08, green: 0.041, blue: 0.13)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        case .lighthouse: EmptyView() // rendered once at app root
         }
     }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -115,6 +113,7 @@ struct WatchView: View {
     @State private var addSourceError: String?
     @State private var addSourceBusy = false
     @State private var showSourceFilePicker = false
+    @State private var bulkSourceInput = ""
     @State private var website = ""
     @State private var directIPA = false
     @State private var websiteMode = false
@@ -526,7 +525,7 @@ struct WatchView: View {
     @State private var suggestedDraft: (name: String, bundleID: String, url: URL, repo: String?)?
     @State private var suggestedPending: String?
     @State private var suggestedResult: String?
-    private let suggestedApps = [
+        private let suggestedApps = [
         ("WQFiles", "", "https://github.com/kolbicz/WQFiles"),
         ("WQ Toolkit", "", "https://github.com/MchinaMd57764/WQToolkit"),
         ("Regitela", "", "https://github.com/ichitaso/Regitela"),
@@ -539,12 +538,13 @@ struct WatchView: View {
         ("LiveContainer", "", "https://github.com/LiveContainer/LiveContainer"),
         ("ryP0", "", "https://github.com/Sami-Wali/ryP0"),
         ("LCSign", "", ""),
-        ("Zeus", "", "https://github.com/Zeus-Dev0/Zeus"),
+        ("Zeus", "app.reiko.zeus", "https://repo.getzeus.app/"),
         ("ESign Reborn", "dev.esignreborn.app", "https://esignreborn.com/source.json"),
-        ("Carlizu", "", ""),
-        ("CastCar", "", ""),
-        ("CarScreen", "", ""),
-        ("APTV", "", ""),
+        ("Carlizu", "", "https://apps.apple.com/us/app/carlizu/id6818243651"),
+        ("CastCar", "", "https://apps.apple.com/us/app/castcar-watch-everything/id6834363699"),
+        ("CarScreen", "", "https://apps.apple.com/us/app/carscreen-video-iptv/id6824029240"),
+        ("CarScreen (TestFlight)", "", "https://testflight.apple.com/join/qhSC25jc"),
+        ("APTV", "", "https://aptv.app"),
         ("Nuvio", "", "https://github.com/NuvioMedia/NuvioMobile"),
         ("MovieBoxPro", "com.xd.mbp31", "https://www.movieboxpro.app/ipa"),
         ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),
@@ -567,13 +567,13 @@ struct WatchView: View {
         ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")
     ]
 
-    private let featuredNames = ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "GestaltX", "iCTRL", "Andarium", "TubeHaus"]
+    private let featuredNames = ["Andarium", "TubeHaus"]
 
     private let suggestedGroups = [
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
-        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
+        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "CarScreen (TestFlight)", "APTV", "Nuvio"])
     ]
 
     private var suggestedAppsSection: some View {
@@ -887,16 +887,12 @@ struct WatchView: View {
                     Picker("theme-selection", selection: Binding(get: { theme }, set: { themeSelection = $0.rawValue })) {
                         Text("theme-system").tag(WatchTheme.system)
                         Text("palette-aurora").tag(WatchTheme.aurora)
-                        Text("theme-midnight-halo").tag(WatchTheme.midnightHalo)
-                        Text("theme-neon-pulse").tag(WatchTheme.neonPulse)
-                        Text("theme-neon-horizon").tag(WatchTheme.neonHorizon)
                         Text("theme-snow").tag(WatchTheme.snow)
+                        Text("theme-lighthouse").tag(WatchTheme.lighthouse)
                     }.accessibilityIdentifier("ipa-watch-theme-picker")
                     if theme == .aurora {
                         Picker("theme-color", selection: $auroraPalette) {
-                            ForEach(AuroraPalette.allCases.filter {
-                                $0 != .neonPulse && $0 != .snow && $0 != .neonHorizon
-                            }, id: \.self) { option in
+                            ForEach(AuroraPalette.allCases.filter { $0 != .snow && $0 != .lighthouse }, id: \.self) { option in
                                 Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
                             }
                         }.accessibilityIdentifier("ipa-watch-aurora-color-picker")
@@ -1476,7 +1472,9 @@ struct WatchView: View {
                     Button {
                         addSourceURL = ""
                         addSourceError = nil
+                        bulkSourceInput = ""
                         store.dismissCatalogPreview()
+                        store.dismissSourceBatchReport()
                         presentation = .addSource
                     } label: {
                         Label("add-update-source", systemImage: "plus.circle")
@@ -1522,6 +1520,43 @@ struct WatchView: View {
                         .disabled(addSourceBusy)
                         .accessibilityIdentifier("ipa-watch-source-file")
                 }
+                Section("paste-sources") {
+                    Text("paste-sources-help")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: $bulkSourceInput)
+                        .frame(minHeight: 88)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel(Text("paste-sources-help"))
+                        .accessibilityIdentifier("ipa-watch-bulk-sources")
+                    Button {
+                        Task {
+                            await store.importCatalogURLs(bulkSourceInput)
+                            if (store.sourceBatchReport?.saved ?? 0) > 0 { bulkSourceInput = "" }
+                        }
+                    } label: {
+                        if store.sourceBatchBusy { ProgressView() } else { Text("import-sources") }
+                    }
+                    .disabled(store.sourceBatchBusy || bulkSourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("ipa-watch-bulk-sources-import")
+                    if let report = store.sourceBatchReport {
+                        Text(String(format: NSLocalizedString("sources-saved-count", comment: ""), report.saved))
+                        if report.skipped > 0 {
+                            Text(String(format: NSLocalizedString("sources-skipped-count", comment: ""), report.skipped))
+                                .foregroundStyle(.secondary)
+                        }
+                        if !report.failures.isEmpty {
+                            Text(String(format: NSLocalizedString("sources-failed-count", comment: ""), report.failures.count))
+                                .foregroundStyle(.red)
+                            ForEach(report.failures) { failure in
+                                Text(verbatim: failure.url + " — " + NSLocalizedString(failure.reason, comment: ""))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
                 if let error = addSourceError {
                     Section {
                         Text(LocalizedStringKey(error))
@@ -1554,6 +1589,7 @@ struct WatchView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("cancel") {
                         store.dismissCatalogPreview()
+                        store.dismissSourceBatchReport()
                         presentation = nil
                     }
                 }
@@ -2030,16 +2066,7 @@ struct WatchView: View {
 
     @ViewBuilder
     private func cardActionChrome<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if theme == .neonPulse {
-            content()
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .overlay {
-                    NeonPulseEdge(shape: Capsule(), palette: palette)
-                }
-        } else {
-            content()
-        }
+        content()
     }
 
     @ViewBuilder
@@ -2278,9 +2305,7 @@ struct WatchView: View {
             }
         }
         .overlay {
-            if theme == .neonPulse {
-                NeonPulseEdge(shape: shape, palette: palette)
-            } else if usesCustomTheme {
+            if usesCustomTheme {
                 shape.strokeBorder(
                     LinearGradient(colors: [palette.accent.opacity(0.48), palette.secondary.opacity(0.35)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
@@ -2949,80 +2974,6 @@ private struct MyAppFolder: Codable, Identifiable {
     var appIDs: Set<String> = []
 }
 
-private enum WatchTheme: String, Hashable {
-    case system, aurora, midnightHalo, neonPulse, snow, neonHorizon
-}
-
-private struct NeonPulseEdge<Outline: InsettableShape>: View {
-    let shape: Outline
-    let palette: AuroraPalette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        Group {
-            if reduceMotion || scenePhase != .active {
-                edge(strength: 0.60)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { timeline in
-                    let phase = timeline.date.timeIntervalSinceReferenceDate
-                        .truncatingRemainder(dividingBy: 12) / 12
-                    edge(strength: 0.60 + 0.12 * sin(phase * 2 * .pi))
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func edge(strength: Double) -> some View {
-        shape.strokeBorder(
-            LinearGradient(colors: [palette.accent.opacity(strength), palette.secondary.opacity(strength)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-        )
-    }
-}
-
-private struct MidnightHaloBackground: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                halos(phase: 0)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: scenePhase != .active)) { timeline in
-                    let phase = timeline.date.timeIntervalSinceReferenceDate
-                        .truncatingRemainder(dividingBy: 42) * 2 * Double.pi / 42
-                    halos(phase: phase)
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func halos(phase: Double) -> some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.024, green: 0.055, blue: 0.122),
-                                    Color(red: 0.047, green: 0.078, blue: 0.165),
-                                    Color(red: 0.063, green: 0.051, blue: 0.145)],
-                           startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Color(red: 0.20, green: 0.52, blue: 0.98).opacity(0.34), .clear],
-                           center: UnitPoint(x: 0.10 + 0.08 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
-                           startRadius: 8, endRadius: 420)
-            RadialGradient(colors: [Color(red: 0.62, green: 0.34, blue: 0.98).opacity(0.30), .clear],
-                           center: UnitPoint(x: 0.90 + 0.08 * cos(phase), y: 0.82 + 0.10 * sin(phase)),
-                           startRadius: 6, endRadius: 420)
-            RadialGradient(colors: [Color(red: 0.16, green: 0.84, blue: 0.72).opacity(0.12), .clear],
-                           center: UnitPoint(x: 0.55, y: 0.45),
-                           startRadius: 10, endRadius: 520)
-        }
-    }
-}
-
 private struct SnowBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -3082,90 +3033,27 @@ private struct SnowBackground: View {
     }
 }
 
-private struct NeonHorizonBackground: View {
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let height = geometry.size.height
-            let sun = min(width, height) * 0.36
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.027, green: 0.012, blue: 0.078),
-                                        Color(red: 0.090, green: 0.039, blue: 0.192),
-                                        Color(red: 0.169, green: 0.051, blue: 0.251),
-                                        Color(red: 0.027, green: 0.012, blue: 0.078)],
-                               startPoint: .top, endPoint: .bottom)
-                Circle()
-                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.70, blue: 0.28),
-                                                  Color(red: 1, green: 0.18, blue: 0.58),
-                                                  Color(red: 0.54, green: 0.18, blue: 1)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .frame(width: sun, height: sun)
-                    .position(x: width / 2, y: height * 0.56 - sun * 0.28)
-                    .accessibilityHidden(true)
-                Canvas { context, size in
-                    let horizon = size.height * 0.56
-                    var baseline = Path()
-                    baseline.move(to: CGPoint(x: 0, y: horizon))
-                    baseline.addLine(to: CGPoint(x: size.width, y: horizon))
-                    context.stroke(baseline, with: .color(Color(red: 0.25, green: 0.95, blue: 1).opacity(0.85)),
-                                   lineWidth: 1.5)
-                    var grid = Path()
-                    let vanishing = CGPoint(x: size.width / 2, y: horizon)
-                    for step in -6...6 {
-                        grid.move(to: vanishing)
-                        grid.addLine(to: CGPoint(x: size.width / 2 + Double(step) * size.width * 0.18,
-                                                 y: size.height))
-                    }
-                    var line = horizon
-                    var gap = size.height * 0.035
-                    while line < size.height {
-                        line += gap
-                        gap *= 1.35
-                        grid.move(to: CGPoint(x: 0, y: line))
-                        grid.addLine(to: CGPoint(x: size.width, y: line))
-                    }
-                    context.stroke(grid, with: .color(Color(red: 0.25, green: 0.95, blue: 1).opacity(0.30)),
-                                   lineWidth: 1)
-                    for index in 0..<8 {
-                        let buildingWidth = size.width * (0.05 + Double(index % 3) * 0.012)
-                        let buildingHeight = size.height * (0.05 + Double(index % 4) * 0.022)
-                        let x = size.width * (0.02 + Double(index) * 0.125)
-                        var building = Path()
-                        building.addRect(CGRect(x: x, y: horizon - buildingHeight,
-                                                width: buildingWidth, height: buildingHeight))
-                        context.fill(building, with: .color(Color(red: 0.020, green: 0.008, blue: 0.059)))
-                    }
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
+// LighthouseBackground lives in LighthouseBackground.swift as a shared root background.
 
-private enum AuroraPalette: String, CaseIterable {
-    case aurora, orange, cyan, black, neonPulse, snow, neonHorizon
-
+extension AuroraPalette {
     var accent: Color {
         switch self {
         case .aurora, .cyan: return Color(red: 0.36, green: 0.78, blue: 1)
-        case .neonPulse, .neonHorizon: return Color(red: 0.50, green: 0.82, blue: 1)
         case .snow: return Color(red: 0.66, green: 0.84, blue: 1)
         case .orange: return Color(red: 1, green: 0.61, blue: 0.32)
         case .black: return Color(white: 0.85)
+        case .lighthouse: return Color(red: 1.0, green: 0.85, blue: 0.35)
         }
     }
 
     var secondary: Color {
         switch self {
         case .aurora: return Color(red: 0.66, green: 0.36, blue: 1)
-        case .neonPulse: return Color(red: 0.69, green: 0.47, blue: 1)
-        case .neonHorizon: return Color(red: 1, green: 0.18, blue: 0.58)
         case .snow: return Color(red: 0.85, green: 0.94, blue: 1)
         case .orange: return Color(red: 0.90, green: 0.31, blue: 0.13)
         case .cyan: return Color(red: 0.10, green: 0.66, blue: 0.70)
         case .black: return Color(white: 0.36)
+        case .lighthouse: return Color(red: 0.45, green: 0.65, blue: 0.85)
         }
     }
 
@@ -3173,6 +3061,7 @@ private enum AuroraPalette: String, CaseIterable {
         switch self {
         case .aurora: return Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65)
         case .snow: return Color(red: 0.32, green: 0.55, blue: 0.85).opacity(0.40)
+        case .lighthouse: return Color(red: 0.25, green: 0.45, blue: 0.65).opacity(0.55)
         default: return accent.opacity(0.23)
         }
     }
@@ -3180,7 +3069,7 @@ private enum AuroraPalette: String, CaseIterable {
         switch self {
         case .aurora: return Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48)
         case .snow: return Color(red: 0.08, green: 0.32, blue: 0.52).opacity(0.42)
-        case .neonHorizon: return Color(red: 0.55, green: 0.08, blue: 0.45).opacity(0.38)
+        case .lighthouse: return Color(red: 0.15, green: 0.25, blue: 0.40).opacity(0.50)
         default: return secondary.opacity(0.32)
         }
     }
@@ -3188,34 +3077,31 @@ private enum AuroraPalette: String, CaseIterable {
         switch self {
         case .aurora: return Color(red: 0.24, green: 0.90, blue: 0.55)
         case .snow: return Color(red: 0.92, green: 0.97, blue: 1)
-        case .neonHorizon: return Color(red: 0.25, green: 0.95, blue: 1)
+        case .lighthouse: return Color(red: 1.0, green: 0.95, blue: 0.60)
         default: return accent
         }
     }
     var base: Color {
         switch self {
-        case .neonPulse: return Color(red: 0.025, green: 0.027, blue: 0.048)
         case .snow: return Color(red: 0.031, green: 0.090, blue: 0.180)
-        case .neonHorizon: return Color(red: 0.027, green: 0.012, blue: 0.078)
         case .black: return Color(white: 0.025)
+        case .lighthouse: return Color(red: 0.02, green: 0.035, blue: 0.06)
         default: return Color(red: 0.025, green: 0.042, blue: 0.09)
         }
     }
     var card: Color {
         switch self {
-        case .neonPulse: return Color(red: 0.065, green: 0.077, blue: 0.13)
         case .snow: return Color(red: 0.059, green: 0.145, blue: 0.259)
-        case .neonHorizon: return Color(red: 0.078, green: 0.043, blue: 0.149)
         case .black: return Color(white: 0.11)
+        case .lighthouse: return Color(red: 0.04, green: 0.07, blue: 0.11)
         default: return Color(red: 0.09, green: 0.12, blue: 0.21)
         }
     }
     var bar: Color {
         switch self {
-        case .neonPulse: return Color(red: 0.037, green: 0.045, blue: 0.083)
         case .snow: return Color(red: 0.043, green: 0.114, blue: 0.212)
-        case .neonHorizon: return Color(red: 0.055, green: 0.020, blue: 0.110)
         case .black: return Color(white: 0.08)
+        case .lighthouse: return Color(red: 0.03, green: 0.055, blue: 0.09)
         default: return Color(red: 0.06, green: 0.08, blue: 0.15)
         }
     }

@@ -104,68 +104,6 @@ li p { margin: .65rem 0; }
     animation: aurora-drift 24s ease-in-out infinite alternate;
   }
 }
-:root[data-palette="midnight-halo"] {
-  color-scheme: dark;
-  --page: #070b19;
-  --surface: #111a2d;
-  --text: #e9f1ff;
-  --border: #425374;
-  --link: #a6c7ff;
-  --update: #ffca78;
-}
-:root[data-palette="midnight-halo"] body { isolation: isolate; }
-:root[data-palette="midnight-halo"] body::before {
-  content: '';
-  position: fixed;
-  inset: -10%;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse at 11% 25%, #3671e255, transparent 37%),
-    radial-gradient(ellipse at 91% 76%, #8750ee59, transparent 40%);
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root[data-palette="midnight-halo"] body::before {
-    animation: midnight-halo-drift 42s ease-in-out infinite alternate;
-  }
-}
-:root[data-palette="neon-pulse"] {
-  color-scheme: dark;
-  --page: #06070d;
-  --surface: #101321;
-  --text: #eef2ff;
-  --border: #495aaa;
-  --link: #9dc8ff;
-  --update: #ffd197;
-}
-:root[data-palette="neon-pulse"] body { isolation: isolate; }
-:root[data-palette="neon-pulse"] body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(145deg, #0c1427, transparent 45%, #160e24);
-  animation: none;
-}
-:root[data-palette="neon-pulse"] :is(li, form, .dashboard > *, button) {
-  border-color: #4b64b5 #7755a9 #7755a9 #4b64b5;
-}
-:root[data-palette="neon-pulse"] .dashboard > * { border: 1px solid var(--border); }
-@media (prefers-reduced-motion: no-preference) {
-  :root[data-palette="neon-pulse"] :is(li, form, .dashboard > *, button) {
-    animation: neon-edge-pulse 12s ease-in-out infinite;
-  }
-}
-@keyframes neon-edge-pulse {
-  50% { border-color: #6381db #9b71ce #9b71ce #6381db; }
-}
-:root[data-palette="neon-pulse"] form button { background: #192447; }
-:root[data-palette="neon-pulse"] :focus-visible { outline: 2px solid #a3b8ff; }
-@keyframes midnight-halo-drift {
-  from { transform: translate(0, 0); }
-  to { transform: translate(3%, -6%); }
-}
 .bottom-nav { position: fixed; inset-inline: 0; z-index: 2; }
 .bottom-nav { gap: .25rem; align-items: center; }
 .bottom-nav a {
@@ -294,8 +232,6 @@ html[dir='rtl'] .my-app-folder-toggle[aria-expanded='true'] .my-app-folder-chevr
 @media (prefers-color-scheme: dark) { :root { --nav-surface: rgba(20, 32, 56, .78); } }
 :root:is([data-palette="orange"], [data-palette="cyan"], [data-palette="black"]) { --nav-surface: rgba(25, 37, 54, .78); }
 :root[data-palette="black"] { --nav-surface: rgba(23, 23, 23, .8); }
-:root[data-palette="midnight-halo"] { --nav-surface: rgba(17, 26, 45, .78); }
-:root[data-palette="neon-pulse"] { --nav-surface: rgba(6, 7, 13, .72); }
 .bottom-nav {
   background: var(--nav-surface);
   -webkit-backdrop-filter: blur(16px);
@@ -304,8 +240,26 @@ html[dir='rtl'] .my-app-folder-toggle[aria-expanded='true'] .my-app-folder-chevr
 .theme-art { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .theme-art svg { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
 :root[data-palette="snow"] .theme-art .art-snow { display: block; }
-:root[data-palette="neon-pulse"] .theme-art .art-road { display: block; }
-:root[data-palette="neon-horizon"] .theme-art .art-horizon { display: block; }
+/* The Lighthouse video already contains the rotating beam and moving waves,
+   so no synthetic sweep is drawn on top of it. The still frame stays visible
+   beneath the video until it can play, and under Reduce Motion. */
+.theme-art .lighthouse-scene { position: absolute; inset: 0; display: none; background: #040910; }
+:root[data-palette="lighthouse"] .theme-art .lighthouse-scene { display: block; }
+.theme-art .lighthouse-scene img,
+.theme-art .lighthouse-scene video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center;
+}
+.theme-art .lighthouse-scene .lighthouse-video { opacity: 0; transition: opacity .35s ease; }
+.theme-art .lighthouse-scene.playing .lighthouse-video { opacity: 1; }
+.theme-art .lighthouse-scene::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(180deg, #04091066 0%, transparent 22%, transparent 68%, #040910cc 100%),
+    radial-gradient(ellipse at 50% 55%, transparent 38%, #04091059 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-art .lighthouse-scene .lighthouse-video { display: none !important; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .theme-art .snow-fall { animation: snow-fall 22s linear infinite; }
 }
@@ -327,32 +281,27 @@ html[dir='rtl'] .my-app-folder-toggle[aria-expanded='true'] .my-app-folder-chevr
 }
 :root[data-palette="snow"] body::before { background: none; animation: none; }
 
-:root[data-palette="neon-horizon"] {
+:root[data-palette="lighthouse"] {
   color-scheme: dark;
-  --page: #070314;
-  --surface: #140b26;
-  --text: #f2ecff;
-  --border: #6b4aa8;
-  --link: #a7ecff;
-  --update: #ffd197;
+  --page: #040910;
+  --surface: #0a131d;
+  --text: #f5f0e8;
+  --border: #3d5a7a;
+  --link: #ffe8a0;
+  --update: #ffd67a;
 }
-:root[data-palette="neon-horizon"] body {
-  background: linear-gradient(180deg, #070314 0%, #170a31 44%, #2b0d40 58%, #070314 100%);
+:root[data-palette="lighthouse"] body {
+  background: #040910;
   background-attachment: fixed;
   isolation: isolate;
 }
-:root[data-palette="neon-horizon"] body::before { background: none; animation: none; }
-:root[data-palette="neon-horizon"] :is(li, form, .dashboard > *, button) {
-  border-color: #6b4aa8 #3f7fa8 #3f7fa8 #6b4aa8;
+:root[data-palette="lighthouse"] :is(li, form, .dashboard > *, button) {
+  border-color: #3d5a7a #5a7a9a #5a7a9a #3d5a7a;
 }
-:root[data-palette="neon-horizon"] form button { background: #241141; }
-:root[data-palette="neon-horizon"] :focus-visible { outline: 2px solid #9be9ff; }
-
-:root[data-palette="neon-pulse"] body {
-  background: linear-gradient(180deg, #05030f 0%, #0a0820 42%, #140b2c 60%, #05030f 100%);
-  background-attachment: fixed;
-}
-:root[data-palette="neon-pulse"] body::before { background: none; animation: none; }
+:root[data-palette="lighthouse"] .dashboard > * { border: 1px solid var(--border); }
+:root[data-palette="lighthouse"] form button { background: #0e1d2c; }
+:root[data-palette="lighthouse"] :focus-visible { outline: 2px solid #ffe8a0; }
+:root[data-palette="lighthouse"] { --nav-surface: rgba(6, 11, 18, 0.72); }
 
 #add-source-dialog {
   width: min(94vw, 34rem); max-height: 85dvh; overflow: auto;

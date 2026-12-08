@@ -421,6 +421,15 @@
 "source-name" = "Source Name";
 "source-program-count" = "Apps in Catalog";
 "add-source-save" = "Save Source";
+"paste-sources" = "Paste multiple sources";
+"paste-sources-help" = "One catalog URL per line. Each is checked separately, duplicates are skipped, and nothing is tracked automatically.";
+"import-sources" = "Validate and save sources";
+"sources-saved-count" = "%lld sources saved";
+"sources-skipped-count" = "%lld duplicates skipped";
+"sources-failed-count" = "%lld sources failed";
+"sources-saved" = "Sources saved. Their apps are listed under Sources; none were added to My Apps.";
+"sources-none" = "No source could be saved.";
 "theme-neon-pulse" = "Neon Night Road";
 "theme-neon-horizon" = "Cyberpunk Horizon";
 "theme-snow" = "Snow";
+"theme-lighthouse" = "Lighthouse";

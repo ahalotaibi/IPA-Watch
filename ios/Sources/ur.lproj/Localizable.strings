@@ -360,6 +360,15 @@
 "source-name" = "ذریعہ کا نام";
 "source-program-count" = "کیٹلاگ میں ایپس";
 "add-source-save" = "ذریعہ محفوظ کریں";
+"paste-sources" = "متعدد ذرائع چسپاں کریں";
+"paste-sources-help" = "ہر سطر میں ایک کیٹلاگ URL۔ ہر ایک الگ جانچا جاتا ہے، نقول نظر انداز ہوتی ہیں، اور کچھ بھی خودکار طور پر ٹریک نہیں ہوتا۔";
+"import-sources" = "ذرائع جانچیں اور محفوظ کریں";
+"sources-saved-count" = "%lld ذرائع محفوظ ہوئے";
+"sources-skipped-count" = "%lld نقول نظر انداز ہوئیں";
+"sources-failed-count" = "%lld ذرائع ناکام";
+"sources-saved" = "ذرائع محفوظ ہو گئے۔ ان کے ایپس «ذرائع» میں دکھتے ہیں؛ کوئی بھی «میرے ایپس» میں شامل نہیں ہوا۔";
+"sources-none" = "کوئی ذریعہ محفوظ نہیں ہو سکا۔";
 "theme-neon-pulse" = "نیون نائٹ روڈ";
 "theme-neon-horizon" = "سائبر پنک افق";
 "theme-snow" = "برف";
+"theme-lighthouse" = "منارہ";

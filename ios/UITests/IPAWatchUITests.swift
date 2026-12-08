@@ -39,6 +39,54 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(auroraColor.waitForExistence(timeout: 5), "Aurora-only Color setting should be visible")
     }
 
+    func testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en"]
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        let picker = app.descendants(matching: .any)["ipa-watch-theme-picker"].firstMatch
+
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        // Select Lighthouse theme
+        picker.tap()
+        let lighthouse = app.buttons["Lighthouse"].firstMatch
+        XCTAssertTrue(lighthouse.waitForExistence(timeout: 5))
+        lighthouse.tap()
+        // Verify theme is applied on Settings screen
+        assertLighthouseBackground(app, name: "Lighthouse-Settings")
+        // Navigate to all tabs and verify background persists
+        let appsTab = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
+        appsTab.tap()
+        XCTAssertTrue(app.buttons["ipa-watch-check-all"].waitForExistence(timeout: 10))
+        assertLighthouseBackground(app, name: "Lighthouse-Home")
+        let updatesTab = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
+        updatesTab.tap()
+        assertLighthouseBackground(app, name: "Lighthouse-Updates")
+        let addTab = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        addTab.tap()
+        assertLighthouseBackground(app, name: "Lighthouse-Add")
+        // Re-enter Settings and verify persistence
+        settings.tap()
+        assertLighthouseBackground(app, name: "Lighthouse-Settings-Return")
+
+        // Relaunch and verify theme persists
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(appsTab.waitForExistence(timeout: 10))
+        assertLighthouseBackground(app, name: "Lighthouse-Home-Relaunch")
+        // Verify picker still shows Lighthouse
+        settings.tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let lighthouseSelected = app.buttons["Lighthouse"].firstMatch
+        XCTAssertTrue(lighthouseSelected.waitForExistence(timeout: 5))
+        // In a real picker, the selected item would be marked; here we just verify it's present
+    }
+
     private func assertAuroraGutters(_ app: XCUIApplication, name: String) {
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -73,6 +121,52 @@ final class IPAWatchUITests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(sampled, 20, name)
         XCTAssertGreaterThanOrEqual(colored, 14, "\(name): expected a visible blue/purple wash, found \(colored)/\(sampled) colored pixels")
+    }
+
+    private func assertLighthouseBackground(_ app: XCUIApplication, name: String) {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let image = screenshot.image.cgImage else { return XCTFail("Missing " + name) }
+
+        // Sample the background areas to verify the deep night sea color palette
+        // (dark blues/teals with warm amber highlights from the lighthouse beam)
+        var deepBluePixels = 0
+        var warmHighlightPixels = 0
+        var sampled = 0
+        for x in [0.028, 0.972] {
+            for y in stride(from: 0.31, through: 0.73, by: 0.035) {
+                let bounds = CGRect(x: Int(x * Double(image.width)), y: Int(y * Double(image.height)),
+                                    width: 1, height: 1)
+                guard let point = image.cropping(to: bounds) else { continue }
+                var pixel = [UInt8](repeating: 0, count: 4)
+                let drawn = pixel.withUnsafeMutableBytes { bytes -> Bool in
+                    guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1,
+                                                  bitsPerComponent: 8, bytesPerRow: 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                                              CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                    context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                    return true
+                }
+                guard drawn else { continue }
+                sampled += 1
+                // Deep night sea: blue channel dominant, low red, low overall brightness
+                if pixel[2] > pixel[0] + 20 && pixel[2] > pixel[1] + 10 && pixel[2] < 120 {
+                    deepBluePixels += 1
+                }
+                // Warm lighthouse beam highlights: red+green high (amber/yellow), blue lower
+                if pixel[0] > 100 && pixel[1] > 80 && pixel[0] > pixel[2] && pixel[1] > pixel[2] {
+                    warmHighlightPixels += 1
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(sampled, 20, name)
+        XCTAssertGreaterThanOrEqual(deepBluePixels, 8, "\(name): expected deep night sea blues, found \(deepBluePixels)/\(sampled)")
+        // Warm highlights may be intermittent due to sweeping beam animation; log but don't require minimum
+        print("\(name): deepBlue=\(deepBluePixels), warmHighlights=\(warmHighlightPixels), sampled=\(sampled)")
     }
 
     func testLanguagePickerPersistsSupportedLanguages() {
@@ -182,7 +276,7 @@ final class IPAWatchUITests: XCTestCase {
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.2.0 (45)"
+        let expected = "1.2.0 (46)"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")

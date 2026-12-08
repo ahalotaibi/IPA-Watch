@@ -23,6 +23,17 @@ export function bulkRepositories(text) {
   return [...new Set(text.split(/[\s,;]+/).map(repository).filter(Boolean))];
 }
 
+// One catalog URL per line, deduplicated after normalization. Each URL is
+// still imported independently so one bad line cannot block the rest.
+export function bulkSourceURLs(text) {
+  const seen = new Set();
+  return String(text ?? '').split(/\r?\n+/).map(line => publicURL(line.trim())).filter(url => {
+    if (!url || seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  });
+}
+
 export function appKey(app) { return app.key ?? app.repo; }
 
 export function appName(app) {

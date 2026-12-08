@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { repository, status } from '../web/core.mjs';
 import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
-import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
+import { bulkRepositories, bulkSourceURLs, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
 import { inspectIPA } from '../web/ipa.mjs';
 import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mjs';
 import { applyFolderEdit, folderDuplicateNames, folderPickerApps, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
@@ -280,6 +280,21 @@ test('uses explicit website metadata and refuses filename and ambiguous link gue
   assert.equal(unknown.asset.url, 'https://example.com/App-99.9.ipa');
 });
 
+test('website metadata for SysMetricMeasurement never invents a build', () => {
+  const metadata = publishedMetadata({
+    apps: [{
+      name: 'SysMetricMeasurement',
+      bundleIdentifier: 'com.example.sysmetricmeasurement',
+      versions: [{
+        version: '1.4.2',
+        downloadURL: 'https://example.com/SysMetricMeasurement.ipa'
+      }]
+    }]
+  }, 'https://sysmetricmeasurement.example/source.json', 'com.example.sysmetricmeasurement');
+  assert.equal(metadata.version, '1.4.2');
+  assert.equal(metadata.build, undefined);
+});
+
 test('reads a direct IPA version through validated byte ranges', async () => {
   const data = await readFile(new URL('./fixtures/sample.ipa', import.meta.url));
   const calls = [];
@@ -470,6 +485,35 @@ test('source discovery finds the VidGrab publisher, retains iSH, and rejects bun
   assert.deepEqual(await discovery.find(modified, catalog), []);
   assert.equal(searches, 1);
   assert.deepEqual(await discovery.find(app, [], 'https://example.com/metadata.json'), []);
+});
+
+test('Zeus discovery accepts the official catalog and app.reiko.zeus identity only', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const url = 'https://repo.getzeus.app/';
+  const app = { name: 'Zeus', bundleId: 'app.reiko.zeus' };
+  const catalog = normalizeSource({ name: 'Zeus', apps: [{
+    name: 'Zeus', bundleIdentifier: 'app.reiko.zeus', version: '1.0',
+    downloadURL: 'https://repo.getzeus.app/Zeus.ipa'
+  }, {
+    name: 'Zeus', bundleIdentifier: 'co.spookysoft.zeus', version: '1.0',
+    downloadURL: 'https://repo.getzeus.app/OtherZeus.ipa'
+  }] }, url);
+  const discovery = new SourceDiscovery({
+    catalogs: { read: async address => address === url ? catalog : [] },
+    websites: {}, releases: {},
+    fetcher: async () => { throw new TypeError('no network'); }
+  });
+  const matches = await discovery.find(app, [], url);
+  assert.ok(matches.length > 0);
+  for (const candidate of matches) assert.equal(candidate.bundleId, 'app.reiko.zeus');
+});
+
+test('MovieBoxPro is suggested once and is not a verified discovery feed', async () => {
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const discovery = await readFile(new URL('../web/discovery.mjs', import.meta.url), 'utf8');
+  const group = app.match(/\['suggested-entertainment', \[(.*?)\]\]/)?.[1] ?? '';
+  assert.equal((group.match(/'MovieBoxPro'/g) ?? []).length, 1);
+  assert.doesNotMatch(discovery, /moviebox/i);
 });
 
 test('LiveContainer Nightly selects the artifact commit and rejects a divergent build', async () => {
@@ -858,7 +902,7 @@ test('web About version line matches the iOS marketing version and build', async
   const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
   assert.ok(version && build);
   assert.equal(appVersionDisplay, version + ' (' + build + ')');
-  assert.equal(appVersionDisplay, '1.2.0 (45)');
+  assert.equal(appVersionDisplay, '1.2.0 (46)');
 });
 
 test('the standalone landing page keeps its title, calls to action and current screenshots', async () => {
@@ -873,8 +917,8 @@ test('the standalone landing page keeps its title, calls to action and current s
   const webLinks = [...html.matchAll(/<a class="button secondary" href="([^"]+)">Open Web App<\/a>/g)].map(match => match[1]);
   assert.deepEqual(webLinks, ['./', './']);
   assert.match(html, /Current iPhone release: <strong>1\.1\.0 \(Build 42\)<\/strong>/);
-  for (const name of ['app-desktop.png', 'app-aurora.png', 'app-snow.png', 'app-road.png',
-    'app-horizon.png', 'app-arabic.png', 'add-source.jpeg']) {
+  for (const name of ['app-desktop.png', 'app-aurora.png', 'app-snow.png',
+    'app-arabic.png', 'add-source.jpeg']) {
     const image = await readFile(new URL('../web/landing/' + name, import.meta.url));
     assert.ok(image.byteLength > 1000, name);
     assert.ok(html.includes('./landing/' + name), name);
@@ -882,6 +926,46 @@ test('the standalone landing page keeps its title, calls to action and current s
   // The published web app and the Google verification file stay in place.
   await readFile(new URL('../web/index.html', import.meta.url));
   await readFile(new URL('../web/googleeee9b14d7f9640cf.html', import.meta.url));
+});
+
+test('paste-many sources validates and dedupes each line independently', () => {
+  const input = [
+    'https://a.example/repo.json',
+    'not a url',
+    'https://a.example/repo.json',
+    'http://insecure.example/repo.json',
+    ' https://c.example/repo.json '
+  ].join('\n');
+  assert.deepEqual(bulkSourceURLs(input), ['https://a.example/repo.json', 'https://c.example/repo.json']);
+  assert.deepEqual(bulkSourceURLs(''), []);
+});
+
+test('the web app route owns one Lighthouse video backdrop and landing does not', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const landing = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
+  assert.match(html, /class="lighthouse-scene"/);
+  assert.match(html, /class="lighthouse-fallback"/);
+  assert.match(html, /class="lighthouse-video"/);
+  assert.match(app, /lighthouse-loop\.mp4/);
+  assert.match(app, /prefers-reduced-motion: reduce/);
+  assert.match(app, /document\.hidden/);
+  assert.doesNotMatch(landing, /lighthouse-scene|lighthouse-loop/);
+});
+
+test('retired themes are not offered while saved values migrate to Aurora', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../web/style.css', import.meta.url), 'utf8');
+  for (const theme of ['midnight-halo', 'neon-pulse', 'neon-horizon']) {
+    assert.doesNotMatch(html, new RegExp('value="' + theme + '"'));
+    assert.ok(!css.includes('[data-palette="' + theme + '"]'), theme);
+  }
+  assert.match(app, /retiredThemes = new Set\(\[[^\]]*'midnight-halo'[^\]]*'neon-pulse'[^\]]*'neon-horizon'/);
+  assert.match(app, /localStorage\.getItem\('ipa-watch-palette'\)/);
+  assert.match(app, /theme = normalizeTheme\(savedTheme\)/);
+  assert.match(html, /value="snow"/);
+  assert.match(html, /value="lighthouse"/);
 });
 
 test('the service worker serves the cached landing page instead of the app shell', async () => {
@@ -939,4 +1023,46 @@ test('a catalog file is bounded by size before it is parsed', async () => {
   assert.equal(summary.count, 2);
   assert.equal(entries.length, 2);
   assert.equal(entries[0].catalogID, 'file:source.json');
+});
+
+test('web catalog groups place tool and featured apps in the intended folders with verified references', async () => {
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const group = key => app.split(/\r?\n/).find(line => line.trimStart().startsWith("['suggested-" + key + "', [")) ?? '';
+  for (const name of ['GestaltX', 'iCTRL', 'Regitela', 'StikDebug', 'WQFiles', 'WQ Toolkit']) {
+    assert.ok(group('tools').includes("'" + name + "'"));
+    assert.ok(!group('featured').includes(name));
+  }
+  assert.match(group('featured'), /Andarium/);
+  assert.equal((group('entertainment').match(/'MovieBoxPro'/g) ?? []).length, 1);
+  assert.match(app, /\['MovieBoxPro', \['Website', 'https:\/\/www\.movieboxpro\.app\/ipa'\]\]/);
+  for (const [name, id] of [['CastCar', '6834363699'], ['Carlizu', '6818243651'], ['CarScreen', '6824029240']]) {
+    assert.ok(app.includes("['" + name + "', ['App Store', 'https://apps.apple.com/app/id" + id + "']]"));
+  }
+  assert.match(app, /\['CarScreen \(TestFlight\)', \['TestFlight', 'https:\/\/testflight\.apple\.com\/join\/qhSC25jc'\]\]/);
+  assert.match(app, /\['APTV', \['Website', 'https:\/\/aptv\.app\/'\]\]/);
+  assert.match(app, /suggestedReferences\.get\(name\)/);
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="suggested-references"/);
+});
+test('Zeus catalog discovery stays bound to the verified app identity', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const { catalogEntries } = await import('../web/catalogs.mjs');
+  const catalogs = {
+    async read(url) {
+      const version = (value, name) => ({ version: value, downloadURL: 'https://downloads.example/' + name + '.ipa' });
+      const json = JSON.stringify({ name: 'Test catalog', apps: [
+        { name: 'Zeus', bundleIdentifier: 'app.reiko.zeus', versions: [version('3.6.3', 'zeus')] },
+        { name: 'Zeus', bundleIdentifier: 'com.other.app', versions: [version('9.9', 'other')] }
+      ] });
+      return catalogEntries(json, { url });
+    }
+  };
+  const discovery = new SourceDiscovery({ catalogs, websites: { check: async () => ({}) }, releases: {}, storage: new Map() });
+  const results = await discovery.find({ name: 'Zeus', bundleId: 'app.reiko.zeus' }, [], 'https://repo.getzeus.app/');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].bundleId, 'app.reiko.zeus');
+  assert.equal(results[0].url, 'https://repo.getzeus.app/');
+
+  const wrong = await discovery.find({ name: 'Zeus', bundleId: 'com.other.app' }, [], 'https://repo.getzeus.app/');
+  assert.deepEqual(wrong, []);
 });

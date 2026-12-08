@@ -360,6 +360,15 @@
 "source-name" = "Nom de la source";
 "source-program-count" = "Apps du catalogue";
 "add-source-save" = "Enregistrer la source";
+"paste-sources" = "Coller plusieurs sources";
+"paste-sources-help" = "Une URL de catalogue par ligne. Chacune est vérifiée séparément, les doublons sont ignorés et rien n’est suivi automatiquement.";
+"import-sources" = "Valider et enregistrer les sources";
+"sources-saved-count" = "%lld sources enregistrées";
+"sources-skipped-count" = "%lld doublons ignorés";
+"sources-failed-count" = "%lld sources en échec";
+"sources-saved" = "Sources enregistrées. Leurs apps figurent dans Sources ; aucune n’a été ajoutée à Mes apps.";
+"sources-none" = "Aucune source n’a pu être enregistrée.";
 "theme-neon-pulse" = "Route néon nocturne";
 "theme-neon-horizon" = "Horizon cyberpunk";
 "theme-snow" = "Neige";
+"theme-lighthouse" = "Phare";
