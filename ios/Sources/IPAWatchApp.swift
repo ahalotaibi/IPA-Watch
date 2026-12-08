@@ -93,20 +93,10 @@ struct IPAWatchApp: App {
 
     @UIApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
 
-    @AppStorage("ipa-watch-theme") private var themeSelection = ""
-    @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
-
-    private var theme: WatchTheme { WatchView.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
-
     var body: some Scene {
         let language = WatchLanguage.resolve(languageChoice)
         WindowGroup {
-            ZStack {
-                if theme == .lighthouse {
-                    LighthouseBackground()
-                }
-                WatchView(store: store)
-            }
+            WatchView(store: store)
                 .environment(\.locale, Locale(identifier: language.rawValue))
                 .environment(\.layoutDirection, language.rightToLeft ? .rightToLeft : .leftToRight)
                 .onReceive(appDelegate.$selectedUpdate) { id in

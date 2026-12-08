@@ -70,10 +70,13 @@ struct WatchView: View {
         case .system: EmptyView()
         case .aurora: AuroraBackground(palette: palette)
         case .snow: SnowBackground()
-        case .lighthouse: EmptyView() // rendered once at app root
+        // A UIKit-backed navigation screen can cover its parent background.
+        // Attach the picture inside the screen, but keep the same playing video.
+        case .lighthouse: LighthouseBackground()
         }
     }
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
     @State private var selectedInventoryApps = Set<String>()
@@ -177,10 +180,16 @@ struct WatchView: View {
             }
         }
         .background {
-            // Lighthouse is rendered behind the whole app. An opaque base
-            // here would cover it in every tab and make the picker look broken.
-            if usesCustomTheme && theme != .lighthouse { palette.base.ignoresSafeArea() }
+            if theme == .lighthouse {
+                LighthouseBackground(stillOnly: true)
+            } else if usesCustomTheme {
+                palette.base.ignoresSafeArea()
+            }
         }
+        .onAppear { syncLighthousePlayback() }
+        .onChange(of: theme) { _ in syncLighthousePlayback() }
+        .onChange(of: scenePhase) { _ in syncLighthousePlayback() }
+        .onChange(of: reduceMotion) { _ in syncLighthousePlayback() }
         .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
             // Keep folder membership for any saved record, even if it is temporarily
             // missing a source or excluded from a filtered view. Only explicit app
@@ -978,7 +987,7 @@ struct WatchView: View {
 
     @ViewBuilder
     private var auroraFrame: some View {
-        if theme == .aurora {
+        if theme == .aurora || theme == .lighthouse {
             RoundedRectangle(cornerRadius: 18)
                 .strokeBorder(LinearGradient(colors: [palette.accent.opacity(0.55),
                                                       palette.secondary.opacity(0.46),
@@ -1010,6 +1019,15 @@ struct WatchView: View {
                            startPoint: .top, endPoint: .bottom)
         } else {
             Color(.systemGroupedBackground)
+        }
+    }
+
+    @MainActor
+    private func syncLighthousePlayback() {
+        if theme == .lighthouse && scenePhase == .active && !reduceMotion {
+            LighthouseVideoLooper.shared.play()
+        } else {
+            LighthouseVideoLooper.shared.pause()
         }
     }
 

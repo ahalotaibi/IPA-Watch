@@ -37,6 +37,7 @@ final class LighthouseVideoLooper: ObservableObject {
 struct LighthouseBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    var stillOnly = false
     @StateObject private var looper = LighthouseVideoLooper.shared
 
     var body: some View {
@@ -50,7 +51,7 @@ struct LighthouseBackground: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
 
-                if !reduceMotion, looper.isReady {
+                if !stillOnly, !reduceMotion, looper.isReady {
                     LighthouseVideoLayer(player: looper.player)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .opacity(scenePhase == .active ? 1 : 0)
@@ -62,18 +63,6 @@ struct LighthouseBackground: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear { updatePlayback() }
-        .onChange(of: scenePhase) { _ in updatePlayback() }
-        .onChange(of: reduceMotion) { _ in updatePlayback() }
-        .onDisappear { looper.pause() }
-    }
-
-    private func updatePlayback() {
-        if reduceMotion || scenePhase != .active {
-            looper.pause()
-        } else {
-            looper.play()
-        }
     }
 }
 
