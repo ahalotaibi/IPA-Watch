@@ -69,7 +69,6 @@ jobs:
           path: ${{ runner.temp }}/simulator-screenshots/
           if-no-files-found: warn
   build:
-    needs: simulator
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
