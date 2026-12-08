@@ -616,10 +616,10 @@ struct WatchView: View {
     private let featuredNames = ["Andarium", "TubeHaus"]
 
     private let suggestedGroups = [
-        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "VidGrab", "Mori"]),
+        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
-        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio"])
+        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio", "VidGrab", "Mori"])
     ]
 
     private var suggestedAppsSection: some View {

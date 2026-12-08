@@ -1068,3 +1068,20 @@ test('Zeus catalog discovery stays bound to the verified app identity', async ()
   const wrong = await discovery.find({ name: 'Zeus', bundleId: 'com.other.app' }, [], 'https://repo.getzeus.app/');
   assert.deepEqual(wrong, []);
 });
+
+test('Mori and VidGrab are suggested only in Entertainment on iOS and web', async () => {
+  for (const path of ['../ios/Sources/WatchView.swift', '../web/app.mjs']) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8');
+    const groupLine = (key) => source.split('\n').find((line) =>
+      line.trimStart().startsWith('(\x22' + key + '\x22,') ||
+      line.trimStart().startsWith('[\x27' + key + '\x27,')
+    );
+    const tools = groupLine('suggested-tools');
+    const entertainment = groupLine('suggested-entertainment');
+    assert.ok(tools && entertainment, path);
+    for (const app of ['Mori', 'VidGrab']) {
+      assert.ok(!tools.includes(app), path + ': not in Tools');
+      assert.ok(entertainment.includes(app), path + ': in Entertainment');
+    }
+  }
+});

@@ -189,10 +189,10 @@ let sourceDraft = null;
 let sourceError = '';
 const folderGroupNames = [
   ['suggested-featured', ["Andarium", "TubeHaus"]],
-  ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent', 'VidGrab', 'Mori']],
+  ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent']],
   ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'Zeus', 'ESign Reborn', 'Husk']],
   ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
-  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio']]
+  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio', 'VidGrab', 'Mori']]
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
