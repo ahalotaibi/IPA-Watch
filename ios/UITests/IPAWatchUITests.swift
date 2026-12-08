@@ -88,6 +88,13 @@ final class IPAWatchUITests: XCTestCase {
         let addTab = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
         addTab.tap()
         assertLighthouseBackground(app, name: "Lighthouse-Add")
+        assertLighthouseMoves(app, context: "after changing tabs")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(addTab.waitForExistence(timeout: 10))
+        assertLighthouseMoves(app, context: "after returning from the Home Screen")
         // Re-enter Settings and verify persistence
         settings.tap()
         assertLighthouseBackground(app, name: "Lighthouse-Settings-Return")
@@ -104,6 +111,44 @@ final class IPAWatchUITests: XCTestCase {
         let lighthouseSelected = app.buttons["Lighthouse"].firstMatch
         XCTAssertTrue(lighthouseSelected.waitForExistence(timeout: 5))
         // In a real picker, the selected item would be marked; here we just verify it's present
+    }
+
+    private func assertLighthouseMoves(_ app: XCUIApplication, context label: String) {
+        func sample() -> [Int] {
+            guard let image = app.screenshot().image.cgImage else { return [] }
+            // Sample strips outside the controls/text, including the lower
+            // waves. Visible background must change, not just the player clock.
+            return [0.021, 0.038, 0.962, 0.979].flatMap { x in
+                stride(from: 0.34, through: 0.80, by: 0.02).map { y in
+                    let area = CGRect(x: Int(x * Double(image.width)), y: Int(y * Double(image.height)),
+                                      width: 1, height: 1)
+                    guard let point = image.cropping(to: area) else { return -1 }
+                    var bytes = [UInt8](repeating: 0, count: 4)
+                    let value = bytes.withUnsafeMutableBytes { storage -> Bool in
+                        guard let context = CGContext(data: storage.baseAddress, width: 1, height: 1,
+                                                    bitsPerComponent: 8, bytesPerRow: 4,
+                                                    space: CGColorSpaceCreateDeviceRGB(),
+                                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                                        CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                        return true
+                    }
+                    return value ? Int(bytes[0]) + Int(bytes[1]) + Int(bytes[2]) : -1
+                }
+            }
+        }
+
+        let first = sample()
+        XCTAssertGreaterThanOrEqual(first.filter { $0 >= 0 }.count, 40, label)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let next = sample()
+            guard next.count == first.count else { return false }
+            return zip(first, next).filter { old, new in
+                old >= 0 && new >= 0 && abs(old - new) >= 10
+            }.count >= 5
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed,
+                       "Lighthouse stopped moving \(label)")
     }
 
     private func assertAuroraGutters(_ app: XCUIApplication, name: String) {

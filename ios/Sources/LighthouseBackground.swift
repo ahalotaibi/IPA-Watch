@@ -5,9 +5,18 @@ import UIKit
 @MainActor
 final class LighthouseVideoLooper: ObservableObject {
     static let shared = LighthouseVideoLooper()
-    let player: AVQueuePlayer?
+    private let player: AVQueuePlayer?
+    private let renderLayer = AVPlayerLayer()
     private var looper: AVPlayerLooper?
+    private var stalledObserver: NSObjectProtocol?
+    private var wantsPlayback = false
+    private var hosts: [WeakHost] = []
     private(set) var isReady = false
+
+    private final class WeakHost {
+        weak var view: LighthousePlayerHost?
+        init(_ view: LighthousePlayerHost) { self.view = view }
+    }
 
     private init() {
         guard let url = Bundle.main.url(forResource: "lighthouse-loop", withExtension: "mp4") else {
@@ -21,16 +30,68 @@ final class LighthouseVideoLooper: ObservableObject {
         queuePlayer.automaticallyWaitsToMinimizeStalling = false
         looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
         player = queuePlayer
+        // A player only renders through one AVPlayerLayer at a time. Keep the
+        // same layer and move it rather than creating competing renderers
+        // when SwiftUI rebuilds the navigation surface or changes direction.
+        renderLayer.videoGravity = .resizeAspectFill
+        renderLayer.player = queuePlayer
         isReady = true
+        stalledObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemPlaybackStalled, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let stalledItem = notification.object as? AVPlayerItem else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.player?.currentItem === stalledItem else { return }
+                self.resumeIfNeeded()
+            }
+        }
     }
 
     func play() {
-        guard let player, player.rate == 0 else { return }
-        player.play()
+        wantsPlayback = true
+        resumeIfNeeded()
     }
 
     func pause() {
+        wantsPlayback = false
         player?.pause()
+    }
+
+    fileprivate func mount(_ host: LighthousePlayerHost) {
+        hosts.removeAll { $0.view == nil || $0.view === host }
+        hosts.append(WeakHost(host))
+        attachToVisibleHost()
+    }
+
+    fileprivate func unmount(_ host: LighthousePlayerHost) {
+        hosts.removeAll { $0.view == nil || $0.view === host }
+        if renderLayer.superlayer === host.layer { attachToVisibleHost() }
+    }
+
+    fileprivate func layout(in host: LighthousePlayerHost) {
+        guard renderLayer.superlayer === host.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        renderLayer.frame = host.bounds
+        CATransaction.commit()
+    }
+
+    private func attachToVisibleHost() {
+        hosts.removeAll { $0.view?.window == nil }
+        let active = hosts.last?.view
+        if renderLayer.superlayer !== active?.layer {
+            renderLayer.removeFromSuperlayer()
+            active?.layer.addSublayer(renderLayer)
+        }
+        if let active { layout(in: active) }
+        if active == nil { player?.pause() }
+        else { resumeIfNeeded() }
+    }
+
+    private func resumeIfNeeded() {
+        guard wantsPlayback, renderLayer.superlayer != nil, let player,
+              player.timeControlStatus != .playing else { return }
+        player.playImmediately(atRate: 1)
     }
 }
 
@@ -52,7 +113,7 @@ struct LighthouseBackground: View {
                     .clipped()
 
                 if !stillOnly, !reduceMotion, looper.isReady {
-                    LighthouseVideoLayer(player: looper.player)
+                    LighthouseVideoLayer()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .opacity(scenePhase == .active ? 1 : 0)
                 }
@@ -67,24 +128,28 @@ struct LighthouseBackground: View {
 }
 
 private struct LighthouseVideoLayer: UIViewRepresentable {
-    let player: AVQueuePlayer?
-
-    func makeUIView(context: Context) -> PlayerLayerView {
-        let view = PlayerLayerView()
-        view.playerLayer.videoGravity = .resizeAspectFill
-        view.playerLayer.player = player
+    func makeUIView(context: Context) -> LighthousePlayerHost {
+        let view = LighthousePlayerHost()
         view.backgroundColor = .clear
         return view
     }
 
-    func updateUIView(_ uiView: PlayerLayerView, context: Context) {
-        if uiView.playerLayer.player !== player {
-            uiView.playerLayer.player = player
-        }
+    func updateUIView(_ uiView: LighthousePlayerHost, context: Context) {}
+
+    static func dismantleUIView(_ uiView: LighthousePlayerHost, coordinator: ()) {
+        LighthouseVideoLooper.shared.unmount(uiView)
     }
 }
 
-private final class PlayerLayerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+fileprivate final class LighthousePlayerHost: UIView {
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { LighthouseVideoLooper.shared.unmount(self) }
+        else { LighthouseVideoLooper.shared.mount(self) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        LighthouseVideoLooper.shared.layout(in: self)
+    }
 }
