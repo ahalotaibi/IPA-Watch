@@ -438,3 +438,11 @@
 "lighthouse-accent-gold" = "Gold";
 "lighthouse-accent-blue" = "Light blue";
 "catalog-app-not-found" = "This source does not list the matching app or version.";
+
+"self-update-title" = "IPA Watch update available";
+"self-update-view" = "Update";
+"self-update-dismiss" = "Later";
+"self-update-compare %@ %@" = "Current version: %1$@\nUpdate available: %2$@\n\nUse the same signing app and certificate to update in place.";
+"self-update-check" = "Check for Update";
+"self-update-none" = "No newer public version found.";
+"self-update-error" = "Could not check for an update. Try again.";

@@ -36,11 +36,15 @@ final class IPAWatchUITests: XCTestCase {
 
         let addTab = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
         addTab.tap()
-        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 5))
+        let addHeader = app.staticTexts["ipa-watch-fixed-page-title"]
+        XCTAssertTrue(addHeader.waitForExistence(timeout: 5))
+        XCTAssertEqual(addHeader.label, "Add")
         assertAuroraGutters(app, name: "Aurora-Add-EdgeToEdge")
         let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
         updates.tap()
-        XCTAssertTrue(app.navigationBars["IPA Watch"].waitForExistence(timeout: 5))
+        let updatesHeader = app.staticTexts["ipa-watch-fixed-page-title"]
+        XCTAssertTrue(updatesHeader.waitForExistence(timeout: 5))
+        XCTAssertEqual(updatesHeader.label, "IPA Watch")
         assertAuroraGutters(app, name: "Aurora-Updates-EdgeToEdge")
 
         settings.tap()
@@ -365,7 +369,7 @@ final class IPAWatchUITests: XCTestCase {
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.2.0 (49)"
+        let expected = "1.2.0 (50)"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")
@@ -381,6 +385,9 @@ final class IPAWatchUITests: XCTestCase {
             let version = app.descendants(matching: .any)["ipa-watch-app-version"].firstMatch
             reveal(version, in: app)
             XCTAssertEqual(version.value as? String, expected, language)
+            let checkUpdate = app.buttons["ipa-watch-self-update-check"]
+            reveal(checkUpdate, in: app)
+            XCTAssertTrue(checkUpdate.exists, "App update check missing for " + language)
             let aboutShot = XCTAttachment(screenshot: app.screenshot())
             aboutShot.name = "About-" + language
             aboutShot.lifetime = .keepAlways

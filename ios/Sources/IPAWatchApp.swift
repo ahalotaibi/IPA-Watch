@@ -1171,7 +1171,22 @@ final class WatchStore: ObservableObject {
             named.first { apps[$0].kind == .ipa } ?? (named.count == 1 ? named.first : nil)
     }
 
+    func hasTrackedCatalogSuggestion(name: String, bundleID: String, source: URL) -> Bool {
+        guard !bundleID.isEmpty else { return false }
+        let label = discoveryIdentity(name)
+        return apps.contains { app in
+            guard app.inMyApps, discoveryIdentity(app.displayName) == label else { return false }
+            if let existingID = app.bundleId { return existingID.lowercased() == bundleID.lowercased() }
+            // A legacy record may not yet have a bundle ID. Only match the same saved source and name.
+            return app.sourceURL == source
+        }
+    }
+
     func trackSuggestedApp(name: String, bundleID: String, source: URL, installed: String) async -> Bool {
+        if hasTrackedCatalogSuggestion(name: name, bundleID: bundleID, source: source) {
+            notice = "already-tracked"
+            return true
+        }
         let identity = sourceVariant(bundleID, name)
         if let existing = apps.first(where: { $0.inMyApps && $0.catalogVariant == identity }) {
             notice = "already-tracked"
