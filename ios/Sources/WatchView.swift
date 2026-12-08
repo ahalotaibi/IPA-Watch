@@ -205,19 +205,6 @@ struct WatchView: View {
             .id(layoutDirection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .mask {
-                if usesCustomTheme && !reduceTransparency && field == nil {
-                    // Blend only the last few points of scroll content into the
-                    // underlying theme. Text must never draw through the tabs.
-                    VStack(spacing: 0) {
-                        Rectangle().fill(Color.black)
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: 12)
-                    }
-                } else {
-                    Rectangle().fill(Color.black)
-                }
-            }
             if field == nil {
                 HStack(spacing: 12) {
                     pageButton(.apps, title: "home-tab", icon: "house", identifier: "ipa-watch-apps-tab")
@@ -647,6 +634,11 @@ struct WatchView: View {
                 }
                 .modifier(IPAWatchSystemSearch(enabled: !usesFixedThemeHeader, text: $search))
                 .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if usesFixedThemeHeader && field == nil {
+                        Color.clear.frame(height: 12).allowsHitTesting(false)
+                    }
+                }
                 .background { themeBackground }
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("IPA Watch")
@@ -1135,6 +1127,11 @@ struct WatchView: View {
                     aboutSection.listRowBackground(cardBackground)
                 }
                 .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if usesFixedThemeHeader && field == nil {
+                        Color.clear.frame(height: 12).allowsHitTesting(false)
+                    }
+                }
                 .background { themeBackground }
                 .navigationTitle("settings")
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
