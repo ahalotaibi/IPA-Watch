@@ -187,6 +187,10 @@ struct WatchView: View {
     @State private var nextSelfUpdateCheck = Date.distantPast
 
     var body: some View {
+        presentedRoot
+    }
+
+    private var tabRoot: some View {
         VStack(spacing: 0) {
             Group {
                 switch page {
@@ -240,6 +244,10 @@ struct WatchView: View {
                 themeBackground
             }
         }
+    }
+
+    private var themedRoot: some View {
+        tabRoot
         .onAppear { syncLighthousePlayback() }
         .onChange(of: theme) { _ in syncLighthousePlayback() }
         .onChange(of: scenePhase) { _ in syncLighthousePlayback() }
@@ -258,6 +266,10 @@ struct WatchView: View {
         }
         .tint(themeAccent)
         .preferredColorScheme(usesCustomTheme ? .dark : nil)
+    }
+
+    private var updateRoot: some View {
+        themedRoot
         .task(id: scenePhase) {
             guard scenePhase == .active, Date() >= nextSelfUpdateCheck else { return }
             #if DEBUG
@@ -280,6 +292,10 @@ struct WatchView: View {
             let available = "\(update.version) (\(update.build))"
             Text("self-update-compare \(installed) \(available)")
         }
+    }
+
+    private var lifecycleRoot: some View {
+        updateRoot
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
             #if IPA_WATCH_DIRECT_SCAN
@@ -323,6 +339,10 @@ struct WatchView: View {
             Text("direct-scan-mobile-help")
         }
         #endif
+    }
+
+    private var observedRoot: some View {
+        lifecycleRoot
         .onReceive(NotificationCenter.default.publisher(for: InventoryShortcut.received)) { _ in
             _ = showShortcutInventory()
         }
@@ -352,6 +372,10 @@ struct WatchView: View {
             selectedSourceApps = []
             presentation = .sourcePreview
         }
+    }
+
+    private var presentedRoot: some View {
+        observedRoot
         .fileExporter(isPresented: $exportingBackup, document: backupDocument, contentType: .json,
                       defaultFilename: "IPA-Watch-Backup") { result in
             if case .failure = result { store.notice = "backup-invalid" }
@@ -361,102 +385,7 @@ struct WatchView: View {
             if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
             else if scenePhase == .active { presentPendingInstallIfPossible() }
         }) { item in
-            switch item {
-            case .importFiles(let mode):
-                VStack(spacing: 0) {
-                    Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" :
-                                            mode == .pairing ? "direct-scan-pairing" :
-                                            mode == .backup ? "backup-restore" : "source-file"))
-                        .font(.headline).padding()
-                    Divider()
-                    ImportDocumentPicker(ipa: mode == .ipa) { urls in
-                        presentation = nil
-                        guard let urls else { return }
-                        Task {
-                            if mode == .pairing {
-                                #if IPA_WATCH_DIRECT_SCAN
-                                if let url = urls.first { await importDirectPairing(url) }
-                                #endif
-                                return
-                            }
-                            if mode == .backup {
-                                if let url = urls.first { await store.restore(url) }
-                                return
-                            }
-                            if mode == .inventory {
-                                selectedInventoryApps.removeAll()
-                                await store.importFiles(urls, isIPA: false, isInventory: true)
-                                return
-                            }
-                            await store.importFiles(urls, isIPA: mode == .ipa)
-                            if (store.importCount ?? 0) > 0 {
-                                originFilter = nil
-                                appList = .available
-                                page = .apps
-                            }
-                        }
-                    }
-                    Button("import-close") { presentation = nil }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("ipa-watch-close-document-picker")
-                }
-            case .addSource:
-                addSourceSheet
-            case .sourcePreview:
-                NavigationStack {
-                    List(store.sourcePreview ?? []) { app in
-                        Button {
-                            if !selectedSourceApps.insert(app.id).inserted { selectedSourceApps.remove(app.id) }
-                        } label: {
-                            HStack {
-                                AppIcon(app: app)
-                                Text(app.displayName)
-                                Spacer()
-                                if selectedSourceApps.contains(app.id) { Image(systemName: "checkmark.circle.fill") }
-                            }
-                        }
-                    }
-                    .interactiveDismissDisabled()
-                    .navigationTitle("choose-source-apps")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("done") { presentation = nil; store.dismissSourcePreview() }
-                        }
-                        ToolbarItem(placement: .bottomBar) {
-                            Button("add-all-catalog") {
-                                store.importSelectedSource(Set((store.sourcePreview ?? []).map(\.id)))
-                                presentation = nil
-                                appList = .available
-                                page = .apps
-                            }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("import-selected") {
-                                store.importSelectedSource(selectedSourceApps)
-                                presentation = nil
-                                appList = .available
-                                page = .apps
-                            }.disabled(selectedSourceApps.isEmpty)
-                        }
-                    }
-                }
-            case .discovery(let id):
-                discoverySheet(id)
-            case .manualSource(let id):
-                manualSourceSheet(id)
-            case .inventoryShortcutSetup:
-                inventoryShortcutSetup
-            case .installedVersion(let draft):
-                InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
-                                     save: { version, build, tweak, tweakBuild in
-                    saveVersion(draft.appID, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
-                }) {
-                    savedVersionID = draft.appID
-                }
-            case .shareIPA(let file):
-                ActivitySheet(file: file)
-                    .presentationDetents([.medium, .large])
-            }
+            presentationContent(item)
         }
         .confirmationDialog("remove-catalog", isPresented: Binding(
             get: { pendingCatalogRemoval != nil },
@@ -478,6 +407,106 @@ struct WatchView: View {
                       store.markInstalled(item.id, version: item.version)
                   },
                   secondaryButton: .cancel())
+        }
+    }
+
+    @ViewBuilder
+    private func presentationContent(_ item: Presentation) -> some View {
+        switch item {
+        case .importFiles(let mode):
+            VStack(spacing: 0) {
+                Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" :
+                                        mode == .pairing ? "direct-scan-pairing" :
+                                        mode == .backup ? "backup-restore" : "source-file"))
+                    .font(.headline).padding()
+                Divider()
+                ImportDocumentPicker(ipa: mode == .ipa) { urls in
+                    presentation = nil
+                    guard let urls else { return }
+                    Task {
+                        if mode == .pairing {
+                            #if IPA_WATCH_DIRECT_SCAN
+                            if let url = urls.first { await importDirectPairing(url) }
+                            #endif
+                            return
+                        }
+                        if mode == .backup {
+                            if let url = urls.first { await store.restore(url) }
+                            return
+                        }
+                        if mode == .inventory {
+                            selectedInventoryApps.removeAll()
+                            await store.importFiles(urls, isIPA: false, isInventory: true)
+                            return
+                        }
+                        await store.importFiles(urls, isIPA: mode == .ipa)
+                        if (store.importCount ?? 0) > 0 {
+                            originFilter = nil
+                            appList = .available
+                            page = .apps
+                        }
+                    }
+                }
+                Button("import-close") { presentation = nil }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("ipa-watch-close-document-picker")
+            }
+        case .addSource:
+            addSourceSheet
+        case .sourcePreview:
+            NavigationStack {
+                List(store.sourcePreview ?? []) { app in
+                    Button {
+                        if !selectedSourceApps.insert(app.id).inserted { selectedSourceApps.remove(app.id) }
+                    } label: {
+                        HStack {
+                            AppIcon(app: app)
+                            Text(app.displayName)
+                            Spacer()
+                            if selectedSourceApps.contains(app.id) { Image(systemName: "checkmark.circle.fill") }
+                        }
+                    }
+                }
+                .interactiveDismissDisabled()
+                .navigationTitle("choose-source-apps")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("done") { presentation = nil; store.dismissSourcePreview() }
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("add-all-catalog") {
+                            store.importSelectedSource(Set((store.sourcePreview ?? []).map(\.id)))
+                            presentation = nil
+                            appList = .available
+                            page = .apps
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("import-selected") {
+                            store.importSelectedSource(selectedSourceApps)
+                            presentation = nil
+                            appList = .available
+                            page = .apps
+                        }.disabled(selectedSourceApps.isEmpty)
+                    }
+                }
+            }
+        case .discovery(let id):
+            discoverySheet(id)
+        case .manualSource(let id):
+            manualSourceSheet(id)
+        case .inventoryShortcutSetup:
+            inventoryShortcutSetup
+        case .installedVersion(let draft):
+            InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
+                                 save: { version, build, tweak, tweakBuild in
+                saveVersion(draft.appID, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+            }) {
+                savedVersionID = draft.appID
+            }
+        case .shareIPA(let file):
+            ActivitySheet(file: file)
+                .presentationDetents([.medium, .large])
         }
     }
 
