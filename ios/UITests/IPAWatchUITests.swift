@@ -2,6 +2,29 @@ import XCTest
 import UIKit
 
 final class IPAWatchUITests: XCTestCase {
+    func testOpeningAddAndSwitchingTabsKeepsAppRunning() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-palette", "aurora"]
+        let tabs = app.descendants(matching: .any)
+        let home = tabs["ipa-watch-apps-tab"].firstMatch
+        let addTab = tabs["ipa-watch-add-tab"].firstMatch
+        let settings = tabs["ipa-watch-settings-tab"].firstMatch
+        app.launch()
+        XCTAssertTrue(addTab.waitForExistence(timeout: 10))
+        for _ in 0..<2 {
+            addTab.tap()
+            XCTAssertTrue(app.staticTexts["Andarium"].firstMatch.waitForExistence(timeout: 5),
+                          "Opening Add must render the expanded Featured suggestions")
+            settings.tap()
+            XCTAssertTrue(tabs["ipa-watch-theme-picker"].firstMatch.waitForExistence(timeout: 5))
+            home.tap()
+            XCTAssertTrue(app.buttons["ipa-watch-check-all"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.state, .runningForeground)
+        }
+    }
+
     func testAuroraRendersInSettingsAndHomeAfterRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -369,7 +392,7 @@ final class IPAWatchUITests: XCTestCase {
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.2.0 (50)"
+        let expected = "1.2.0 (51)"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")

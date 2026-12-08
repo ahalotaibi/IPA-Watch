@@ -812,7 +812,7 @@ struct WatchView: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> some View {
+    private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> AnyView {
         let expanded = searching ? !closedSuggestedSearchGroups.contains(title) : openSuggestedGroups.contains(title)
         let accent = themeAccent
         let glow = usesCustomTheme ? palette.secondary : accent
@@ -820,7 +820,9 @@ struct WatchView: View {
                       "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
                       "suggested-entertainment": "play.rectangle"][title] ?? "square.grid.2x2"
         let shape = RoundedRectangle(cornerRadius: 13)
-        return VStack(alignment: .leading, spacing: 8) {
+        // Keep the SwiftUI metadata for the header and the rows separate.
+        // Build 50 exhausted the main-thread stack while creating this disclosure.
+        let header = AnyView(
             Button {
                 if searching {
                     if expanded { closedSuggestedSearchGroups.insert(title) }
@@ -861,13 +863,16 @@ struct WatchView: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+        )
+        return AnyView(VStack(alignment: .leading, spacing: 8) {
+            header
             if expanded {
                 ForEach(entries, id: \.self) { index in
                     suggestedAppRow(index)
                         .padding(.horizontal, 10)
                 }
             }
-        }
+        })
     }
 
     private let suggestedCatalogIcons = [
@@ -912,9 +917,9 @@ struct WatchView: View {
         .accessibilityHidden(true)
     }
 
-    private func suggestedAppRow(_ index: Int) -> some View {
+    private func suggestedAppRow(_ index: Int) -> AnyView {
         let (name, bundleID, source) = suggestedApps[index]
-        return HStack(alignment: .center, spacing: 10) {
+        return AnyView(HStack(alignment: .center, spacing: 10) {
             suggestedIcon(name: name, bundleID: bundleID, source: source)
             suggestedAppControls(name: name, bundleID: bundleID, source: source)
         }
@@ -925,18 +930,17 @@ struct WatchView: View {
             if let background = cardBackground {
                 RoundedRectangle(cornerRadius: 12).fill(background)
             }
-        }
+        })
     }
 
-    @ViewBuilder
-    private func suggestedAppControls(name: String, bundleID: String, source: String) -> some View {
+    private func suggestedAppControls(name: String, bundleID: String, source: String) -> AnyView {
         if name == "LCSign" {
-            VStack(alignment: .leading, spacing: 4) {
+            return AnyView(VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.subheadline.weight(.semibold))
                 lcSignAction(installed: store.apps.contains { $0.isLCSign && $0.isInstalled })
-            }
+            })
         } else if let url = publicURL(source), isAppStoreURL(url) {
-            HStack {
+            return AnyView(HStack {
                 Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
@@ -948,10 +952,10 @@ struct WatchView: View {
                             .font(.caption)
                     }
                 }
-            }
+            })
         } else if let url = publicURL(source) {
             let repo = url.host == "github.com" ? repository(source) : nil
-            HStack {
+            return AnyView(HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     Link(url.host ?? source, destination: url).font(.caption2)
@@ -971,12 +975,12 @@ struct WatchView: View {
                         showSuggestedVersion = true
                     }.buttonStyle(.bordered).disabled(suggestedPending != nil)
                 }
-            }
+            })
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            return AnyView(VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Text("no-discovery-match").font(.caption2).foregroundStyle(.secondary)
-            }
+            })
         }
     }
 
