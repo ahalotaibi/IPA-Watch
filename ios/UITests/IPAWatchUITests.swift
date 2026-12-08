@@ -34,9 +34,28 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ipa-watch-check-all"].waitForExistence(timeout: 10))
         assertAuroraGutters(app, name: "Aurora-Home-Relaunch")
 
+        let addTab = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        addTab.tap()
+        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 5))
+        assertAuroraGutters(app, name: "Aurora-Add-EdgeToEdge")
+        let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
+        updates.tap()
+        XCTAssertTrue(app.navigationBars["IPA Watch"].waitForExistence(timeout: 5))
+        assertAuroraGutters(app, name: "Aurora-Updates-EdgeToEdge")
+
         settings.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertTrue(auroraColor.waitForExistence(timeout: 5), "Aurora-only Color setting should be visible")
+        picker.tap()
+        let snow = app.buttons["Snow"].firstMatch
+        XCTAssertTrue(snow.waitForExistence(timeout: 5))
+        snow.tap()
+        let snowChoice = NSPredicate(format: "value == %@ OR label CONTAINS %@", "Snow", "Snow")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: snowChoice, object: picker)], timeout: 5), .completed)
+        let snowSettings = XCTAttachment(screenshot: app.screenshot())
+        snowSettings.name = "Settings-Snow-EdgeToEdge"
+        snowSettings.lifetime = .keepAlways
+        add(snowSettings)
     }
 
     func testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch() {

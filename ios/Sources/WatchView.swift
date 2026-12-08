@@ -160,6 +160,20 @@ struct WatchView: View {
             // Recreate UIKit-backed lists when their writing direction changes.
             .id(layoutDirection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .mask {
+                if usesCustomTheme && !reduceTransparency && field == nil {
+                    // Blend only the last few points of scroll content into the
+                    // underlying theme. Text must never draw through the tabs.
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color.black)
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                    }
+                } else {
+                    Rectangle().fill(Color.black)
+                }
+            }
             if field == nil {
                 HStack(spacing: 12) {
                     pageButton(.apps, title: "home-tab", icon: "house", identifier: "ipa-watch-apps-tab")
@@ -175,15 +189,15 @@ struct WatchView: View {
                     themeBarBackground.ignoresSafeArea(edges: .bottom)
                 }
                 .overlay(alignment: .top) {
-                    if usesCustomTheme { Rectangle().fill(palette.accent.opacity(0.18)).frame(height: 1) }
+                    if usesCustomTheme { Rectangle().fill(palette.accent.opacity(0.14)).frame(height: 0.5) }
                 }
             }
         }
         .background {
             if theme == .lighthouse {
                 LighthouseBackground(stillOnly: true)
-            } else if usesCustomTheme {
-                palette.base.ignoresSafeArea()
+            } else {
+                themeBackground
             }
         }
         .onAppear { syncLighthousePlayback() }
@@ -504,11 +518,10 @@ struct WatchView: View {
             .searchable(text: $search, prompt: Text("search-apps"))
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
             .background { themeBackground }
-            .overlay { auroraFrame }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("IPA Watch")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(navigationBarVisibility, for: .navigationBar)
             .sheet(isPresented: $showAppFolderEditor) { appFolderEditor }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -856,11 +869,10 @@ struct WatchView: View {
                 .frame(maxWidth: .infinity)
             }
             .background { themeBackground }
-            .overlay { auroraFrame }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("add-tab")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(navigationBarVisibility, for: .navigationBar)
             .alert("suggested-installed-title", isPresented: $showSuggestedVersion) {
                 TextField("installed", text: $suggestedVersion)
                     .textInputAutocapitalization(.never)
@@ -963,10 +975,9 @@ struct WatchView: View {
             }
             .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
             .background { themeBackground }
-            .overlay { auroraFrame }
             .navigationTitle("settings")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(navigationBarVisibility, for: .navigationBar)
             .confirmationDialog("reset-my-apps", isPresented: $confirmingTrackedReset, titleVisibility: .visible) {
                 Button("reset-my-apps", role: .destructive) {
                     store.resetTrackedApps()
@@ -985,40 +996,25 @@ struct WatchView: View {
         }
     }
 
-    @ViewBuilder
-    private var auroraFrame: some View {
-        if theme == .aurora || theme == .lighthouse {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(LinearGradient(colors: [palette.accent.opacity(0.55),
-                                                      palette.secondary.opacity(0.46),
-                                                      palette.highlight.opacity(0.44)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing),
-                              lineWidth: 1)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 3)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+    private var navigationBarVisibility: Visibility {
+        guard usesCustomTheme else { return .automatic }
+        return reduceTransparency ? .visible : .hidden
     }
 
     private var navigationBarBackground: Color {
-        // Use the same theme surface as the page so top/bottom bars don't form dark slabs.
-        if theme == .lighthouse && !reduceTransparency { return palette.base.opacity(0.40) }
-        return usesCustomTheme ? palette.base.opacity(reduceTransparency ? 1 : 0.96)
-            : Color(uiColor: .systemBackground)
+        usesCustomTheme ? palette.base : Color(uiColor: .systemBackground)
     }
 
     private var themedFieldForeground: Color { usesCustomTheme ? Color.white : Color.primary }
 
     @ViewBuilder
     private var themeBarBackground: some View {
-        if usesCustomTheme {
-            // Same palette as page background so bars feel connected (no dark slab).
-            let opacity: Double = reduceTransparency ? 1 : (theme == .lighthouse ? 0.48 : 0.94)
-            LinearGradient(colors: [palette.base.opacity(opacity), palette.bar.opacity(opacity)],
-                           startPoint: .top, endPoint: .bottom)
-        } else {
+        if !usesCustomTheme {
             Color(.systemGroupedBackground)
+        } else if reduceTransparency {
+            palette.bar
+        } else {
+            Color.clear
         }
     }
 
@@ -2385,7 +2381,7 @@ struct WatchView: View {
             }
             .navigationTitle("scan-installed")
             .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(usesCustomTheme ? .visible : .automatic, for: .navigationBar)
+            .toolbarBackground(navigationBarVisibility, for: .navigationBar)
             .toolbar {
                 #if IPA_WATCH_DIRECT_SCAN
                 if directInventory {
