@@ -26,6 +26,8 @@ jobs:
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseMotionStartsAndResumesWithoutChangingTheme \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSnowBackgroundIsVisibleBehindMainPages \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSnowDayBackgroundIsVisibleBehindMainPages \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsProjectActionsAndCreditInEnglishAndArabic \
             -resultBundlePath "$RUNNER_TEMP/lighthouse-resume.xcresult" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
       - name: Export screenshots for visual review

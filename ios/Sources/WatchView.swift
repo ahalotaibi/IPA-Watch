@@ -3464,64 +3464,41 @@ private struct SnowBackground: View {
         TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || scenePhase != .active)) { timeline in
             let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: 24) / 24
-            GeometryReader { geometry in
-                let width = geometry.size.width
-                let height = geometry.size.height
-                ZStack {
-                    LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom)
-                    if lighting == .night {
-                        Circle()
-                            .fill(Color(red: 0.965, green: 0.984, blue: 1))
-                            .overlay {
-                                Circle().fill(Color(red: 0.843, green: 0.910, blue: 0.980).opacity(0.55))
-                                    .frame(width: width * 0.035, height: width * 0.035)
-                                    .offset(x: -width * 0.035, y: -width * 0.018)
-                            }
-                            .frame(width: width * 0.20, height: width * 0.20)
-                            .position(x: width * 0.77, y: height * 0.13)
+            ZStack {
+                LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom)
+                Canvas { context, size in
+                    do {
+                        let cloudColor = lighting == .day
+                            ? Color(red: 0.89, green: 0.93, blue: 0.96)
+                            : Color(red: 0.20, green: 0.29, blue: 0.41)
+                        let drift = sin(phase * 2 * Double.pi) * size.width * 0.025
+                        for index in 0..<3 {
+                            let cloudWidth = size.width * (index == 1 ? 0.56 : 0.48)
+                            let cloudHeight = min(size.height * 0.065, size.width * 0.14)
+                            let x = size.width * (-0.15 + Double(index) * 0.38) + (index == 1 ? -drift : drift)
+                            let y = size.height * (index == 1 ? 0.065 : 0.105)
+                            var cloud = Path()
+                            cloud.addEllipse(in: CGRect(x: x, y: y + cloudHeight * 0.32,
+                                                        width: cloudWidth, height: cloudHeight * 0.68))
+                            cloud.addEllipse(in: CGRect(x: x + cloudWidth * 0.17, y: y + cloudHeight * 0.15,
+                                                        width: cloudWidth * 0.39, height: cloudHeight * 0.74))
+                            cloud.addEllipse(in: CGRect(x: x + cloudWidth * 0.39, y: y,
+                                                        width: cloudWidth * 0.42, height: cloudHeight * 0.88))
+                            context.fill(cloud, with: .color(cloudColor.opacity(lighting == .day ? 0.66 : 0.38)))
+                        }
                     }
-                    Canvas { context, size in
-                        if lighting == .day {
-                            let cloudColor = Color(red: 0.89, green: 0.93, blue: 0.96)
-                            let drift = sin(phase * 2 * Double.pi) * size.width * 0.025
-                            for index in 0..<3 {
-                                let cloudWidth = size.width * (index == 1 ? 0.56 : 0.48)
-                                let cloudHeight = min(size.height * 0.065, size.width * 0.14)
-                                let x = size.width * (-0.15 + Double(index) * 0.38) + (index == 1 ? -drift : drift)
-                                let y = size.height * (index == 1 ? 0.065 : 0.105)
-                                var cloud = Path()
-                                cloud.addEllipse(in: CGRect(x: x, y: y + cloudHeight * 0.32,
-                                                            width: cloudWidth, height: cloudHeight * 0.68))
-                                cloud.addEllipse(in: CGRect(x: x + cloudWidth * 0.17, y: y + cloudHeight * 0.15,
-                                                            width: cloudWidth * 0.39, height: cloudHeight * 0.74))
-                                cloud.addEllipse(in: CGRect(x: x + cloudWidth * 0.39, y: y,
-                                                            width: cloudWidth * 0.42, height: cloudHeight * 0.88))
-                                context.fill(cloud, with: .color(cloudColor.opacity(index == 1 ? 0.74 : 0.58)))
-                            }
-                        }
-                        let ground = size.height * 0.86
-                        var groundPath = Path()
-                        groundPath.addRect(CGRect(x: 0, y: ground, width: size.width, height: size.height - ground))
-                        context.fill(groundPath, with: .color(terrain))
-                        for index in 0..<6 {
-                            let center = size.width * (0.08 + Double(index) * 0.17)
-                            let treeHeight = size.height * (0.08 + Double(index % 3) * 0.03)
-                            var tree = Path()
-                            tree.move(to: CGPoint(x: center, y: ground - treeHeight))
-                            tree.addLine(to: CGPoint(x: center - treeHeight * 0.34, y: ground))
-                            tree.addLine(to: CGPoint(x: center + treeHeight * 0.34, y: ground))
-                            tree.closeSubpath()
-                            context.fill(tree, with: .color(terrain))
-                        }
-                        for index in 0..<(lighting == .day ? 54 : 38) {
-                            let seed = Double(index)
-                            let x = size.width * (seed * 0.6180339887).truncatingRemainder(dividingBy: 1)
-                            let y = size.height * ((phase + seed * 0.137).truncatingRemainder(dividingBy: 1))
-                            let radius = (lighting == .day ? 1.05 : 0.8)
-                                + (seed * 0.37).truncatingRemainder(dividingBy: 1.4)
-                            let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                            context.fill(Path(ellipseIn: dot), with: .color(flakes))
-                        }
+                    drawLondon(context, size: size)
+                    for index in 0..<34 {
+                        let seed = Double(index)
+                        let yFraction = (phase * Double(1 + index % 2) + seed * 0.137)
+                            .truncatingRemainder(dividingBy: 1)
+                        let spread = (seed * 0.6180339887).truncatingRemainder(dividingBy: 1)
+                        let drift = sin(2 * Double.pi * (yFraction + seed * 0.13)) * 0.024
+                        let x = size.width * (0.10 + spread * 0.87 + drift)
+                        let y = size.height * yFraction
+                        let radius = 0.85 + (seed * 0.37).truncatingRemainder(dividingBy: 1.15)
+                        let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                        context.fill(Path(ellipseIn: dot), with: .color(flakes))
                     }
                 }
             }
@@ -3529,6 +3506,86 @@ private struct SnowBackground: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func drawLondon(_ ctx: GraphicsContext, size: CGSize) {
+        let day = lighting == .day
+        let w = size.width
+        let h = size.height
+        let ground = h * 0.86
+        let tower = w * 0.71
+        let unit = min(w, h * 0.52) * 0.10
+        let roof = h * 0.38
+        let clock = h * 0.53
+        let stone = day ? Color(red: 0.48, green: 0.53, blue: 0.58) : Color(red: 0.15, green: 0.21, blue: 0.29)
+        let shadow = day ? Color(red: 0.30, green: 0.35, blue: 0.42) : Color(red: 0.07, green: 0.12, blue: 0.19)
+        let frost = day ? Color(red: 0.80, green: 0.85, blue: 0.88) : Color(red: 0.37, green: 0.46, blue: 0.55)
+        let gold = day ? Color(red: 0.89, green: 0.86, blue: 0.75) : Color(red: 0.94, green: 0.76, blue: 0.43)
+        func box(_ x: CGFloat, _ y: CGFloat, _ dx: CGFloat, _ dy: CGFloat, _ c: Color) {
+            ctx.fill(Path(CGRect(x: x, y: y, width: dx, height: dy)), with: .color(c))
+        }
+        func peak(_ x: CGFloat, _ y: CGFloat, _ dx: CGFloat, _ dy: CGFloat, _ c: Color) {
+            var path = Path()
+            path.move(to: CGPoint(x: x - dx, y: y))
+            path.addLine(to: CGPoint(x: x - dx * 0.54, y: y - dy * 0.33))
+            path.addLine(to: CGPoint(x: x, y: y - dy))
+            path.addLine(to: CGPoint(x: x + dx * 0.54, y: y - dy * 0.33))
+            path.addLine(to: CGPoint(x: x + dx, y: y))
+            path.closeSubpath()
+            ctx.fill(path, with: .color(c))
+        }
+        let palace = h * 0.763
+        box(0, palace, w, ground - palace, stone.opacity(0.68))
+        for i in 0..<17 {
+            let x = w * (CGFloat(i) + 0.5) / 17
+            peak(x, palace, w * 0.016, h * (i.isMultiple(of: 4) ? 0.051 : 0.024), shadow.opacity(0.68))
+            box(x - w * 0.005, palace + h * 0.018, w * 0.010, h * 0.030,
+                (day || i.isMultiple(of: 3) ? shadow : gold).opacity(0.38))
+        }
+        box(0, palace, w, max(1, h * 0.002), frost.opacity(0.55))
+        peak(tower, roof, unit * 1.04, unit * 1.69, shadow)
+        box(tower - unit * 0.026, roof - unit * 1.89, unit * 0.052, unit * 0.28, frost)
+        box(tower - unit, roof, unit * 2, ground - roof, stone)
+        box(tower + unit * 0.67, roof, unit * 0.33, ground - roof, shadow.opacity(0.75))
+        for x in [tower - unit * 0.92, tower - unit * 0.68, tower + unit * 0.68, tower + unit * 0.92] {
+            peak(x, roof, unit * 0.09, unit * 0.60, frost.opacity(0.83))
+            box(x - unit * 0.028, roof, unit * 0.056, ground - roof, frost.opacity(0.42))
+        }
+        for y in [roof, clock - unit * 0.81, clock + unit * 0.81, ground - unit * 0.24] {
+            box(tower - unit * 1.07, y, unit * 2.14, unit * 0.095, shadow)
+            box(tower - unit * 1.07, y, unit * 2.14, unit * 0.031, frost.opacity(0.69))
+        }
+        for x in [tower - unit * 0.38, tower, tower + unit * 0.38] {
+            box(x - unit * 0.076, clock + unit, unit * 0.152, (ground - clock) * 0.58, shadow.opacity(0.72))
+        }
+        func disc(_ radius: CGFloat, _ color: Color) {
+            let bounds = CGRect(x: tower - radius, y: clock - radius, width: radius * 2, height: radius * 2)
+            ctx.fill(Path(ellipseIn: bounds), with: .color(color))
+        }
+        if !day { disc(unit * 0.79, gold.opacity(0.15)) }
+        disc(unit * 0.66, shadow)
+        disc(unit * 0.55, gold)
+        var ticks = Path()
+        for i in 0..<12 {
+            let a = Double(i) * Double.pi / 6
+            let dx = CGFloat(cos(a)) * unit
+            let dy = CGFloat(sin(a)) * unit
+            ticks.move(to: CGPoint(x: tower + dx * 0.42, y: clock + dy * 0.42))
+            ticks.addLine(to: CGPoint(x: tower + dx * 0.49, y: clock + dy * 0.49))
+        }
+        ctx.stroke(ticks, with: .color(shadow), lineWidth: max(1, unit * 0.034))
+        var hands = Path()
+        hands.move(to: CGPoint(x: tower - unit * 0.23, y: clock - unit * 0.16))
+        hands.addLine(to: CGPoint(x: tower, y: clock))
+        hands.addLine(to: CGPoint(x: tower + unit * 0.27, y: clock - unit * 0.28))
+        ctx.stroke(hands, with: .color(shadow), style: StrokeStyle(lineWidth: max(1, unit * 0.061), lineCap: .round))
+        box(0, ground, w, h - ground, terrain)
+        box(0, ground, w, h * 0.003, frost.opacity(0.45))
+        for i in 0..<7 {
+            let x = w * (0.045 + CGFloat(i) * 0.144)
+            let y = ground + h * (0.029 + CGFloat(i % 3) * 0.022)
+            box(x, y, w * 0.16, max(1, h * 0.001), frost.opacity(day ? 0.32 : 0.17))
+        }
     }
 }
 
