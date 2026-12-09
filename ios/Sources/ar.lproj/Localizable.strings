@@ -449,3 +449,5 @@
 "self-update-check" = "تحقق من التحديث";
 "self-update-none" = "ما لقينا إصدار عام أحدث.";
 "self-update-error" = "تعذّر فحص التحديث. جرّب مرة ثانية.";
+
+"Download IPA (2.7.0)" = "تحميل IPA (2.7.0)";

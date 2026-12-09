@@ -1150,3 +1150,29 @@ test('Harbor is an Entertainment suggestion on web and iOS and resolves the publ
   assert.equal(release.assets[0].url, ipa);
   assert.equal(status('4.0', release.tag), 'current');
 });
+test('TubeHaus suggestions keep GitHub and expose the iOS IPA separately', async () => {
+  const source = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const start = source.indexOf('const folderGroupNames =');
+  const end = source.indexOf('// One root-owned Lighthouse backdrop.', start);
+  assert.ok(start >= 0 && end > start);
+  const download = 'https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa';
+  const makeNode = tag => ({
+    tag, children: [], append(...nodes) { this.children.push(...nodes); },
+    replaceChildren() { this.children = []; }
+  });
+  for (const [language, label] of [['en', 'Download IPA (2.7.0)'], ['ar', 'تحميل IPA (2.7.0)']]) {
+    const list = makeNode('section');
+    vm.runInNewContext(source.slice(start, end) + '\nrenderSuggestedReferences();', {
+      language, folderWords, aboutWords, byId: () => list, document: { createElement: makeNode }
+    });
+    const rows = list.children.flatMap(group => group.children[1].children);
+    const tubeHaus = rows.find(row => row.textContent === 'TubeHaus');
+    const links = tubeHaus.children.filter(node => node.tag === 'a');
+    assert.deepEqual(links.map(node => node.href), [
+      'https://github.com/biolend83/tubehaus', download
+    ]);
+    assert.equal(links[1].textContent, label);
+    assert.equal(rows.filter(row => row.children.some(node => node.href === download)).length, 1);
+  }
+  assert.match(source, /item\.provider === 'github' && item\.repo === tubeHausRepo/);
+});

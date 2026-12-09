@@ -15,6 +15,16 @@ private struct IPAWatchSystemSearch: ViewModifier {
 }
 
 struct WatchView: View {
+    private static let tubeHausDownloadURL = URL(string: "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa")!
+
+    private var tubeHausDownloadLink: some View {
+        Link(destination: Self.tubeHausDownloadURL) {
+            Label("Download IPA (2.7.0)", systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("ipa-watch-tubehaus-download")
+    }
+
     private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
@@ -962,6 +972,9 @@ struct WatchView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     Link(url.host ?? source, destination: url).font(.caption2)
+                    if repo == "biolend83/tubehaus" {
+                        tubeHausDownloadLink.font(.caption)
+                    }
                 }
                 Spacer()
                 if repo == "stikdebug/stikpair" {
@@ -2503,6 +2516,9 @@ struct WatchView: View {
                 if expanded { sourceOptions(app) }
             } else {
                 sourceOptions(app)
+            }
+            if app.kind == .github && app.repo == "biolend83/tubehaus" {
+                tubeHausDownloadLink
             }
             if app.kind == .source && app.sourceURL == nil {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)

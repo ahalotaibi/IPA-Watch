@@ -197,7 +197,11 @@ const folderGroupNames = [
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
+const tubeHausRepo = 'biolend83/tubehaus';
+const tubeHausDownload = 'https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa';
+const tubeHausDownloadLabel = () => language === 'ar' ? 'تحميل IPA (2.7.0)' : 'Download IPA (2.7.0)';
 const suggestedReferences = new Map([
+  ['TubeHaus', ['GitHub', 'https://github.com/' + tubeHausRepo]],
   ['MovieBoxPro', ['Website', 'https://www.movieboxpro.app/ipa']],
   ['Harbor', ['GitHub', 'https://github.com/fslalhaitham-crypto/harbor-on-ios-']],
   ['Carlizu', ['App Store', 'https://apps.apple.com/app/id6818243651']],
@@ -219,7 +223,8 @@ function renderSuggestedReferences() {
       row.textContent = name === 'WQFiles' ? 'WQ Files' : name;
       const reference = suggestedReferences.get(name);
       const betaReference = name === 'CarScreen' ? ['TestFlight', 'https://testflight.apple.com/join/qhSC25jc'] : null;
-      for (const [label, href] of [reference, betaReference].filter(Boolean)) {
+      const directDownload = name === 'TubeHaus' ? [tubeHausDownloadLabel(), tubeHausDownload] : null;
+      for (const [label, href] of [reference, betaReference, directDownload].filter(Boolean)) {
         const link = document.createElement('a');
         link.href = href;
         link.textContent = label;
@@ -1093,6 +1098,11 @@ function render() {
       details.append(imported);
     }
     details.append(updateSourceActions(item));
+    if (item.provider === 'github' && item.repo === tubeHausRepo) {
+      const directDownload = element('p');
+      directDownload.append(link(tubeHausDownloadLabel(), tubeHausDownload));
+      details.append(directDownload);
+    }
     if (canCheck(item)) {
       const unlink = element('button', w('unlinkSource'));
       unlink.onclick = () => {
