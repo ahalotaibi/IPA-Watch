@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070d1b">
+<title>IPA Watch | Sideloaded App Update Tracker</title>
+<meta name="description" content="IPA Watch tracks newer versions of the iPhone apps you sideload, keeps your installed versions, and opens the update card when you tap a notification.">
+<meta property="og:title" content="IPA Watch | Sideloaded App Update Tracker">
+<meta property="og:description" content="Track updates for sideloaded iPhone apps from GitHub, AltStore and SideStore sources, and websites. Available as an iPhone app and a web app.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://ahalotaibi.github.io/IPA-Watch/landing.html"> <meta property="og:url" content="https://ahalotaibi.github.io/IPA-Watch/landing.html"> <meta property="og:image" content="https://ahalotaibi.github.io/IPA-Watch/landing/release-hero.jpg"> <meta property="og:image:width" content="991"> <meta property="og:image:height" content="2048"> <meta property="og:image:alt" content="IPA Watch running the Lighthouse theme on iPhone."> <meta name="twitter:card" content="summary"> <meta name="twitter:title" content="IPA Watch | Sideloaded App Update Tracker"> <meta name="twitter:description" content="Track updates for sideloaded iPhone apps from one place."> <meta name="twitter:image" content="https://ahalotaibi.github.io/IPA-Watch/landing/release-hero.jpg">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./landing.css">
+<style>
+.draft-note{padding:10px 15px;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:.9rem}
+.release-art{display:grid;place-items:center;padding:16px 0 0}
+.release-art img{width:min(285px,100%);height:auto;border:5px solid #0b1324;border-radius:28px;box-shadow:var(--shadow)}
+.release-screens{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:520px){.release-screens{grid-template-columns:1fr}.release-screens figure{max-width:290px;margin-inline:auto;width:100%}}
+</style>
+<style>
+.language-choice{position:absolute;inline-size:1px;block-size:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.language-bar{width:min(1360px,calc(100% - 36px));margin:10px auto 0;display:flex;justify-content:flex-end}
+.language-card{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:14px;background:#111d2d;color:var(--text)}
+.language-card label{display:grid;place-items:center;padding:0 11px;min-height:36px;border-radius:9px;font-size:.82rem;cursor:pointer}
+#lang-en:checked~.release-nav label[for="lang-en"],#lang-ar:checked~.release-nav label[for="lang-ar"]{background:#b5e3ff;color:#102334;font-weight:700}
+#lang-en:focus-visible~.release-nav label[for="lang-en"],#lang-ar:focus-visible~.release-nav label[for="lang-ar"]{outline:2px solid #b5e3ff;outline-offset:2px}
+.page-ar{display:none}
+#lang-ar:checked~.page-en{display:none}
+#lang-ar:checked~.page-ar{display:block}
+.page-ar{font-family:"Tahoma","Arial",system-ui,sans-serif}
+.page-ar h1{line-height:1.28;letter-spacing:0}
+.page-ar .eyebrow,.page-ar h2,.page-ar h3{letter-spacing:0}
+.page-ar .trust-list li::before{margin-right:0;margin-left:8px}
+</style>
+<style>
+.source-card{margin-top:clamp(52px,9vw,105px);padding:clamp(18px,4vw,32px);border:1px solid var(--line);border-radius:22px;background:rgba(255,255,255,.04)}
+.source-card h2{margin-top:0}
+.source-card p{color:var(--muted)}
+.source-url{display:block;padding:12px 14px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere;text-align:start;color:var(--accent);font: .85rem/1.55 ui-monospace,monospace}
+.source-code{display:inline-block;margin-top:12px;color:var(--accent)}
+</style>
+<style>
+.source-card h3{margin:22px 0 11px}
+.signer-actions{display:flex;flex-wrap:wrap;gap:9px}
+.signer-actions .button{min-height:44px;padding:9px 14px;display:inline-flex;align-items:center}
+.signer-help{font-size:.88rem}
+.signer-manual{margin:14px 0}
+.signer-manual summary{cursor:pointer;color:var(--accent);padding:7px 0}
+.signer-manual p{margin:4px 0 0}
+</style>
+<style>
+.release-nav{box-sizing:border-box;width:min(1360px,100%);margin:0 auto;padding:10px clamp(12px,3vw,36px);min-height:61px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.release-brand{display:inline-flex;align-items:center;justify-self:start;gap:7px;white-space:nowrap;text-decoration:none;color:var(--text);font-size:.94rem;font-weight:750}
+.release-brand img{width:27px;height:27px;border-radius:7px}
+.release-web{justify-self:end;color:var(--text);font-size:.87rem;white-space:nowrap;font-weight:660}
+.release-nav .language-card{gap:2px;padding:2px;border-radius:11px;background:#101b29}
+.release-nav .language-card label{padding:0 7px;min-height:31px;border-radius:8px;font-size:.74rem}
+.web-ar{display:none}
+#lang-ar:checked~.release-nav .web-en{display:none}
+#lang-ar:checked~.release-nav .web-ar{display:inline}
+.page-en main,.page-ar main{padding-top:clamp(17px,3vw,34px)}
+.signer-actions{justify-content:flex-start}
+.page-ar .signer-actions{justify-content:flex-end}
+.signer-actions .signer-button{min-height:44px;gap:.55em;border-radius:12px;white-space:nowrap;letter-spacing:.01em;color:var(--signer-ink);background:var(--signer-fill);border:1px solid var(--signer-edge);box-shadow:0 0 16px var(--signer-glow);text-decoration:none}
+.signer-actions .signer-button::after{content:"↗";font-size:.78em}
+.signer-actions .signer-button:hover,.signer-actions .signer-button:focus-visible{outline:2px solid var(--signer-ink);outline-offset:2px}
+.signer-sidestore{--signer-ink:#a0ffe2;--signer-fill:#103b38;--signer-edge:#53e9be;--signer-glow:#53e9be30}
+.signer-altstore-classic{--signer-ink:#e7d2ff;--signer-fill:#302147;--signer-edge:#c49bff;--signer-glow:#c49bff36}
+.signer-feather{--signer-ink:#ffe6ac;--signer-fill:#3c2c10;--signer-edge:#ffc566;--signer-glow:#ffc56630}
+.source-card .source-url{color:#f2f6ff;background:#0d1725}
+.source-card .signer-help,.source-card .signer-manual p{color:#c1cad8}
+.source-card .source-code{color:#dfc9ff}
+.source-card .signer-manual summary{color:#ffdfa1}
+@media(max-width:390px){.release-brand{font-size:.79rem;gap:5px}.release-brand img{width:23px;height:23px}.release-web{font-size:.76rem}.release-nav .language-card label{padding:0 6px;font-size:.69rem}}
+</style>
+</head>
+<body>
+<input class="language-choice" type="radio" name="page-language" id="lang-en" aria-label="English" autocomplete="off" checked>
+<input class="language-choice" type="radio" name="page-language" id="lang-ar" aria-label="العربية" lang="ar" autocomplete="off">
+<header class="release-nav" dir="ltr">
+  <a class="release-brand" href="#" aria-label="IPA Watch"><img src="./icon-192.png" width="28" height="28" alt=""><span>IPA Watch</span></a>
+  <div class="language-card" role="group" aria-label="Language / اللغة">
+    <label for="lang-en" lang="en">English</label><label for="lang-ar" lang="ar">العربية</label>
+  </div>
+  <a href="https://ahalotaibi.github.io/IPA-Watch/" class="release-web"><span class="web-en">Web App</span><span class="web-ar" lang="ar" dir="rtl">نسخة الويب</span></a>
+</header>
+<div class="page-en" lang="en" dir="ltr">
+<a class="skip-link" href="#main">Skip to content</a>
+<main id="main">
+  <aside class="draft-note">iPhone download: 1.1.0 · Version 1.3.0 preview below</aside>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">What’s new in IPA Watch 1.3.0</p>
+      <h1>Track your sideloaded apps in one place.</h1>
+      <p class="lede">Follow the apps you care about, see where each update came from, and keep your installed versions and folders together on your iPhone.</p>
+      <ul class="trust-list">
+        <li>English, Arabic and seven more languages</li>
+        <li>Aurora, Snow and the new Lighthouse theme</li>
+        <li>Keep your own library and installed versions</li>
+      </ul>
+    </div>
+    <div class="hero-art release-art">
+      <img src="./landing/release-hero.jpg" width="991" height="2048" alt="IPA Watch Home in Lighthouse after checking updates, with My Apps folders below.">
+    </div>
+  </section>
+
+  <section class="features" id="features">
+    <h2>What’s new</h2>
+    <div class="feature-grid">
+      <article><h3>My Apps, Sources and folders</h3><p>Browse catalogs without adding everything. Choose Track App for the apps you want, and organize them into folders.</p></article>
+      <article><h3>Find a source with AI</h3><p>When a source is missing, use Search with AI to find candidates. Review the suggested link before adding it.</p></article>
+      <article><h3>See what was verified</h3><p>Open App Details to see the source, and the version, build and bundle ID when IPA Watch can verify the IPA.</p></article>
+      <article><h3>Lighthouse, Aurora and Snow</h3><p>Give your library a different look. Lighthouse has a coastal backdrop and a choice of gold or light blue accents.</p></article>
+      <article><h3>Languages and right-to-left layout</h3><p>Choose English, Arabic, or one of seven other languages in Settings. Arabic supports right-to-left layout.</p></article>
+      <article><h3>Check for IPA Watch updates</h3><p>Open Settings → About → Check for Update to see if there’s a newer public release, without adding IPA Watch as a source.</p></article>
+    </div>
+  </section>
+
+  <section class="screens" id="screens">
+    <div class="section-heading"><h2>On iPhone</h2><p>Real screenshots from the iPhone test build.</p></div>
+    <div class="screen-grid release-screens">
+      <figure><img src="./landing/release-lighthouse.jpg" width="943" height="2048" loading="lazy" alt="Lighthouse theme and light blue accent in Settings."><figcaption>Lighthouse · Settings</figcaption></figure>
+      <figure><img src="./landing/release-aurora.jpg" width="943" height="2048" loading="lazy" alt="Video folder in the Aurora theme."><figcaption>Aurora · My Apps folders</figcaption></figure>
+      <figure><img src="./landing/release-snow.jpg" width="943" height="2048" loading="lazy" alt="Suggested apps in the Snow theme."><figcaption>Snow · Add and Suggested Apps</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="source-card" aria-labelledby="repo-title">
+    <h2 id="repo-title">IPA Watch source</h2>
+    <p>Copy this source link into SideStore or AltStore. It lists the current public release.</p>
+    <h3 id="signers">Open in an installer</h3>
+    <div class="signer-actions" dir="ltr" aria-labelledby="signers"><a class="button signer-button signer-sidestore" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fahalotaibi%2FIPA-Watch%2Fmain%2Fsource.json">SideStore</a><a class="button signer-button signer-altstore-classic" href="altstore-classic://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fahalotaibi%2FIPA-Watch%2Fmain%2Fsource.json">AltStore Classic</a><a class="button signer-button signer-feather" href="feather://source/https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json">Feather</a></div>
+    <p class="signer-help">Tap a button on an iPhone with that app installed.</p>
+    <details class="signer-manual"><summary>LCSign or Zeus · Add manually</summary><p>Copy the source URL below, then paste it under Sources in LCSign or Zeus.</p></details>
+    <a class="source-url" dir="ltr" href="https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json">https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json</a>
+    <a class="source-code" href="https://github.com/ahalotaibi/IPA-Watch">GitHub repository</a>
+  </section>
+  <section class="download" id="download">
+    <div>
+      <h2>Get IPA Watch</h2>
+      <p>Download IPA Watch for iPhone, then open the unsigned IPA in your signing app. You can also add the source above in your installer.</p>
+    </div>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1.0-build-42-unsigned.ipa">Download for iPhone · 1.1.0</a>
+      <a class="button secondary" href="https://ahalotaibi.github.io/IPA-Watch/">Open Web App</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>IPA Watch is an independent, MIT-licensed project. It is not affiliated with Apple, AltStore, SideStore or the apps it tracks.</p>
+  <p><a href="https://github.com/ahalotaibi/IPA-Watch">Source on GitHub</a> · <a href="https://ahalotaibi.github.io/IPA-Watch/">Web app</a></p>
+</footer>
+</div>
+<div class="page-ar" lang="ar" dir="rtl">
+<a class="skip-link" href="#main-ar">انتقل إلى المحتوى</a>
+<main id="main-ar">
+  <aside class="draft-note">المتاح للتحميل: 1.1.0 · معاينة إصدار 1.3.0 بالأسفل</aside>
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">الجديد في IPA Watch 1.3.0</p>
+      <h1>تابع تطبيقاتك المثبّتة خارج App Store في مكان واحد.</h1>
+      <p class="lede">تابع تطبيقاتك المفضّلة، واعرف مصدر كل تحديث، ونظّم إصداراتك المثبّتة ومجلداتك على الآيفون.</p>
+      <ul class="trust-list">
+        <li>العربية والإنجليزية وسبع لغات أخرى</li>
+        <li>ثيمات أورورا والثلج والمنارة الجديدة</li>
+        <li>احتفظ بمكتبتك وإصداراتك المثبّتة</li>
+      </ul>
+    </div>
+    <div class="hero-art release-art">
+      <img src="./landing/release-hero.jpg" width="991" height="2048" alt="واجهة IPA Watch بثيم المنارة بعد فحص التحديثات، وتحتها مجلدات تطبيقاتي.">
+    </div>
+  </section>
+
+  <section class="features" id="features-ar">
+    <h2>ما الجديد؟</h2>
+    <div class="feature-grid">
+      <article><h3>تطبيقاتي والمصادر والمجلدات</h3><p>تصفّح المصادر بدون إضافة كل التطبيقات. اختر «متابعة التطبيق» للي تبيه، ورتّب تطبيقاتك في مجلدات.</p></article>
+      <article><h3>البحث عن مصدر بالذكاء الاصطناعي</h3><p>إذا التطبيق ما له مصدر، استخدم «البحث بالذكاء الاصطناعي» لاقتراح روابط وراجعها قبل الإضافة.</p></article>
+      <article><h3>شوف شنو تم التحقّق منه</h3><p>افتح تفاصيل التطبيق عشان تشوف المصدر، ورقم الإصدار والبناء ومعرّف الحزمة إذا قدر IPA Watch يتحقّق من ملف IPA.</p></article>
+      <article><h3>المنارة وأورورا والثلج</h3><p>غيّر شكل مكتبتك مع ثيم المنارة بخلفية البحر، واختَر لون التمييز: ذهبي أو أزرق فاتح.</p></article>
+      <article><h3>عدة لغات وواجهة من اليمين لليسار</h3><p>اختَر العربية، الإنجليزية، أو وحدة من سبع لغات ثانية من الإعدادات. واجهة العربية من اليمين لليسار.</p></article>
+      <article><h3>التحقّق من تحديثات IPA Watch</h3><p>من الإعدادات، افتح «حول» واضغط «التحقّق من وجود تحديث» بدون ما تضيف IPA Watch كمصدر.</p></article>
+    </div>
+  </section>
+
+  <section class="screens" id="screens-ar">
+    <div class="section-heading"><h2>على الآيفون</h2><p>لقطات فعلية من النسخة التجريبية على الآيفون.</p></div>
+    <div class="screen-grid release-screens">
+      <figure><img src="./landing/release-lighthouse.jpg" width="943" height="2048" loading="lazy" alt="ثيم المنارة باللون الأزرق الفاتح في الإعدادات."><figcaption>المنارة · الإعدادات</figcaption></figure>
+      <figure><img src="./landing/release-aurora.jpg" width="943" height="2048" loading="lazy" alt="مجلد الفيديو بثيم أورورا."><figcaption>أورورا · مجلدات تطبيقاتي</figcaption></figure>
+      <figure><img src="./landing/release-snow.jpg" width="943" height="2048" loading="lazy" alt="التطبيقات المقترحة بثيم الثلج."><figcaption>الثلج · الإضافة والتطبيقات المقترحة</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="source-card" aria-labelledby="repo-title-ar">
+    <h2 id="repo-title-ar">سورس IPA Watch</h2>
+    <p>انسخ رابط السورس وضيفه في SideStore أو AltStore. يعرِض الإصدار العام الحالي.</p>
+    <h3 id="signers-ar">افتح في تطبيق التوقيع</h3>
+    <div class="signer-actions" dir="ltr" aria-labelledby="signers-ar"><a class="button signer-button signer-sidestore" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fahalotaibi%2FIPA-Watch%2Fmain%2Fsource.json">SideStore</a><a class="button signer-button signer-altstore-classic" href="altstore-classic://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fahalotaibi%2FIPA-Watch%2Fmain%2Fsource.json">AltStore Classic</a><a class="button signer-button signer-feather" href="feather://source/https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json">Feather</a></div>
+    <p class="signer-help">اضغط الزر على آيفون مثبت عليه التطبيق.</p>
+    <details class="signer-manual"><summary>LCSign أو Zeus · إضافة يدوية</summary><p>انسخ رابط السورس من تحت والصقه في قسم المصادر في LCSign أو Zeus.</p></details>
+    <a class="source-url" dir="ltr" href="https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json">https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json</a>
+    <a class="source-code" href="https://github.com/ahalotaibi/IPA-Watch">مستودع المشروع على GitHub</a>
+  </section>
+  <section class="download" id="download-ar">
+    <div>
+      <h2>نزّل IPA Watch</h2>
+      <p>نزّل IPA Watch للآيفون وافتح ملف IPA غير الموقّع في تطبيق التوقيع اللي تستخدمه. تقدر بعد تضيف السورس الموجود فوق في الساينر.</p>
+    </div>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1.0-build-42-unsigned.ipa">نزّل للآيفون · 1.1.0</a>
+      <a class="button secondary" href="https://ahalotaibi.github.io/IPA-Watch/">افتح نسخة الويب</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>IPA Watch مشروع مستقل بترخيص MIT ولا يتبع Apple أو AltStore أو SideStore أو التطبيقات اللي يتابعها.</p>
+  <p><a href="https://github.com/ahalotaibi/IPA-Watch">سورس المشروع على GitHub</a> · <a href="https://ahalotaibi.github.io/IPA-Watch/">نسخة الويب</a></p>
+</footer>
+</div>
+</body>
+</html>
