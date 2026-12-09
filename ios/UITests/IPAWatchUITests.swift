@@ -117,7 +117,7 @@ final class IPAWatchUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-ipa-watch-language", "en"]
+                               "-ipa-watch-language", "en", "-ipa-watch-notifications", "NO", "-ipa-watch-periodic", "NO"]
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
         let picker = app.descendants(matching: .any)["ipa-watch-theme-picker"].firstMatch
 

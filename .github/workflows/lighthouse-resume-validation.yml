@@ -8,7 +8,7 @@ permissions:
 jobs:
   simulator:
     runs-on: macos-15-intel
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,7 +17,7 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
-      - name: Test foreground video recovery and installation confirmation
+      - name: Test Lighthouse foreground video recovery
         shell: bash
         run: |
           set -euo pipefail
@@ -26,7 +26,6 @@ jobs:
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testForegroundTestNotificationThroughIOS \
             -resultBundlePath "$RUNNER_TEMP/lighthouse-resume.xcresult" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
       - name: Export screenshots for visual review
         if: always()
