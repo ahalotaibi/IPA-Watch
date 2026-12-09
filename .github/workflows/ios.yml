@@ -13,7 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         test:
-          - testFolderCreationAllLanguages
+          - testFolderCreationSpanish
+          - testFolderCreationEnglishAndArabic
+          - testFolderCreationFrenchGermanJapanese
+          - testFolderCreationKoreanHindiUrdu
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,3 +34,11 @@ jobs:
           simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; phones=next([d for d in groups[r] if d["name"].startswith("iPhone")] for r in sorted(groups,reverse=True) if ".iOS-" in r and any(d["name"].startswith("iPhone") for d in groups[r])); print(next((d["udid"] for d in phones if any(s in d["name"] for s in ("SE","mini","16e","17e"))), phones[0]["udid"]))')"
           xcrun simctl bootstatus "$simulator" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO -only-testing:"IPAWatchUITests/IPAWatchUITests/$TEST_NAME" -resultBundlePath "$RUNNER_TEMP/focused.xcresult" CODE_SIGNING_ALLOWED=NO
+
+      - name: Save test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folder-test-${{ matrix.test }}
+          path: ${{ runner.temp }}/focused.xcresult
+          if-no-files-found: ignore

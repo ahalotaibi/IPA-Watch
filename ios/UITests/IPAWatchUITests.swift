@@ -419,7 +419,13 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
-    func testFolderCreationAllLanguages() {
+    func testFolderCreationAllLanguages() { verifyFolderCreation() }
+    func testFolderCreationSpanish() { verifyFolderCreation(["es"]) }
+    func testFolderCreationEnglishAndArabic() { verifyFolderCreation(["en", "ar"]) }
+    func testFolderCreationFrenchGermanJapanese() { verifyFolderCreation(["fr", "de", "ja"]) }
+    func testFolderCreationKoreanHindiUrdu() { verifyFolderCreation(["ko", "hi", "ur"]) }
+
+    private func verifyFolderCreation(_ codes: Set<String>? = nil) {
         continueAfterFailure = false
         let app = XCUIApplication()
         let languages: [(code: String, locale: String, make: String, signing: String, tools: String, save: String, cancel: String)] = [
@@ -433,7 +439,7 @@ final class IPAWatchUITests: XCTestCase {
             ("hi", "hi_IN", "फ़ोल्डर बनाएँ", "साइडलोड और हस्ताक्षर", "औजार", "सहेजें", "रद्द करें"),
             ("ur", "ur_PK", "فولڈر بنائیں", "سائڈ لوڈ اور دستخط کرنا", "اوزار", "محفوظ کریں", "منسوخ کریں")
         ]
-        for (index, language) in languages.enumerated() {
+        for (index, language) in languages.enumerated() where codes?.contains(language.code) ?? true {
             let name = "Folder 42 " + String(index + 1)
             app.launchArguments = ["--test-folder-apps", UUID().uuidString, "--test-reset-folders",
                                    "-AppleLanguages", "(" + language.code + ")",
@@ -486,15 +492,13 @@ final class IPAWatchUITests: XCTestCase {
             let sideStore = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/sidestore"]
             let iTorrent = app.buttons["ipa-watch-folder-pick-ipa-watch-fixture/itorrent"]
             // Tools is the first section for these fixtures and opens by default.
-            reveal(iTorrent, in: app)
-            iTorrent.tap()
+            tapFolderPickerRow(iTorrent, in: app, language: language.code)
             let iTorrentSelected = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in iTorrent.isSelected }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [iTorrentSelected], timeout: 5), .completed, language.code)
             reveal(signing, in: app)
             signing.tap()
-            reveal(sideStore, in: app)
-            sideStore.tap()
+            tapFolderPickerRow(sideStore, in: app, language: language.code)
             let sideStoreSelected = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in sideStore.isSelected }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [sideStoreSelected], timeout: 5), .completed, language.code)
@@ -529,6 +533,23 @@ final class IPAWatchUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [folded], timeout: 5), .completed, language.code + ": folder did not collapse")
             app.terminate()
         }
+    }
+
+    private func tapFolderPickerRow(_ row: XCUIElement, in app: XCUIApplication, language: String) {
+        // A row under the toolbar can still be reported as hittable.
+        for _ in 0..<6 {
+            let position = row.exists ? (row.frame.midY - app.frame.minY) / app.frame.height : 1.0
+            if row.exists && row.isHittable && (0.30...0.82).contains(position) { break }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: position < 0.30 ? 0.73 : 0.36))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(row.exists && row.isHittable, language)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Before-picker-tap-" + language
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func assertFolderLifecycle(arabic: Bool) {
