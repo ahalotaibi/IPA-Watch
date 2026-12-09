@@ -928,6 +928,11 @@ struct WatchView: View {
     }
 
     private let suggestedCatalogIcons = [
+        "Carlizu": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/45/a3/5e/45a35e58-0746-9f01-31d4-f1bf5c7b801d/AppIcon-0-0-1x_U007ephone-0-1-0-85-220.png/512x512bb.jpg",
+        "CastCar": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/77/1a/f5/771af519-85d7-7ff0-cce0-367696f81be8/AppIcon-0-0-1x_U007ephone-0-1-85-220.png/512x512bb.jpg",
+        "CarScreen": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/04/cb/a5/04cba508-c0d3-c13c-4d53-0d9ce17b43e3/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg",
+        "APTV": "https://cdn.wegic.ai/assets/onepage/thread/icon/95151e48-a608-418c-b3c5-298c98308aeb.png",
+        "LCSign": "https://www.sign.lc/icon.png",
         "Andarium": "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/andarium.png",
         "TubeHaus": "https://raw.githubusercontent.com/biolend83/tubehaus/ios-app/ios/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
         "StikPair": "https://raw.githubusercontent.com/StikDebug/StikPair/main/App/Assets.xcassets/AppLogo.imageset/StikPair-iOS-Default-1024%401x.png",
