@@ -659,7 +659,7 @@ struct WatchView: View {
                 .modifier(IPAWatchSystemSearch(enabled: !usesFixedThemeHeader, text: $search))
                 .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
                 .background {
-                    if theme != .snow || reduceTransparency { themeBackground }
+                    themeBackground
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("IPA Watch")
@@ -1041,7 +1041,7 @@ struct WatchView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .background {
-                    if theme != .snow || reduceTransparency { themeBackground }
+                    themeBackground
                 }
                 .scrollDismissesKeyboard(.immediately)
                 .navigationTitle("add-tab")
@@ -1162,7 +1162,7 @@ struct WatchView: View {
                 }
                 .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
                 .background {
-                    if theme != .snow || reduceTransparency { themeBackground }
+                    themeBackground
                 }
                 .navigationTitle("settings")
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)

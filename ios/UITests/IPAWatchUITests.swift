@@ -113,6 +113,26 @@ final class IPAWatchUITests: XCTestCase {
         add(snowSettings)
     }
 
+    func testSnowBackgroundIsVisibleBehindMainPages() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "snow",
+                               "-ipa-watch-snow-lighting", "night",
+                               "-ipa-watch-notifications", "NO", "-ipa-watch-periodic", "NO"]
+        app.launch()
+        for (id, title) in [("apps", "IPA Watch"), ("updates", "IPA Watch"),
+                            ("add", "Add"), ("settings", "Settings")] {
+            let tab = app.descendants(matching: .any)["ipa-watch-\(id)-tab"].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 10), id)
+            tab.tap()
+            let header = app.staticTexts["ipa-watch-fixed-page-title"]
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", title), object: header)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, id)
+            assertAuroraGutters(app, name: "Snow-Visible-\(id)")
+        }
+    }
+
     func testSnowDayNightSettingPersistsAcrossTabsAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
