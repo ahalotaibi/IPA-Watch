@@ -1281,6 +1281,32 @@ struct WatchView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("ipa-watch-self-update-status")
             }
+            Link(destination: URL(string: "https://github.com/ahalotaibi/IPA-Watch")!) {
+                HStack(spacing: 12) {
+                    Image(systemName: "star.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.yellow)
+                        .frame(width: 34, height: 34)
+                        .background(Color.black.opacity(0.82), in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: "GitHub")
+                            .font(.body)
+                        Text("about-github-star")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(.primary)
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("ipa-watch-github-star")
             Text(verbatim: "created by 3amer al3otaibi")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

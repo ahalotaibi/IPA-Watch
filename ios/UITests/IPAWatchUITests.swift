@@ -500,6 +500,29 @@ final class IPAWatchUITests: XCTestCase {
 
     func testMyAppsFolderLifecycleArabic() { assertFolderLifecycle(arabic: true) }
 
+    func testAboutShowsGitHubStarLinkInEnglishAndArabic() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for (language, locale) in [("en", "en_US"), ("ar", "ar_KW")] {
+            app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", locale,
+                                   "-ipa-watch-language", language, "-ipa-watch-theme", "aurora",
+                                   "-ipa-watch-notifications", "NO", "-ipa-watch-periodic", "NO"]
+            app.launch()
+            let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 10), language)
+            settings.tap()
+            let star = app.descendants(matching: .any)["ipa-watch-github-star"].firstMatch
+            reveal(star, in: app)
+            XCTAssertTrue(star.exists, language)
+            XCTAssertTrue(star.label.contains("GitHub") || star.staticTexts["GitHub"].exists, language)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "GitHub-Star-\(language)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
     func testAboutShowsVersionAndBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
