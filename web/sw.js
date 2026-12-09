@@ -1,4 +1,4 @@
-const cacheName = 'ipa-watch-shell-v57';
+const cacheName = 'ipa-watch-shell-v58';
 const files = ['./', './index.html', './style.css', './core.mjs', './app.mjs', './folders.mjs', './string-tables.mjs', './version.mjs',
   './releases.mjs', './inventory.mjs', './imports.mjs', './catalogs.mjs', './discovery.mjs', './nightly.mjs', './ipa.mjs', './website.mjs', './translations.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icons/itorrent.png',
   './landing.html', './landing.css', './lighthouse-loop.mp4', './lighthouse-background.jpg'];
