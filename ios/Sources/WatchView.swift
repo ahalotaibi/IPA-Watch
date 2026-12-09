@@ -928,6 +928,9 @@ struct WatchView: View {
     }
 
     private let suggestedCatalogIcons = [
+        "Andarium": "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/andarium.png",
+        "TubeHaus": "https://raw.githubusercontent.com/biolend83/tubehaus/ios-app/ios/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "StikPair": "https://raw.githubusercontent.com/StikDebug/StikPair/main/App/Assets.xcassets/AppLogo.imageset/StikPair-iOS-Default-1024%401x.png",
         "ESign Reborn": "https://esignreborn.com/assets/icon.png",
         "StikDebug": "https://raw.githubusercontent.com/StikDebug/StikDebug/main/assets/StikDebug.png",
         "iSH": "https://ish.app/assets/icon-full.png",
@@ -935,7 +938,7 @@ struct WatchView: View {
         "Stremio": "https://i.imgur.com/ykZuH0r.png",
         "CarCanvas": "https://linkpass888.github.io/Sideload/assets/apps/carcanvas.png",
         "Mori": "https://raw.githubusercontent.com/coflyn/Mori/main/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512%402x.png",
-        "rootshell": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/71/e6/9a/71e69a81-eee5-a79e-d5e3-405d9d1a8fd7/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
+        "rootshell": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/71/e6/9a/71e69a81-eee5-a79e-d5e3-405d9d1a8fd7/AppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-85-220.png/512x512bb.jpg",
         "VidGrab": "https://iamjhe08.github.io/repo/icons/com.t4mag0.vidgrab-512.png",
         "Husk": "https://raw.githubusercontent.com/Leviidev/Husk/main/src/app/Husk/Assets.xcassets/AppIcon.appiconset/Icon-Default.png",
         "RyukGram": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/30/e5/f2/30e5f206-5a5b-c586-5d94-619f69c53448/Placeholder.mill/400x400bb-75.png",
