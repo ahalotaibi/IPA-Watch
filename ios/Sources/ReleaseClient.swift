@@ -3,11 +3,11 @@ import Foundation
 enum ReleaseChannel: String, Codable, CaseIterable, Hashable {
     case stable, beta, nightly
 
-    func matches(_ tag: String, prerelease: Bool? = nil, title: String = "") -> Bool {
+    func matches(_ tag: String, prerelease: Bool? = nil, title: String = "", repo: String = "") -> Bool {
         guard !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard title.range(of: #"\b(?:do not use|withdrawn|recalled|yanked)\b"#,
                           options: [.regularExpression, .caseInsensitive]) == nil else { return false }
-        let version = String((VersionParts(tag)?.version ?? tag).prefix(while: { $0 != "+" }))
+        let version = String((iTorrentReleaseVersion(tag, repo: repo)?.version ?? VersionParts(tag)?.version ?? tag).prefix(while: { $0 != "+" }))
         let development = #"(?:^|[^a-z])(?:nightly|dev|canary|snapshot|experimental)(?=$|[^a-z])"#
         let preview = #"(?:^|[^a-z])(?:pre[-_. ]?release|preview|alpha|beta|rc|release[-_. ]?candidate|testflight)(?=$|[^a-z])"#
         if String(tag.prefix(while: { $0 != "+" })).range(of: development, options: [.regularExpression, .caseInsensitive]) != nil ||
@@ -24,6 +24,10 @@ enum ReleaseChannel: String, Codable, CaseIterable, Hashable {
         return self == .stable && (prerelease == false ||
             version.range(of: #"^v?\d+(?:[._]\d+)*(?:[a-z]\d*)?$"#, options: [.regularExpression, .caseInsensitive]) != nil)
     }
+}
+
+func tubeHausAppReleaseTag(_ tag: String) -> Bool {
+    tag.lowercased().hasPrefix("app-v") && VersionParts(String(tag.dropFirst(4))) != nil
 }
 
 func releaseTag(_ url: URL, repo: String) -> String? {
@@ -179,7 +183,10 @@ final class ReleaseClient {
     private func resolve(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel, refresh: Bool) async -> ReleaseResult {
         let now = clock()
         if let blockedUntil, blockedUntil <= now { self.blockedUntil = nil }
-        let current = cached?.channel == channel ? cached : nil
+        let current = cached.flatMap { release in
+            release.channel == channel && (repo != "biolend83/tubehaus" ||
+                tubeHausAppReleaseTag(release.tag) && release.assets.contains { isAppIPA($0.name) }) ? release : nil
+        }
         if !refresh, let cached = current, let checked = cached.checked, (0..<900).contains(now.timeIntervalSince(checked)) {
             return ReleaseResult(release: cached)
         }
@@ -191,7 +198,8 @@ final class ReleaseClient {
             warning = (error as? WatchError) ?? .failed
             if [.missing, .unauthorized, .forbidden].contains(warning) { return ReleaseResult(warning: warning) }
         }
-        if let feed, feed.channel == channel, let checked = feed.checked, (0..<300).contains(now.timeIntervalSince(checked)) {
+        if let feed, feed.channel == channel, (repo != "biolend83/tubehaus" || tubeHausAppReleaseTag(feed.tag)),
+           let checked = feed.checked, (0..<300).contains(now.timeIntervalSince(checked)) {
             return ReleaseResult(feed: feed, warning: warning)
         }
         let url = URL(string: "https://github.com/\(repo)/releases.atom")!
@@ -218,7 +226,8 @@ final class ReleaseClient {
         guard let (_, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let finalURL = http.url, let tag = releaseTag(finalURL, repo: repo),
-              ReleaseChannel.stable.matches(tag) else { return nil }
+              ReleaseChannel.stable.matches(tag, repo: repo),
+              repo != "biolend83/tubehaus" || tubeHausAppReleaseTag(tag) else { return nil }
         return Release(tag: tag, url: finalURL, assets: [], checked: clock(), channel: .stable, source: "redirect")
     }
 
@@ -279,7 +288,11 @@ final class ReleaseClient {
         }
         let releases = try JSONDecoder().decode([GitHubRelease].self, from: data)
         guard let decoded = releases.first(where: {
-            !$0.draft && githubURL($0.url) && channel.matches($0.tag, prerelease: $0.prerelease, title: $0.name ?? "")
+            guard !$0.draft, githubURL($0.url),
+                  channel.matches($0.tag, prerelease: $0.prerelease, title: $0.name ?? "", repo: repo) else { return false }
+            if repo != "biolend83/tubehaus" { return true }
+            // This repository releases TV wrappers and iPhone/iPad builds under separate tags.
+            return tubeHausAppReleaseTag($0.tag) && $0.assets.contains { isAppIPA($0.name) && githubURL($0.url) }
         }) else { throw WatchError.missing }
         let assets = decoded.assets.filter { isAppIPA($0.name) && githubURL($0.url) }
         let baseVersion = repo == "faroukbmiled/ryukgram" ? ryukGramBase(decoded) : nil
@@ -363,7 +376,8 @@ final class AtomRelease: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
         if elements == ["feed", "entry"], result == nil {
             for url in links {
-                if let tag = releaseTag(url, repo: repo), channel.matches(tag, title: title) {
+                if let tag = releaseTag(url, repo: repo), channel.matches(tag, title: title, repo: repo),
+                   repo != "biolend83/tubehaus" || tubeHausAppReleaseTag(tag) {
                     result = Release(tag: tag, url: url, assets: [], checked: checked, channel: channel, source: "atom")
                     break
                 }

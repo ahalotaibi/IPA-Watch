@@ -6,11 +6,12 @@ const apiTTL = 15 * 60_000;
 const feedTTL = 5 * 60_000;
 export const channels = ['stable', 'beta', 'nightly'];
 
-export function matchesChannel(tag, channel, prerelease, title = '') {
+export function matchesChannel(tag, channel, prerelease, title = '', repo = '') {
   if (typeof tag !== 'string' || !tag.trim()) return false;
   if (/\b(?:do not use|withdrawn|recalled|yanked)\b/i.test(title)) return false;
   // Build metadata does not change a version's release channel.
-  const version = (versionParts(tag)?.version ?? tag).split('+', 1)[0];
+  const iTorrentVersion = repo.toLowerCase() === 'xitrix/itorrent' && /^v?(\d+(?:\.\d+)+)-\d+$/.exec(tag)?.[1];
+  const version = (iTorrentVersion || versionParts(tag)?.version || tag).split('+', 1)[0];
   const development = /(?:^|[^a-z])(?:nightly|dev|canary|snapshot|experimental)(?=$|[^a-z])/i;
   const preview = /(?:^|[^a-z])(?:pre[-_. ]?release|preview|alpha|beta|rc|release[-_. ]?candidate|testflight)(?=$|[^a-z])/i;
   const isNightly = development.test(tag.split('+', 1)[0]) || development.test(title);
@@ -71,7 +72,7 @@ export function atomRelease(xml, repo, now, channel) {
       const url = link.getAttribute('href');
       if (rel && rel !== 'alternate') continue;
       const tag = releaseTag(url, repo);
-      if (matchesChannel(tag, channel, undefined, title)) {
+      if (matchesChannel(tag, channel, undefined, title, repo)) {
         return { tag, url, channel, source: 'atom', assets: [], checked: new Date(now).toISOString() };
       }
     }
@@ -163,7 +164,7 @@ export class ReleaseClient {
           method: 'HEAD', credentials: 'omit', signal: AbortSignal.timeout(5000)
         });
         const tag = response.redirected && response.ok ? releaseTag(response.url, repo) : null;
-        if (matchesChannel(tag, channel)) {
+        if (matchesChannel(tag, channel, undefined, '', repo)) {
           return { feed: { tag, url: response.url, assets: [], channel, source: 'redirect',
             checked: new Date(this.clock()).toISOString() }, warning };
         }
@@ -225,7 +226,7 @@ export class ReleaseClient {
     const releases = await response.json();
     if (!Array.isArray(releases)) throw releaseError('failed');
     const data = releases.find(item => !item.draft && githubURL(item.html_url) &&
-      matchesChannel(item.tag_name, channel, item.prerelease === true, item.name ?? ''));
+      matchesChannel(item.tag_name, channel, item.prerelease === true, item.name ?? '', repo));
     if (!data) throw releaseError('missing');
     let baseVersion;
     if (isRyukGramRepository(repo)) {

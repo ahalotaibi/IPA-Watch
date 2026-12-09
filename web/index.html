@@ -12,118 +12,346 @@
 <script type="module" src="./app.mjs"></script>
 </head>
 <body>
+<div class="theme-art" aria-hidden="true">
+<div class="lighthouse-scene" aria-hidden="true">
+  <img class="lighthouse-fallback" src="./lighthouse-background.jpg" alt="" loading="eager" decoding="async">
+  <video class="lighthouse-video" muted loop playsinline preload="metadata" poster="./lighthouse-background.jpg"></video>
+</div>
+<svg class="art-snow" viewBox="0 0 400 800" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+<circle cx="306" cy="112" r="44" fill="#f6fbff" opacity=".95"/>
+<circle cx="292" cy="98" r="9" fill="#d7e8fa" opacity=".55"/>
+<circle cx="318" cy="128" r="6" fill="#d7e8fa" opacity=".45"/>
+<g fill="#eef7ff" class="snow-fall">
+<circle cx="34" cy="46" r="1.8" opacity=".85"/><circle cx="88" cy="120" r="1.3" opacity=".6"/>
+<circle cx="140" cy="62" r="2" opacity=".8"/><circle cx="212" cy="28" r="1.4" opacity=".7"/>
+<circle cx="266" cy="96" r="1.7" opacity=".75"/><circle cx="340" cy="54" r="1.2" opacity=".6"/>
+<circle cx="58" cy="210" r="1.6" opacity=".65"/><circle cx="170" cy="186" r="1.2" opacity=".55"/>
+<circle cx="242" cy="164" r="1.9" opacity=".72"/><circle cx="358" cy="190" r="1.5" opacity=".6"/>
+</g>
+<g fill="#f3f9ff">
+<path d="M90 448 L186 300 L248 360 L350 244 L400 312 L400 800 L0 800 L0 536 Z" opacity=".24"/>
+<path d="M0 534 L96 406 L168 478 L244 392 L324 478 L400 420 L400 800 L0 800 Z" opacity=".42"/>
+<path d="M0 800 L0 596 L72 560 L124 594 L174 548 L232 596 L290 560 L352 602 L400 578 L400 800 Z"/>
+</g>
+<g fill="#dcebf8" opacity=".55">
+<path d="M58 574 L72 560 L88 574 L88 606 L58 606 Z"/><path d="M160 564 L174 548 L190 564 L190 610 L160 610 Z"/>
+<path d="M276 578 L290 560 L306 578 L306 612 L276 612 Z"/><path d="M338 614 L352 602 L366 614 L366 634 L338 634 Z"/>
+</g>
+</svg>
+<svg class="art-aurora" viewBox="0 0 420 900" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="aurora-ribbon-a" x1="0%" y1="0%" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#52e6a6" stop-opacity="0"/><stop offset="30%" stop-color="#52e6a6" stop-opacity=".65"/>
+<stop offset="62%" stop-color="#66a8ff" stop-opacity=".58"/><stop offset="100%" stop-color="#b06cff" stop-opacity="0"/>
+</linearGradient>
+<linearGradient id="aurora-ribbon-b" x1="0%" y1="0%" x2="100%" y2="0%">
+<stop offset="0%" stop-color="#66d0ff" stop-opacity="0"/><stop offset="36%" stop-color="#66d0ff" stop-opacity=".5"/>
+<stop offset="72%" stop-color="#57f0b8" stop-opacity=".45"/><stop offset="100%" stop-color="#57f0b8" stop-opacity="0"/>
+</linearGradient>
+<radialGradient id="aurora-glow" cx="72%" cy="18%" r="55%">
+<stop offset="0%" stop-color="#8ef2c8" stop-opacity=".55"/><stop offset="100%" stop-color="#8ef2c8" stop-opacity="0"/>
+</radialGradient>
+<filter id="aurora-blur"><feGaussianBlur stdDeviation="7"/></filter>
+</defs>
+<ellipse cx="300" cy="130" rx="190" ry="120" fill="url(#aurora-glow)"/>
+<g filter="url(#aurora-blur)" fill="none" stroke-linecap="round">
+<path d="M-30 170 C 70 110, 150 210, 250 145 S 360 80, 450 150" stroke="url(#aurora-ribbon-a)" stroke-width="28" opacity=".75"/>
+<path d="M-30 240 C 90 180, 170 290, 270 220 S 360 160, 450 220" stroke="url(#aurora-ribbon-b)" stroke-width="22" opacity=".7"/>
+<path d="M-30 320 C 80 270, 160 350, 260 295 S 370 245, 450 290" stroke="url(#aurora-ribbon-a)" stroke-width="16" opacity=".45"/>
+</g>
+</svg>
+</div>
 <main>
-<header><h1>IPA Watch</h1><button id="language" type="button" lang="ar">العربية</button></header>
-<div id="add-panel" hidden><p id="intro"></p>
-<div class="actions" id="add-type">
-<button type="button" id="add-github" aria-pressed="true"></button>
-<button type="button" id="add-website" aria-pressed="false"></button>
+<header>
+<div>
+<p class="eyebrow">IPA Watch</p>
+<h1>IPA Watch</h1>
+<p id="intro">Track stable GitHub releases for the iOS apps you sideload.</p>
+</div>
+</header>
+<section id="dashboard" class="dashboard" aria-label="Overview">
+<article class="stat-card"><p id="installed-title" class="stat-label">Installed Apps</p><p id="installed-total" class="stat-value">0</p></article>
+<article class="stat-card"><p id="updates-total-title" class="stat-label">Updates</p><p id="updates-total" class="stat-value">0</p></article>
+<article class="stat-card"><p id="current-title" class="stat-label">Up to date</p><p id="current-total" class="stat-value">0</p></article>
+</section>
+
+<section id="apps-section">
+<div class="section-head">
+<h2 id="tracked">Tracked apps</h2>
+<button id="refresh" type="button">Check all</button>
+</div>
+<div class="setting">
+<label id="search-label" for="app-search">Search apps</label>
+<input id="app-search" type="search" autocomplete="off" spellcheck="false">
+</div>
+<div class="setting source-filter">
+  <label id="source-filter-label" for="source-filter">Source</label>
+  <select id="source-filter">
+    <option value="all">All sources</option>
+    <option value="github">GitHub repository</option>
+    <option value="catalog">Source catalog</option>
+    <option value="file">IPA file</option>
+    <option value="link">Direct IPA link</option>
+    <option value="website">Website</option>
+    <option value="inventory">Installed inventory</option>
+  </select>
+</div>
+<p id="check-status" class="status" role="status" aria-live="polite"></p>
+<p id="check-summary" class="status" role="status" aria-live="polite"></p>
+<progress id="check-progress" max="1" value="0" hidden></progress>
+<div id="check-counts" hidden>
+  <span id="checks-success"></span>
+  <span id="checks-current"></span>
+  <button id="checks-updates" type="button" class="linklike"></button>
+</div>
+<p id="check-last" class="status"></p>
+<details id="check-errors" hidden>
+  <summary id="check-errors-title"></summary>
+  <ul id="check-errors-list"></ul>
+</details>
+<div class="actions">
+<button id="all-tab" type="button" class="tab" aria-pressed="true">Installed Apps</button>
+<button id="available-tab" type="button" class="tab" aria-pressed="false">Sources</button>
+<button id="updates-tab" type="button" class="tab" aria-pressed="false" hidden>Updates</button>
+</div>
+<p id="apps-note" class="status"></p>
+<div id="catalogs"></div>
+<div class="actions"><button id="add-source" type="button" class="tab" hidden>+ Add Source</button></div>
+<p id="source-preview" class="status" hidden></p>
+<button id="scan-installed" type="button">Scan Installed Apps</button>
+<p id="scan-installed-help" class="status">Choose an installed-app list from a trusted USB scan. iOS and the browser cannot scan the phone directly.</p>
+<input id="inventory-file" type="file" accept=".json,application/json" class="sr-only">
+<div class="actions"><button id="folder-new" type="button" class="tab" hidden>ðŸ“ New Folder</button></div>
+<button id="reset-my-apps" type="button" class="danger">Clear My Apps</button>
+<p id="empty" class="status"></p>
+<ul id="list"></ul>
+</section>
+
+<section id="add-panel" class="screen-panel" hidden>
+<div id="suggested-references"></div>
+<h2>Add</h2>
+<details id="local-imports">
+<summary id="imports-label" class="local-import-heading">Import apps</summary>
+<form id="bulk-form">
+<label id="bulk-label" for="bulk">GitHub repositories, one per line</label>
+<textarea id="bulk" rows="4" spellcheck="false"></textarea>
+<button id="bulk-add" type="submit">Import repositories</button>
+</form>
+<form id="source-form">
+<label id="source-label" for="source-url">AltStore or SideStore source URL</label>
+<input id="source-url" type="url" spellcheck="false">
+<button id="source-add" type="submit">Import source</button>
+</form>
+<form id="bulk-source-form">
+<label id="bulk-source-label" for="bulk-source-urls">Catalog URLs, one per line</label>
+<textarea id="bulk-source-urls" rows="4" spellcheck="false"></textarea>
+<button id="bulk-source-add" type="submit">Import catalogs</button>
+</form>
+<div id="bulk-source-result" class="status" role="status" aria-live="polite"></div>
+<form id="website-form" hidden>
+<label id="website-label" for="website-url">Website, update JSON, or IPA URL</label>
+<input id="website-url" type="url" spellcheck="false">
+<label id="website-version-label" for="website-version">Installed version</label>
+<input id="website-version" type="text" spellcheck="false" autocomplete="off">
+<label class="setting" for="website-direct"><span id="website-direct-label">Treat as a direct IPA download</span><input id="website-direct" type="checkbox"></label>
+<button id="website-add" type="submit">Track website or IPA</button>
+</form>
+<div class="setting">
+<label id="json-label" for="source-file">Import a source JSON file</label>
+<input id="source-file" type="file" accept=".json,application/json">
+</div>
+<div class="setting">
+<label id="ipa-label" for="ipa-file">Import IPA files</label>
+<input id="ipa-file" type="file" accept=".ipa,application/octet-stream" multiple>
+</div>
+<div class="setting">
+<span id="share-file-text">Choose a downloaded IPA to share</span>
+<input id="share-file" type="file" accept=".ipa,application/octet-stream">
+<button id="share-file-action" type="button">Share</button>
+</div>
+</details>
+<p id="import-result" class="status" role="status" aria-live="polite"></p>
+<div class="actions add-type-switch">
+<button id="add-github" type="button" class="tab" aria-pressed="true">GitHub repository</button>
+<button id="add-website" type="button" class="tab" aria-pressed="false">Official website or IPA</button>
 </div>
 <form id="add">
-<label><span id="repo-label"></span><input id="repo" dir="ltr" placeholder="owner/repository" required maxlength="220" autocapitalize="none" spellcheck="false"></label>
-<label><span id="version-label"></span><input id="version" dir="ltr" placeholder="1.2.0" maxlength="100" spellcheck="false" enterkeyhint="done"></label>
-<label><span id="channel-label"></span><select id="channel">
+<label id="repo-label" for="repo">GitHub, source, website or IPA link</label>
+<input id="repo" name="repo" type="text" required spellcheck="false" autocomplete="off" placeholder="owner/repository">
+<label id="version-label" for="version">Installed version</label>
+<input id="version" name="version" type="text" spellcheck="false" autocomplete="off" placeholder="1.2.3">
+<label id="channel-label" for="channel">Release channel</label>
+<select id="channel" name="channel">
 <option value="stable">Stable</option>
 <option value="beta">Beta</option>
 <option value="nightly">Nightly</option>
-</select></label>
-<button id="add-label"></button>
+</select>
+<button id="add-label" type="submit">Track app</button>
 </form>
-<form id="website-form" hidden>
-<label><span id="website-label"></span><input id="website-url" type="url" placeholder="https://esignreborn.com/" dir="ltr" required enterkeyhint="next"></label>
-<label><span id="website-version-label"></span><input id="website-version" dir="ltr" placeholder="1.2.0" maxlength="100" spellcheck="false" enterkeyhint="done"></label>
-<label class="setting"><input type="checkbox" id="website-direct"><span id="website-direct-label"></span></label>
-<button id="website-add"></button>
-</form>
-<p id="notice" role="status"></p>
+</section>
+
+<section id="settings-panel" class="screen-panel" hidden>
+<h2 id="settings">Settings</h2>
+<div class="setting">
+<label id="language-label" for="language">Language</label>
+<select id="language">
+<option value="en">English</option>
+<option value="ar">Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©</option>
+<option value="es">EspaÃ±ol</option>
+<option value="fr">FranÃ§ais</option>
+<option value="de">Deutsch</option>
+<option value="ja">æ—¥æœ¬èªž</option>
+<option value="ko">í•œêµ­ì–´</option>
+<option value="hi">à¤¹à¤¿à¤¨à¥à¤¦à¥€</option>
+<option value="ur">Ø§Ø±Ø¯Ùˆ</option>
+</select>
+</div>
+<label class="setting" for="automatic"><span id="automatic-label">Check periodically while the app is open</span><input id="automatic" type="checkbox" checked></label>
+<div class="setting">
+<label id="palette-label" for="palette">Theme</label>
+<select id="palette">
+<option value="aurora">Aurora</option>
+<option value="snow">Snow</option>
+<option value="lighthouse">Lighthouse</option>
+<option value="orange">Orange</option>
+<option value="cyan">Cyan</option>
+<option value="black">Black</option>
+</select>
+</div>
+<div class="setting">
+<label id="signer-label" for="signer">Preferred installer</label>
+<select id="signer">
+<option value="">Ask each time</option>
+<option value="altstore">AltStore</option>
+<option value="sidestore">SideStore</option>
+<option value="livecontainer">LiveContainer</option>
+<option value="feather">Feather</option>
+<option value="gbox">GBox</option>
+<option value="esign">ESign</option>
+</select>
+</div>
+<label class="setting" for="notifications"><span id="notifications">Enable notifications</span><input id="notifications" type="checkbox"></label>
+<p id="notifications-state" class="status"></p>
+<button id="test-notification" type="button">Test Notification</button>
+<p id="test-notification-status" class="status" role="status" aria-live="polite"></p>
+<p id="test-notification-state" class="status" role="status" aria-live="polite"></p>
+<button id="backup-export" type="button">Export backup</button>
+<label id="backup-label" for="backup-file">Restore backup</label>
+<input id="backup-file" type="file" accept=".json,application/json">
+<p id="backup-status" class="status"></p>
 <details>
-<summary id="imports-label"></summary>
-<form id="bulk-form">
-<label><span id="bulk-label"></span><textarea id="bulk" rows="4" dir="ltr" placeholder="SideStore/SideStore&#10;LiveContainer/LiveContainer"></textarea></label>
-<button id="bulk-add"></button>
-</form>
-<form id="source-form">
-<label><span id="source-label"></span><input id="source-url" type="url" placeholder="https://" dir="ltr" required></label>
-<button id="source-add"></button>
-</form>
-<label><span id="json-label"></span><input id="source-file" type="file" accept=".json,application/json"></label>
-<label><span id="inventory-label"></span><input id="inventory-file" type="file" accept=".json,application/json"></label>
-<label><span id="ipa-label"></span><input id="ipa-file" type="file" accept=".ipa" multiple></label>
+<summary id="advanced-label">Advanced settings</summary>
+<form id="github-settings">
+<label id="token-label" for="token">Personal access token (optional)</label>
+<input id="token" name="token" type="password" autocomplete="off" spellcheck="false">
 <div class="actions">
-<label id="share-file-label"><span id="share-file-text"></span><input id="share-file" type="file" accept=".ipa"></label>
-<button id="share-file-action" type="button" hidden></button>
+<button id="token-save" type="submit">Use token</button>
+<button id="test-token" type="button">Test Token</button>
+<button id="token-remove" type="button">Clear token</button>
 </div>
-</details>
-<section id="source-preview" hidden aria-labelledby="preview-title">
-<h2 id="preview-title"></h2><div id="preview-apps"></div><button id="preview-import" type="button"></button>
-<button id="preview-all" type="button"></button>
-<button id="preview-cancel" type="button"></button>
-</section>
-</div>
-<details id="settings-panel" hidden open>
-<summary id="settings"></summary>
-<label><span id="signer-label"></span><select id="signer">
-<option value=""></option><option value="sidestore">SideStore</option><option value="feather">Feather</option>
-</select></label>
-<label><span id="palette-label"></span><select id="palette">
-<option value="aurora"></option><option value="orange"></option><option value="cyan"></option><option value="black"></option>
-</select></label>
-<button id="backup-export" type="button"></button>
-<label><span id="backup-label"></span><input type="file" id="backup-file" accept=".json,application/json"></label>
-<p id="backup-status" role="status"></p>
-<details class="advanced"><summary id="advanced-label"></summary>
-<form id="github-settings" autocomplete="off">
-<p id="token-help"></p>
-<label><span id="token-label"></span><input id="token" type="password" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256"></label>
-<button id="token-save" type="submit"></button>
-<button id="token-remove" type="button"></button>
-<button id="test-token" type="button"></button>
 </form>
-<p id="token-state" role="status"></p>
-<p id="token-test-state" role="status"></p></details>
-<label class="setting"><input type="checkbox" id="automatic"><span id="automatic-label"></span></label>
-<button id="notifications" type="button" hidden></button>
-<p id="notifications-state" role="status"></p>
-<button id="test-notification" type="button" hidden></button>
-<p id="test-notification-state" role="status"></p>
+<p id="token-help" class="status"></p>
+<p id="token-state" class="status"></p>
+<p id="token-test-state" class="status"></p>
+<p id="rate-limit" class="status"></p>
+<p id="rate" class="status"></p>
 </details>
-<p id="rate" role="status"></p>
-<section id="apps-section" aria-labelledby="tracked">
-<div id="dashboard" class="dashboard">
-<div><strong id="installed-total"></strong><span id="installed-title"></span></div>
-<button type="button" id="dashboard-updates"><strong id="updates-total"></strong><span id="updates-total-title"></span></button>
-<div><strong id="current-total"></strong><span id="current-title"></span></div>
-</div>
-<label><span id="search-label"></span><input type="search" id="app-search"></label>
-<div class="actions" aria-label="Apps">
-<button type="button" id="all-tab" aria-pressed="true"></button>
-<button type="button" id="available-tab" aria-pressed="false"></button>
-<button type="button" id="updates-tab" aria-pressed="false"><span id="updates-title"></span><span id="updates-badge" class="update-badge" hidden></span></button>
-</div>
-<header><h2 id="tracked"></h2><button id="refresh" type="button"></button></header>
-<label class="source-filter" hidden><span id="source-filter-label"></span><select id="source-filter">
-<option value="all"></option><option value="github"></option><option value="catalog"></option>
-<option value="file"></option><option value="link"></option><option value="website"></option><option value="inventory"></option>
-</select></label>
-<div aria-live="polite"><progress id="check-progress" hidden></progress>
-<p id="check-summary"></p><div id="check-counts" hidden><span id="checks-success"></span> · <button type="button" id="checks-updates"></button></div><details id="check-errors" hidden><summary id="check-errors-title"></summary><ul id="check-errors-list"></ul></details><p id="check-last"></p></div>
-<p id="empty"></p>
-<ul id="list"></ul>
-<div id="catalogs" hidden></div>
+<section id="about" class="about" aria-labelledby="about-heading">
+<h3 id="about-heading">About</h3>
+<p class="about-version"><span id="app-version-label">App version</span> <span id="app-version-value"></span></p>
+<p class="status">Created by 3amer al3otaibi</p>
 </section>
-</main>
-<dialog id="discovery-dialog" aria-labelledby="discovery-title">
-<h2 id="discovery-title"></h2>
-<p id="discovery-status" role="status"></p>
-<ul id="discovery-results"></ul>
-<form id="discovery-form"><input id="discovery-url" dir="ltr" required aria-label="URL"><button id="discovery-submit"></button></form>
-<button id="discovery-close" type="button"></button>
+</section>
+
+<dialog id="preview-dialog">
+<form method="dialog" id="preview-form">
+<h2 id="preview-title">Choose apps to import</h2>
+<div id="preview-apps" class="preview-apps"></div>
+<div class="actions">
+<button id="preview-all" type="button">Add entire catalog</button>
+<button id="preview-import" type="button">Import selected</button>
+<button id="preview-cancel" type="button">Cancel</button>
+</div>
+</form>
 </dialog>
-<nav class="bottom-nav" aria-label="IPA Watch">
-<a id="bottom-add" href="#add-type"></a>
-<a id="bottom-apps" href="#apps-section"></a>
-<a href="#apps-section" id="bottom-updates-link"><span id="bottom-updates"></span><span id="apps-badge" class="update-badge" hidden></span></a>
-<a id="bottom-settings" href="#settings-panel"></a>
+<dialog id="inventory-dialog">
+<h2 id="inventory-title">Scan Installed Apps</h2>
+<ul id="inventory-results"></ul>
+<div class="actions">
+<button id="inventory-confirm" type="button">Track Selected Apps</button>
+<button id="inventory-cancel" type="button">Cancel</button>
+</div>
+</dialog>
+<dialog id="folder-dialog">
+<form id="folder-form" method="dialog">
+<h2 id="folder-dialog-title">New Folder</h2>
+<label id="folder-name-label" for="folder-name">Folder name</label>
+<input id="folder-name" type="text" required maxlength="60">
+<div id="folder-search-wrap" class="folder-search-wrap">
+<input id="folder-search" type="search" spellcheck="false" autocomplete="off">
+</div>
+<div id="folder-picker" class="folder-picker"></div>
+<div class="actions">
+<button id="folder-save" type="submit">Save</button>
+<button id="folder-cancel" type="button">Cancel</button>
+</div>
+</form>
+</dialog>
+<dialog id="discovery-dialog">
+<h2 id="discovery-title">Find Update Source</h2>
+<p id="discovery-status" class="status"></p>
+<ul id="discovery-results"></ul>
+<div class="actions">
+<button id="discovery-manual" type="button">Enter Source Manually</button>
+<button id="discovery-close" type="button">Cancel</button>
+</div>
+</dialog>
+<dialog id="manual-source-dialog">
+<form id="manual-source-form">
+<h2 id="manual-source-title">Enter Source Manually</h2>
+<label id="manual-source-label" for="manual-source-url">Enter a source URL or GitHub repository</label>
+<input id="manual-source-url" type="url" spellcheck="false" autocomplete="off">
+<label id="manual-source-channel-label" for="manual-source-channel">GitHub release channel</label>
+<select id="manual-source-channel"></select>
+<p id="manual-source-status" class="status" role="status" aria-live="polite"></p>
+<ul id="manual-source-results"></ul>
+<div class="actions">
+<button id="manual-source-validate" type="submit">Validate Source</button>
+<button id="manual-source-save" type="button">Save</button>
+<button id="manual-source-cancel" type="button">Cancel</button>
+</div>
+</form>
+</dialog>
+<dialog id="add-source-dialog">
+<form id="add-source-form">
+<h2 id="add-source-title">Add a source</h2>
+<label id="add-source-url-label" for="add-source-url">Source catalog URL</label>
+<input id="add-source-url" type="url" spellcheck="false" autocomplete="off">
+<div class="setting">
+<label id="add-source-file-label" for="add-source-file">Or choose a source JSON file</label>
+<input id="add-source-file" type="file" accept=".json,application/json">
+</div>
+<button id="add-source-fetch" type="submit">Preview source</button>
+<p id="add-source-error" class="status" role="status" aria-live="polite"></p>
+<section id="add-source-preview" hidden>
+<p><strong id="add-source-name-label">Source name</strong>: <span id="add-source-name"></span></p>
+<p id="add-source-count" class="status"></p>
+</section>
+<div class="actions">
+<button id="add-source-save" type="button">Save source</button>
+<button id="add-source-cancel" type="button">Cancel</button>
+<button id="add-source-close" type="button">Close</button>
+</div>
+</form>
+</dialog>
+
+<p id="notice" class="status" role="status" aria-live="polite"></p>
+</main>
+<nav class="bottom-nav" aria-label="Primary">
+<button id="bottom-apps" type="button" class="bottom-tab" aria-pressed="true"><span class="bottom-icon" aria-hidden="true">âŒ‚</span><span class="bottom-label">Apps</span></button>
+<button id="bottom-updates" type="button" class="bottom-tab" aria-pressed="false"><span class="bottom-icon" aria-hidden="true">â†“</span><span id="updates-badge" class="badge" hidden>0</span><span class="bottom-label">Updates</span></button>
+<button id="bottom-add" type="button" class="bottom-tab bottom-add" aria-pressed="false" aria-label="Add"><span class="bottom-icon" aria-hidden="true">+</span><span class="bottom-label">Add</span></button>
+<button id="bottom-settings" type="button" class="bottom-tab" aria-pressed="false"><span class="bottom-icon" aria-hidden="true">âš™</span><span class="bottom-label">Settings</span></button>
 </nav>
 </body>
 </html>

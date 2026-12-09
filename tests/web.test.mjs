@@ -4,9 +4,13 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { repository, status } from '../web/core.mjs';
 import { matchesChannel, rateLimit, ReleaseClient } from '../web/releases.mjs';
-import { bulkRepositories, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
+import { bulkRepositories, bulkSourceURLs, isAppIPA, linkImportedRepository, normalizeSource } from '../web/imports.mjs';
 import { inspectIPA } from '../web/ipa.mjs';
 import { publishedMetadata, WebsiteClient, websitePage } from '../web/website.mjs';
+import { applyFolderEdit, folderDuplicateNames, folderPickerApps, groupFolderApps, pruneFolderApps, removeFolder } from '../web/folders.mjs';
+import { aboutWords, folderWords } from '../web/string-tables.mjs';
+import { appVersionDisplay } from '../web/version.mjs';
+import { CatalogError, catalogSummary, readCatalog, readCatalogFile } from '../web/catalogs.mjs';
 
 test('accepts canonical public repository inputs and rejects other paths', () => {
   for (const input of ['SideStore/SideStore', ' https://github.com/SideStore/SideStore.git/ ']) {
@@ -276,6 +280,21 @@ test('uses explicit website metadata and refuses filename and ambiguous link gue
   assert.equal(unknown.asset.url, 'https://example.com/App-99.9.ipa');
 });
 
+test('website metadata for SysMetricMeasurement never invents a build', () => {
+  const metadata = publishedMetadata({
+    apps: [{
+      name: 'SysMetricMeasurement',
+      bundleIdentifier: 'com.example.sysmetricmeasurement',
+      versions: [{
+        version: '1.4.2',
+        downloadURL: 'https://example.com/SysMetricMeasurement.ipa'
+      }]
+    }]
+  }, 'https://sysmetricmeasurement.example/source.json', 'com.example.sysmetricmeasurement');
+  assert.equal(metadata.version, '1.4.2');
+  assert.equal(metadata.build, undefined);
+});
+
 test('reads a direct IPA version through validated byte ranges', async () => {
   const data = await readFile(new URL('./fixtures/sample.ipa', import.meta.url));
   const calls = [];
@@ -468,6 +487,35 @@ test('source discovery finds the VidGrab publisher, retains iSH, and rejects bun
   assert.deepEqual(await discovery.find(app, [], 'https://example.com/metadata.json'), []);
 });
 
+test('Zeus discovery accepts the official catalog and app.reiko.zeus identity only', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const url = 'https://repo.getzeus.app/';
+  const app = { name: 'Zeus', bundleId: 'app.reiko.zeus' };
+  const catalog = normalizeSource({ name: 'Zeus', apps: [{
+    name: 'Zeus', bundleIdentifier: 'app.reiko.zeus', version: '1.0',
+    downloadURL: 'https://repo.getzeus.app/Zeus.ipa'
+  }, {
+    name: 'Zeus', bundleIdentifier: 'co.spookysoft.zeus', version: '1.0',
+    downloadURL: 'https://repo.getzeus.app/OtherZeus.ipa'
+  }] }, url);
+  const discovery = new SourceDiscovery({
+    catalogs: { read: async address => address === url ? catalog : [] },
+    websites: {}, releases: {},
+    fetcher: async () => { throw new TypeError('no network'); }
+  });
+  const matches = await discovery.find(app, [], url);
+  assert.ok(matches.length > 0);
+  for (const candidate of matches) assert.equal(candidate.bundleId, 'app.reiko.zeus');
+});
+
+test('MovieBoxPro is suggested once and is not a verified discovery feed', async () => {
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const discovery = await readFile(new URL('../web/discovery.mjs', import.meta.url), 'utf8');
+  const group = app.match(/\['suggested-entertainment', \[(.*?)\]\]/)?.[1] ?? '';
+  assert.equal((group.match(/'MovieBoxPro'/g) ?? []).length, 1);
+  assert.doesNotMatch(discovery, /moviebox/i);
+});
+
 test('LiveContainer Nightly selects the artifact commit and rejects a divergent build', async () => {
   const { installationStatus } = await import('../web/inventory.mjs');
   let releases = 0, plists = 0, compares = 0;
@@ -634,4 +682,433 @@ test('MovieBox Pro import identity prefers the direct link and excludes a distin
   assert.equal(restarted.channel, 'beta');
   assert.equal(restarted.monitorUpdates, true);
   assert.deepEqual(restarted.notifiedReleases, ['1.0']);
+});
+
+test('source discovery verifies the published IPA when GitHub maintainer information differs', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const app = { name: 'Example Viewer', bundleId: 'com.example.viewer', developerName: 'Example Studio' };
+  const repo = { name: 'viewer-ios', full_name: 'community/viewer-ios',
+    html_url: 'https://github.com/community/viewer-ios', owner: { login: 'community' } };
+  const matchedURL = repo.html_url + '/releases/download/v2/Viewer.ipa';
+  const rejected = { name: 'Different App', bundleId: app.bundleId, version: '2' };
+  for (const [metadata, expected] of [[rejected, 0], [{ ...app, version: '2' }, 1]]) {
+    const discovery = new SourceDiscovery({
+      catalogs: null, websites: { check: async (url, direct) => {
+        assert.equal(url, matchedURL);
+        assert.equal(direct, true);
+        return metadata;
+      }},
+      releases: { check: async () => ({ release: { tag: '2', assets: [{ name: 'Viewer.ipa', url: matchedURL }] } }) },
+      fetcher: async () => Response.json(repo)
+    });
+    const found = await discovery.find(app, [], repo.html_url);
+    assert.equal(found.length, expected);
+    if (expected) assert.equal(found[0].reliable, false);
+  }
+});
+
+test('automatic source linking requires one verified release for the installed identity', async () => {
+  const { verifiedAutomaticSource } = await import('../web/discovery.mjs');
+  const app = { bundleId: 'com.ry0.ryP0' };
+  const source = { url: 'https://github.com/Sami-Wali/ryP0', bundleId: 'com.ry0.ryp0', reliable: true, release: { tag: '2.3.2' } };
+  assert.equal(verifiedAutomaticSource(app, [source]), source);
+  for (const proposed of [{ ...source, reliable: false }, { ...source, release: null },
+    { ...source, bundleId: 'com.example.different' }, { ...source, url: 'https://apps.apple.com/us/app/other/id1' }]) {
+    assert.equal(verifiedAutomaticSource(app, [proposed]), null);
+  }
+  assert.equal(verifiedAutomaticSource(app, [source, { ...source, url: 'https://example.com/source.json' }]), null);
+});
+test('combined Nightly accepts an encoded official asset and rejects standalone metadata', async () => {
+  const { verifyCombinedNightly } = await import('../web/nightly.mjs');
+  const url = 'https://github.com/LiveContainer/LiveContainer/releases/download/nightly/LiveContainer%2BSideStore.ipa';
+  const release = { channel: 'nightly', assets: [{ url, assetID: 37 }] };
+  const metadata = { bundleId: 'com.kdt.livecontainer', importedVersion: '3.8.14',
+    importedBuild: '3.8.14', importedCommit: 'f7965ef' };
+  await assert.rejects(verifyCombinedNightly(release, async () => metadata), /combinedIdentityMismatch/);
+  const checked = await verifyCombinedNightly(release, async () => ({
+    ...metadata, preferredIPAName: 'LiveContainer+SideStore.ipa'
+  }));
+  assert.equal(checked.rolling.version, '3.8.14');
+  assert.equal(checked.rolling.build, '3.8.14');
+  assert.equal(checked.rolling.assetURL, url);
+});
+test('iTorrent matches the publisher package metadata, not the GitHub tag', async () => {
+  const { installationStatus, verifyITorrentRelease } = await import('../web/inventory.mjs');
+  const { matchesChannel } = await import('../web/releases.mjs');
+  const repo = 'xitrix/itorrent';
+  const bundleId = 'com.xitrix.iTorrent2';
+  const url = 'https://github.com/XITRIX/iTorrent/releases/download/v2.3.0-1/iTorrent.ipa';
+  const release = { tag: '2.3.0-1', channel: 'stable', assets: [{url}] };
+  assert.equal(matchesChannel(release.tag, 'stable', false, '', repo), true);
+  assert.equal(matchesChannel(release.tag, 'beta', false, '', repo), false);
+  assert.equal(matchesChannel(release.tag, 'stable', true, '', repo), false);
+  const catalog = { apps: [{ bundleIdentifier: bundleId,
+    versions: [{ version: '2.3.0', buildVersion: '1', downloadURL: url }] }] };
+  const installed = { repo, bundleId, installed: '2.3.0', installedBuild: '1' };
+  assert.equal(installationStatus(installed, release), 'unknown');
+  const verified = verifyITorrentRelease(installed, release, catalog);
+  assert.equal(installationStatus(installed, verified), 'current');
+  assert.equal(installationStatus({...installed, installed: '2.2.0'}, verified), 'update');
+  assert.equal(verifyITorrentRelease({...installed, bundleId: 'ru.nonamedude.iTorrent'}, release, catalog), null);
+  assert.equal(verifyITorrentRelease(installed, {...release, assets: [{url: url.replace('iTorrent.ipa','Other.ipa')}]}, catalog), null);
+});
+
+test('groups folder members into Add-page sections once and keeps leftovers last', () => {
+  const items = [
+    { key: 'side', name: 'SideStore' },
+    { key: 'torrent', name: 'iTorrent' },
+    { key: 'custom', name: 'Custom App' },
+    { key: 'side-2', name: 'SideStore' }
+  ];
+  const groups = [
+    ['Featured apps', ['SideStore']],
+    ['Signing', ['SideStore']],
+    ['Tools', ['iTorrent']],
+    ['Empty', ['Not Installed']]
+  ];
+  const sections = groupFolderApps(items, groups, item => item.name, 'My Apps');
+  assert.deepEqual(sections.map(([title, entries]) => [title, entries.map(entry => entry.key)]), [
+    ['Featured apps', ['side', 'side-2']],
+    ['Tools', ['torrent']],
+    ['My Apps', ['custom']]
+  ]);
+});
+
+test('folder edits keep each app in one folder and renaming preserves members', () => {
+  const base = [
+    { id: 'a', name: 'Tools', appKeys: ['one', 'two'] },
+    { id: 'b', name: 'Fun', appKeys: ['three'] }
+  ];
+  const created = applyFolderEdit(base, { id: 'c' }, { name: 'New', appKeys: ['four'] });
+  assert.deepEqual(created.map(folder => [folder.id, folder.name, folder.appKeys]), [
+    ['a', 'Tools', ['one', 'two']],
+    ['b', 'Fun', ['three']],
+    ['c', 'New', ['four']]
+  ]);
+
+  const moved = applyFolderEdit(created, { id: 'c' }, { name: 'New', appKeys: ['four', 'one'] });
+  assert.deepEqual(moved.find(folder => folder.id === 'a').appKeys, ['two']);
+  assert.deepEqual(moved.find(folder => folder.id === 'c').appKeys, ['four', 'one']);
+
+  const renamed = applyFolderEdit(moved, { id: 'a' }, { name: 'Utilities', renameOnly: true });
+  assert.deepEqual(renamed.map(folder => [folder.id, folder.name, folder.appKeys]), [
+    ['a', 'Utilities', ['two']],
+    ['b', 'Fun', ['three']],
+    ['c', 'New', ['four', 'one']]
+  ]);
+});
+
+test('deleting a folder leaves its apps tracked and pruning only drops missing members', () => {
+  const base = [
+    { id: 'a', name: 'Tools', appKeys: ['one', 'gone'] },
+    { id: 'b', name: 'Fun', appKeys: ['two'] }
+  ];
+  const without = removeFolder(base, 'a');
+  assert.deepEqual(without, [{ id: 'b', name: 'Fun', appKeys: ['two'] }]);
+
+  const pruned = pruneFolderApps(base, ['one', 'two']);
+  assert.deepEqual(pruned, [
+    { id: 'a', name: 'Tools', appKeys: ['one'] },
+    { id: 'b', name: 'Fun', appKeys: ['two'] }
+  ]);
+});
+
+test('folder picker hides apps in other folders and keeps the edited folder visible', () => {
+  const folders = [
+    { id: 'tools', name: 'Tools', appKeys: ['torrent', 'shared'] },
+    { id: 'car', name: 'Car', appKeys: ['nav', 'shared'] }
+  ];
+  const items = [{ key: 'torrent' }, { key: 'nav' }, { key: 'shared' }, { key: 'free' }];
+
+  // Creating a folder offers only apps that are not saved elsewhere.
+  assert.deepEqual(folderPickerApps(folders, items, null).map(item => item.key), ['free']);
+  // Editing Tools keeps its own members (including the duplicate) and still hides Car-only apps.
+  assert.deepEqual(folderPickerApps(folders, items, 'tools').map(item => item.key), ['torrent', 'shared', 'free']);
+  assert.deepEqual(folderDuplicateNames(folders, 'shared', 'tools'), ['Car']);
+  assert.deepEqual(folderDuplicateNames(folders, 'nav', 'tools'), ['Car']);
+  assert.deepEqual(folderDuplicateNames(folders, 'torrent', 'tools'), []);
+});
+
+test('saving an app in a folder makes it unavailable to other folders until released', () => {
+  const folders = [
+    { id: 'tools', name: 'Tools', appKeys: [] },
+    { id: 'car', name: 'Car', appKeys: [] }
+  ];
+  const items = [{ key: 'torrent' }, { key: 'nav' }];
+  const saved = applyFolderEdit(folders, { id: 'tools' }, { name: 'Tools', appKeys: ['torrent'] });
+  assert.deepEqual(folderPickerApps(saved, items, 'car').map(item => item.key), ['nav']);
+  assert.deepEqual(folderPickerApps(saved, items, 'tools').map(item => item.key), ['torrent', 'nav']);
+
+  // Removing the app and saving returns it to the candidate list everywhere.
+  const released = applyFolderEdit(saved, { id: 'tools' }, { name: 'Tools', appKeys: [] });
+  assert.deepEqual(folderPickerApps(released, items, 'car').map(item => item.key), ['torrent', 'nav']);
+
+  // Deleting the folder also frees its apps.
+  assert.deepEqual(folderPickerApps(removeFolder(saved, 'tools'), items, 'car').map(item => item.key), ['torrent', 'nav']);
+});
+
+test('saving an edited folder does not silently resolve legacy duplicates', () => {
+  const folders = [
+    { id: 'tools', name: 'Tools', appKeys: ['shared'] },
+    { id: 'car', name: 'Car', appKeys: ['shared', 'nav'] }
+  ];
+  // Keeping the existing member selected leaves the other folder untouched.
+  const kept = applyFolderEdit(folders, { id: 'tools' }, { name: 'Tools', appKeys: ['shared', 'free'] });
+  assert.deepEqual(kept.find(folder => folder.id === 'car').appKeys, ['shared', 'nav']);
+  assert.deepEqual(folderDuplicateNames(kept, 'shared', 'tools'), ['Car']);
+  assert.deepEqual(folderDuplicateNames(kept, 'shared', 'car'), ['Tools']);
+  // Explicitly unchecking it in Car is what removes the duplicate membership.
+  const released = applyFolderEdit(kept, { id: 'car' }, { name: 'Car', appKeys: ['nav'] });
+  assert.deepEqual(released.find(folder => folder.id === 'tools').appKeys, ['shared', 'free']);
+  assert.deepEqual(released.find(folder => folder.id === 'car').appKeys, ['nav']);
+});
+
+
+test('folder and About labels are translated and match the iOS strings', async () => {
+  const languages = ['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur'];
+  const folderKeys = ['options', 'new', 'edit', 'empty', 'back', 'rename', 'name', 'delete', 'move', 'main', 'save', 'cancel',
+    'search', 'searchEmpty', 'alsoIn',
+    'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment'];
+  const iosKeys = { back: 'my-apps', save: 'save-source', cancel: 'cancel-source', main: 'folder-main-list',
+    search: 'search-apps', searchEmpty: 'catalog-search-empty', alsoIn: 'folder-also-in' };
+  for (const language of languages) {
+    assert.deepEqual(Object.keys(folderWords[language]).sort(), [...folderKeys].sort(), language);
+    for (const key of folderKeys) assert.ok(folderWords[language][key].trim(), language + ' ' + key);
+    for (const key of ['heading', 'version']) assert.ok(aboutWords[language][key].trim(), language + ' ' + key);
+  }
+  for (const language of ['ar', 'ur']) {
+    assert.notEqual(folderWords[language].new, folderWords.en.new, language);
+    assert.notEqual(folderWords[language].save, folderWords.en.save, language);
+  }
+  for (const language of languages) {
+    const text = await readFile(new URL('../ios/Sources/' + language + '.lproj/Localizable.strings', import.meta.url), 'utf8');
+    const values = {};
+    for (const line of text.split(/\r?\n/)) {
+      const match = line.match(/^"([^"]+)"\s*=\s*"((?:[^"\\]|\\.)*)";/);
+      if (match) values[match[1]] = match[2];
+    }
+    for (const [key, value] of Object.entries(folderWords[language])) {
+      const iosKey = iosKeys[key] ?? (key.startsWith('suggested-') ? key : 'folder-' + key);
+      assert.equal(values[iosKey], value, language + ' ' + iosKey);
+    }
+    assert.equal(values['about-settings'], aboutWords[language].heading, language + ' about-settings');
+    assert.equal(values['app-version'], aboutWords[language].version, language + ' app-version');
+  }
+});
+
+test('web About version line matches the iOS marketing version and build', async () => {
+  const project = await readFile(new URL('../ios/project.yml', import.meta.url), 'utf8');
+  const version = project.match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
+  const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
+  assert.ok(version && build);
+  assert.equal(appVersionDisplay, version + ' (' + build + ')');
+  assert.equal(appVersionDisplay, '1.3.0 (53)');
+});
+
+test('the release page keeps bilingual calls to action and real screenshots', async () => {
+  const html = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
+  assert.match(html, /<title>IPA Watch 1\.3\.0 \| Sideloaded App Update Tracker<\/title>/);
+  assert.match(html, /id="lang-en"[^>]+checked>/);
+  assert.match(html, /class="page-ar" lang="ar" dir="rtl"/);
+  const header = html.match(/<header class="release-nav"[^>]*>[\s\S]*?<\/header>/)?.[0];
+  assert.match(header, /release-brand[\s\S]*language-card[\s\S]*release-web/);
+  const expected = 'https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.0/IPA-Watch-1.3.0-build-53-unsigned.ipa';
+  assert.deepEqual([...html.matchAll(/<a class="button primary" href="([^"]+)">/g)].map(m => m[1]), [expected, expected]);
+  assert.match(header, /href="https:\/\/ahalotaibi\.github\.io\/IPA-Watch\/"/);
+  assert.match(html, /Available now · Version 1\.3\.0/);
+  assert.doesNotMatch(html, /not published yet|while 1\.3\.0 is being prepared/);
+  for (const scheme of ['sidestore://source?url=', 'altstore-classic://source?url=', 'feather://source/']) {
+    assert.equal(html.split('href="' + scheme).length - 1, 2, scheme);
+  }
+  const hero = html.match(/class="hero-art release-art">\s*<img src="([^"]+)"/g);
+  assert.equal(hero?.length, 2);
+  assert.ok(hero.every(image => image.includes('release-hero.jpg')));
+  for (const name of ['release-hero.jpg', 'release-lighthouse.jpg', 'release-aurora.jpg', 'release-snow.jpg']) {
+    const image = await readFile(new URL('../web/landing/' + name, import.meta.url));
+    assert.ok(image.byteLength > 1000, name);
+    assert.ok(html.includes('./landing/' + name), name);
+  }
+  const feed = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
+  const latest = feed.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app').versions[0];
+  assert.deepEqual([latest.version, latest.buildVersion, latest.downloadURL], ['1.3.0', '53', expected]);
+  assert.match(latest.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(latest.size > 1000);
+  await readFile(new URL('../web/index.html', import.meta.url));
+  await readFile(new URL('../web/googleeee9b14d7f9640cf.html', import.meta.url));
+});
+
+test('paste-many sources validates and dedupes each line independently', () => {
+  const input = [
+    'https://a.example/repo.json',
+    'not a url',
+    'https://a.example/repo.json',
+    'http://insecure.example/repo.json',
+    ' https://c.example/repo.json '
+  ].join('\n');
+  assert.deepEqual(bulkSourceURLs(input), ['https://a.example/repo.json', 'https://c.example/repo.json']);
+  assert.deepEqual(bulkSourceURLs(''), []);
+});
+
+test('the web app route owns one Lighthouse video backdrop and landing does not', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const landing = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
+  assert.match(html, /class="lighthouse-scene"/);
+  assert.match(html, /class="lighthouse-fallback"/);
+  assert.match(html, /class="lighthouse-video"/);
+  assert.match(app, /lighthouse-loop\.mp4/);
+  assert.match(app, /prefers-reduced-motion: reduce/);
+  assert.match(app, /document\.hidden/);
+  assert.doesNotMatch(landing, /lighthouse-scene|lighthouse-loop/);
+});
+
+test('retired themes are not offered while saved values migrate to Aurora', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../web/style.css', import.meta.url), 'utf8');
+  for (const theme of ['midnight-halo', 'neon-pulse', 'neon-horizon']) {
+    assert.doesNotMatch(html, new RegExp('value="' + theme + '"'));
+    assert.ok(!css.includes('[data-palette="' + theme + '"]'), theme);
+  }
+  assert.match(app, /retiredThemes = new Set\(\[[^\]]*'midnight-halo'[^\]]*'neon-pulse'[^\]]*'neon-horizon'/);
+  assert.match(app, /localStorage\.getItem\('ipa-watch-palette'\)/);
+  assert.match(app, /theme = normalizeTheme\(savedTheme\)/);
+  assert.match(html, /value="snow"/);
+  assert.match(html, /value="lighthouse"/);
+});
+
+test('landing navigation bypasses the PWA cache and update links keep the app shell', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const sw = await readFile(new URL('../web/sw.js', import.meta.url), 'utf8');
+  const listeners = {};
+  const scope = 'https://ahalotaibi.github.io/IPA-Watch/';
+  runInNewContext(sw, {
+    URL,
+    self: { registration: { scope }, addEventListener: (type, callback) => { listeners[type] = callback; } },
+    caches: { open: async () => ({ match: async (key) => key === './index.html' ? 'app shell' : undefined }) },
+    fetch: async () => 'network'
+  });
+  const navigate = (path) => {
+    let response;
+    listeners.fetch({
+      request: { url: new URL(path, scope).href, method: 'GET', mode: 'navigate' },
+      respondWith: (promise) => { response = promise; }
+    });
+    return response;
+  };
+  assert.equal(navigate('landing.html'), undefined);
+  assert.equal(navigate('landing.html?from=x'), undefined);
+  assert.equal(await navigate('./?update=abc'), 'app shell');
+  assert.equal(await navigate('index.html'), 'app shell');
+});
+
+const catalogJSON = (name, count) => JSON.stringify({ name, apps: Array.from({ length: count }, (_, index) => ({
+  name: 'App ' + index, bundleIdentifier: 'com.example.app' + index,
+  versions: [{ version: '1.0', downloadURL: 'https://example.com/app' + index + '.ipa' }]
+})) });
+
+test('a catalog preview reads its display name and app count before saving', () => {
+  const summary = catalogSummary(catalogJSON('Alan’s Gigantic Repo', 3), { url: 'https://fastsign.dev/repo.json' });
+  assert.equal(summary.name, 'Alan’s Gigantic Repo');
+  assert.equal(summary.count, 3);
+  assert.equal(summary.url, 'https://fastsign.dev/repo.json');
+  assert.equal(catalogSummary(catalogJSON('', 1), { filename: 'My Repo.json' }).name, 'My Repo.json');
+});
+
+test('catalog errors distinguish format, size and connection problems', async () => {
+  const kind = async run => {
+    try { await run(); return null; } catch (error) { assert.ok(error instanceof CatalogError); return error.kind; }
+  };
+  assert.equal(await kind(() => Promise.resolve(catalogSummary('not json'))), 'format');
+  assert.equal(await kind(() => Promise.resolve(catalogSummary(JSON.stringify({ apps: 'no' })))), 'format');
+  assert.equal(await kind(() => Promise.resolve(catalogSummary(catalogJSON('Big', 501)))), 'size');
+  // fastsign.dev/repo.json is about 32.5 MB: rejected from its declared length
+  // instead of being downloaded and misreported as a malformed catalog.
+  assert.equal(await kind(() => readCatalog('https://fastsign.dev/repo.json', {
+    fetchImpl: async () => new Response('{}', { headers: { 'content-length': '32502060' } })
+  })), 'size');
+  assert.equal(await kind(() => readCatalog('https://slow.example/repo.json', {
+    fetchImpl: async () => { throw new Error('offline'); }
+  })), 'connection');
+  assert.equal(await kind(() => readCatalog('https://gone.example/repo.json', {
+    fetchImpl: async () => new Response('missing', { status: 404 })
+  })), 'connection');
+  assert.equal(await kind(() => readCatalog('https://big.example/repo.json', {
+    fetchImpl: async () => new Response('x'.repeat(64)), limit: 16
+  })), 'size');
+  assert.equal(await kind(() => readCatalog('https://html.example/repo.json', {
+    fetchImpl: async () => new Response('<html>nope</html>')
+  })), 'format');
+});
+
+test('a catalog file is bounded by size before it is parsed', async () => {
+  const file = { name: 'source.json', size: 8 * 1024 * 1024 + 1, text: async () => '{}' };
+  await assert.rejects(() => readCatalogFile(file), error => error instanceof CatalogError && error.kind === 'size');
+  const good = { name: 'source.json', size: 32, text: async () => catalogJSON('File Repo', 2) };
+  const { summary, entries } = await readCatalogFile(good);
+  assert.equal(summary.name, 'File Repo');
+  assert.equal(summary.count, 2);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].catalogID, 'file:source.json');
+});
+
+test('web catalog groups place tool and featured apps in the intended folders with verified references', async () => {
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const group = key => app.split(/\r?\n/).find(line => line.trimStart().startsWith("['suggested-" + key + "', [")) ?? '';
+  for (const name of ['GestaltX', 'iCTRL', 'Regitela', 'StikDebug', 'WQFiles', 'WQ Toolkit']) {
+    assert.ok(group('tools').includes("'" + name + "'"));
+    assert.ok(!group('featured').includes(name));
+  }
+  assert.match(group('featured'), /Andarium/);
+  assert.equal((group('entertainment').match(/'MovieBoxPro'/g) ?? []).length, 1);
+  assert.match(app, /\['MovieBoxPro', \['Website', 'https:\/\/www\.movieboxpro\.app\/ipa'\]\]/);
+  for (const [name, id] of [['CastCar', '6834363699'], ['Carlizu', '6818243651'], ['CarScreen', '6824029240']]) {
+    assert.ok(app.includes("['" + name + "', ['App Store', 'https://apps.apple.com/app/id" + id + "']]"));
+  }
+  assert.equal((group('entertainment').match(/'CarScreen'/g) ?? []).length, 1);
+  assert.doesNotMatch(group('entertainment'), /CarScreen \(TestFlight\)/);
+  assert.match(app, /name === 'CarScreen' \? \['TestFlight', 'https:\/\/testflight\.apple\.com\/join\/qhSC25jc'\]/);
+  assert.match(app, /\['APTV', \['Website', 'https:\/\/aptv\.app\/'\]\]/);
+  assert.match(app, /suggestedReferences\.get\(name\)/);
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="suggested-references"/);
+});
+test('Zeus catalog discovery stays bound to the verified app identity', async () => {
+  const { SourceDiscovery } = await import('../web/discovery.mjs');
+  const { catalogEntries } = await import('../web/catalogs.mjs');
+  const catalogs = {
+    async read(url) {
+      const version = (value, name) => ({ version: value, downloadURL: 'https://downloads.example/' + name + '.ipa' });
+      const json = JSON.stringify({ name: 'Test catalog', apps: [
+        { name: 'Zeus', bundleIdentifier: 'app.reiko.zeus', versions: [version('3.6.3', 'zeus')] },
+        { name: 'Zeus', bundleIdentifier: 'com.other.app', versions: [version('9.9', 'other')] }
+      ] });
+      return catalogEntries(json, { url });
+    }
+  };
+  const discovery = new SourceDiscovery({ catalogs, websites: { check: async () => ({}) }, releases: {}, storage: new Map() });
+  const results = await discovery.find({ name: 'Zeus', bundleId: 'app.reiko.zeus' }, [], 'https://repo.getzeus.app/');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].bundleId, 'app.reiko.zeus');
+  assert.equal(results[0].url, 'https://repo.getzeus.app/');
+
+  const wrong = await discovery.find({ name: 'Zeus', bundleId: 'com.other.app' }, [], 'https://repo.getzeus.app/');
+  assert.deepEqual(wrong, []);
+});
+
+test('Mori and VidGrab are suggested only in Entertainment on iOS and web', async () => {
+  for (const path of ['../ios/Sources/WatchView.swift', '../web/app.mjs']) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8');
+    const groupLine = (key) => source.split('\n').find((line) =>
+      line.trimStart().startsWith('(\x22' + key + '\x22,') ||
+      line.trimStart().startsWith('[\x27' + key + '\x27,')
+    );
+    const tools = groupLine('suggested-tools');
+    const entertainment = groupLine('suggested-entertainment');
+    assert.ok(tools && entertainment, path);
+    for (const app of ['Mori', 'VidGrab']) {
+      assert.ok(!tools.includes(app), path + ': not in Tools');
+      assert.ok(entertainment.includes(app), path + ': in Entertainment');
+    }
+  }
 });

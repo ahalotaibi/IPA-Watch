@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import ZIPFoundation
 
-enum ImportError: Error { case invalidSource, invalidIPA, invalidDownload }
+enum ImportError: Error { case invalidSource, invalidIPA, invalidDownload, sourceTooLarge, sourceFormat, sourceUnavailable }
 
 func publicURL(_ input: String, base: URL? = nil) -> URL? {
     guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -13,14 +13,28 @@ func publicURL(_ input: String, base: URL? = nil) -> URL? {
     return url
 }
 
+/// One catalog URL per line, deduplicated after normalization. Each URL is
+/// validated independently so one bad line cannot block the rest.
+func bulkSourceURLs(_ input: String) -> [URL] {
+    var seen: Set<String> = []
+    return input.components(separatedBy: .newlines).compactMap { line in
+        guard let url = publicURL(line.trimmingCharacters(in: .whitespacesAndNewlines)),
+              seen.insert(url.absoluteString).inserted else { return nil }
+        return url
+    }
+}
+
 func isAppIPA(_ name: String) -> Bool {
     guard name.lowercased().hasSuffix(".ipa") else { return false }
     let stem = String(name.dropLast(4))
+    // Exclude test bundles and platform-specific builds that are not iPhone/iPad app IPAs.
     return stem.range(of: #"(?:ui[-_. ]?tests?|unit[-_. ]?tests?|test[-_. ]?runner|xctest)"#,
                       options: [.regularExpression, .caseInsensitive]) == nil &&
         stem.range(of: #"(?:^|[-_. ])(?:runner|tests?)(?=$|[-_. ])"#,
                    options: [.regularExpression, .caseInsensitive]) == nil &&
-        stem.range(of: #"Tests(?:Runner)?$"#, options: .regularExpression) == nil
+        stem.range(of: #"Tests(?:Runner)?$"#, options: .regularExpression) == nil &&
+        stem.range(of: #"(?:^|[-_. ])(?:tvos|appletv|apple[-_. ]?tv)(?=$|[-_. ])"#,
+                   options: [.regularExpression, .caseInsensitive]) == nil
 }
 
 func bulkRepositories(_ input: String) -> [String] {
@@ -35,9 +49,11 @@ func sourceVariant(_ bundleID: String, _ label: String) -> String {
 }
 
 func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -> [TrackedApp] {
-    guard data.count <= 8 * 1024 * 1024,
-          let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let apps = json["apps"] as? [Any], apps.count <= 500 else { throw ImportError.invalidSource }
+    guard data.count <= 8 * 1024 * 1024 else { throw ImportError.sourceTooLarge }
+    guard let object = try? JSONSerialization.jsonObject(with: data),
+          let json = object as? [String: Any],
+          let apps = json["apps"] as? [Any] else { throw ImportError.sourceFormat }
+    guard apps.count <= 500 else { throw ImportError.sourceTooLarge }
     var seen: Set<String> = []
     let catalogID = url?.absoluteString ?? filename.map { "file:" + $0.lowercased() } ?? "legacy-local-catalog"
     let catalogName = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url?.host ?? filename
@@ -55,7 +71,7 @@ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -
             if filename.lowercased().hasSuffix(".ipa"), !isAppIPA(filename) { return nil }
             let manifest = ["json", "plist", "xml"].contains(download.pathExtension.lowercased())
             let asset = filename.lowercased().hasSuffix(".ipa") ? filename : name + ".ipa"
-            let website = (app["website"] as? String).flatMap { publicURL($0, base: url) }
+            let website = ((app["website"] ?? json["website"]) as? String).flatMap { publicURL($0, base: url) }
             let officialRyuk = url?.host == "source.ryuksign.com" &&
                 name.range(of: #"^RyukGram(?:$|\s*\()"#, options: [.regularExpression, .caseInsensitive]) != nil
             let notes = version["localizedDescription"] as? String ?? version["versionDescription"] as? String
@@ -86,13 +102,21 @@ final class SourceClient {
         if !refresh, let entry = cached[url], entry.until > .now { return entry.apps }
         if let request = pending[url] { return try await request.value }
         let request = Task {
-            let (file, response) = try await URLSession.shared.download(
-                for: URLRequest(url: url, timeoutInterval: 15))
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let resultURL = http.url, publicURL(resultURL.absoluteString) != nil,
-                  let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                  size <= 8 * 1024 * 1024 else { throw ImportError.invalidSource }
-            return try sourceApps(Data(contentsOf: file), url: url)
+            do {
+                let (file, response) = try await URLSession.shared.download(
+                    for: URLRequest(url: url, timeoutInterval: 15))
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      let resultURL = http.url, publicURL(resultURL.absoluteString) != nil else {
+                    throw ImportError.sourceUnavailable
+                }
+                guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size <= 8 * 1024 * 1024 else { throw ImportError.sourceTooLarge }
+                return try sourceApps(Data(contentsOf: file), url: url)
+            } catch let error as ImportError {
+                throw error
+            } catch {
+                throw ImportError.sourceUnavailable
+            }
         }
         pending[url] = request
         defer { pending[url] = nil }
@@ -111,6 +135,7 @@ struct IPAMetadata {
     var developerName: String? = nil
     var developerURL: URL? = nil
     var commit: String? = nil
+    var combinedLiveContainer = false
 
     static func read(_ url: URL) throws -> IPAMetadata {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -159,8 +184,16 @@ struct IPAMetadata {
             .map { String($0.prefix(170)) }
         let website = (plist["DeveloperWebsite"] as? String ?? plist["Homepage"] as? String)
             .flatMap { publicURL(String($0.prefix(500))) }
+        let frameworkPath = folder + "Frameworks/SideStoreApp.framework/Info.plist"
+        var combined = false
+        if bundle == "com.kdt.livecontainer", let framework = archive[frameworkPath],
+           let data = try? extract(archive, framework, limit: 2 * 1024 * 1024),
+           let nested = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any] {
+            combined = nested["CFBundleIdentifier"] as? String == "com.SideStore.SideStore"
+        }
         return IPAMetadata(name: name, bundleId: bundle, version: version?.isEmpty == false ? version : nil,
-                           build: build, icon: icon, developerName: developer, developerURL: website, commit: packageCommit(plist))
+                           build: build, icon: icon, developerName: developer, developerURL: website,
+                           commit: packageCommit(plist), combinedLiveContainer: combined)
     }
 
     private static func iconStem(_ name: String) -> String {
@@ -195,11 +228,26 @@ struct IPAMetadata {
     }
 }
 
-func downloadIPA(_ asset: Release.Asset) async throws -> URL {
+private final class IPADownloadProgress: NSObject, URLSessionDownloadDelegate, Sendable {
+    let update: @Sendable (Int64, Int64) -> Void
+    init(_ update: @escaping @Sendable (Int64, Int64) -> Void) { self.update = update }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        update(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {}
+}
+
+func downloadIPA(_ asset: Release.Asset, progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }) async throws -> URL {
     guard isAppIPA(asset.name), publicURL(asset.url.absoluteString) != nil else { throw ImportError.invalidDownload }
-    let (temporary, response) = try await URLSession.shared.download(for: URLRequest(url: asset.url, timeoutInterval: 90))
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+    let (temporary, response) = try await URLSession.shared.download(
+        for: URLRequest(url: asset.url, timeoutInterval: 90), delegate: IPADownloadProgress(progress))
+    try Task.checkCancellation()
+    guard let http = response as? HTTPURLResponse,
           let final = http.url, publicURL(final.absoluteString) != nil else { throw ImportError.invalidDownload }
+    guard (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
     let handle = try FileHandle(forReadingFrom: temporary)
     defer { try? handle.close() }
     guard try handle.read(upToCount: 4) == Data([0x50, 0x4B, 0x03, 0x04]) else { throw ImportError.invalidDownload }
