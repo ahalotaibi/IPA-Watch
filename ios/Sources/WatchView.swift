@@ -1001,7 +1001,9 @@ struct WatchView: View {
                 (!bundleID.isEmpty && item.bundleId?.lowercased() == bundleID.lowercased() ||
                  !repo.isEmpty && item.repo == repo)
         }
+        let bundledIcons = ["Harbor": "HarborSuggestedIcon", "MovieBoxPro": "MovieBoxProSuggestedIcon", "Minis": "MinisSuggestedIcon"]
         let inlineIcon = iconApp?.iconData.flatMap { UIImage(data: $0) }
+            ?? bundledIcons[name].flatMap { UIImage(named: $0) }
         let iconURL = suggestedCatalogIcons[name].flatMap { publicURL($0) }
             ?? iconApp?.displayIconURL ?? TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL
         let accent = themeAccent
