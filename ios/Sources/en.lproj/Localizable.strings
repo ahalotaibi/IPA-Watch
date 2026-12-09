@@ -446,3 +446,7 @@
 "self-update-check" = "Check for Update";
 "self-update-none" = "No newer public version found.";
 "self-update-error" = "Could not check for an update. Try again.";
+
+"snow-lighting" = "Snow lighting";
+"snow-lighting-day" = "Day";
+"snow-lighting-night" = "Night";

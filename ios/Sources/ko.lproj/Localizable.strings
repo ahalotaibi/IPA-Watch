@@ -377,3 +377,7 @@
 "lighthouse-accent-gold" = "골드";
 "lighthouse-accent-blue" = "하늘색";
 "catalog-app-not-found" = "이 출처에 일치하는 앱 또는 버전이 없습니다.";
+
+"snow-lighting" = "눈 테마 조명";
+"snow-lighting-day" = "낮";
+"snow-lighting-night" = "밤";

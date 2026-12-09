@@ -377,3 +377,7 @@
 "lighthouse-accent-gold" = "सुनहरा";
 "lighthouse-accent-blue" = "हल्का नीला";
 "catalog-app-not-found" = "इस स्रोत में मेल खाने वाला ऐप या उसका संस्करण नहीं है।";
+
+"snow-lighting" = "स्नो थीम की रोशनी";
+"snow-lighting-day" = "दिन";
+"snow-lighting-night" = "रात";

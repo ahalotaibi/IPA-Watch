@@ -448,3 +448,7 @@
 "self-update-check" = "تحقق من التحديث";
 "self-update-none" = "ما لقينا إصدار عام أحدث.";
 "self-update-error" = "تعذّر فحص التحديث. جرّب مرة ثانية.";
+
+"snow-lighting" = "إضاءة ثيم الثلج";
+"snow-lighting-day" = "نهار";
+"snow-lighting-night" = "ليل";

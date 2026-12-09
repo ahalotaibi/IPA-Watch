@@ -377,3 +377,7 @@
 "lighthouse-accent-gold" = "Gold";
 "lighthouse-accent-blue" = "Hellblau";
 "catalog-app-not-found" = "Diese Quelle enthält weder die passende App noch deren Version.";
+
+"snow-lighting" = "Beleuchtung des Schneethemas";
+"snow-lighting-day" = "Tag";
+"snow-lighting-night" = "Nacht";

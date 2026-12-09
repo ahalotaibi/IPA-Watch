@@ -377,3 +377,7 @@
 "lighthouse-accent-gold" = "ゴールド";
 "lighthouse-accent-blue" = "ライトブルー";
 "catalog-app-not-found" = "このソースに該当するアプリまたはそのバージョンがありません。";
+
+"snow-lighting" = "スノーの明るさ";
+"snow-lighting-day" = "昼";
+"snow-lighting-night" = "夜";
