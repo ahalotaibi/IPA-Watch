@@ -512,15 +512,18 @@ final class IPAWatchUITests: XCTestCase {
             XCTAssertTrue(settings.waitForExistence(timeout: 10), language)
             settings.tap()
             let labels = language == "ar"
-                ? ["المستودع الرسمي على GitHub", "عطنا نجمة", "شارك IPA Watch"]
-                : ["Official GitHub Repository", "Give us a Star", "Share IPA Watch"]
-            let identifiers = ["ipa-watch-github-repository", "ipa-watch-github-star", "ipa-watch-about-share"]
+                ? ["عطنا نجمة", "شارك IPA Watch"]
+                : ["Give us a Star", "Share IPA Watch"]
+            let identifiers = ["ipa-watch-github-star", "ipa-watch-about-share"]
             for (id, label) in zip(identifiers, labels) {
                 let row = app.descendants(matching: .any)[id].firstMatch
                 reveal(row, in: app)
                 XCTAssertTrue(row.exists, "\(language): \(id)")
                 XCTAssertTrue(row.label.contains(label) || row.staticTexts[label].exists, label)
             }
+            let github = app.descendants(matching: .any)["ipa-watch-github-star"].firstMatch
+            XCTAssertTrue(github.label.contains("GitHub") || github.staticTexts["GitHub"].exists, language)
+            XCTAssertFalse(app.descendants(matching: .any)["ipa-watch-github-repository"].exists, language)
             let developer = app.descendants(matching: .any)["ipa-watch-developer-profile"].firstMatch
             reveal(developer, in: app)
             XCTAssertTrue(developer.exists, language)

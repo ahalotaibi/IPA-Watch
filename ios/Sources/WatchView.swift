@@ -1282,12 +1282,7 @@ struct WatchView: View {
                     .accessibilityIdentifier("ipa-watch-self-update-status")
             }
             Link(destination: aboutRepositoryURL) {
-                aboutActionRow("about-github-repository", icon: "chevron.left.forwardslash.chevron.right")
-            }
-            .accessibilityIdentifier("ipa-watch-github-repository")
-
-            Link(destination: aboutRepositoryURL) {
-                aboutActionRow("about-github-star", icon: "star.fill", color: .yellow)
+                aboutActionRow("GitHub", icon: "star.fill", color: .yellow, subtitle: "about-github-star")
             }
             .accessibilityIdentifier("ipa-watch-github-star")
 
@@ -1316,14 +1311,18 @@ struct WatchView: View {
         URL(string: "https://github.com/ahalotaibi/IPA-Watch")!
     }
 
-    private func aboutActionRow(_ title: LocalizedStringKey, icon: String, color: Color? = nil) -> some View {
+    private func aboutActionRow(_ title: LocalizedStringKey, icon: String, color: Color? = nil, subtitle: LocalizedStringKey? = nil) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .foregroundStyle(color ?? Color.primary)
                 .frame(width: 26)
                 .accessibilityHidden(true)
-            Text(title)
-                .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).foregroundStyle(.primary)
+                if let subtitle {
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
             Spacer()
             Image(systemName: "chevron.forward")
                 .font(.caption.weight(.semibold))

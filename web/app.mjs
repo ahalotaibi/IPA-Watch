@@ -802,10 +802,9 @@ function render() {
   byId('about-heading').textContent = aboutText('heading');
   byId('app-version-label').textContent = aboutText('version');
   byId('app-version-value').textContent = appVersionDisplay;
-  const [projectLabel, starLabel, shareLabel] = ({"en":["Official GitHub Repository","Give us a Star","Share IPA Watch"],"ar":["المستودع الرسمي على GitHub","عطنا نجمة","شارك IPA Watch"],"de":["Offizielles GitHub-Repository","Gib uns einen Stern","IPA Watch teilen"],"es":["Repositorio oficial en GitHub","Danos una estrella","Compartir IPA Watch"],"fr":["Dépôt GitHub officiel","Donnez-nous une étoile","Partager IPA Watch"],"hi":["आधिकारिक GitHub रिपॉज़िटरी","हमें एक स्टार दें","IPA Watch साझा करें"],"ja":["公式 GitHub リポジトリ","スターをお願いします","IPA Watch を共有"],"ko":["공식 GitHub 저장소","별표를 눌러 주세요","IPA Watch 공유"],"ur":["آفیشل GitHub ریپوزٹری","ہمیں ایک اسٹار دیں","IPA Watch شیئر کریں"]})[language] ?? ["Official GitHub Repository","Give us a Star","Share IPA Watch"];
-  byId('about-repository').textContent = projectLabel;
+  const [starLabel, shareLabel] = ({"en":["Give us a Star","Share IPA Watch"],"ar":["عطنا نجمة","شارك IPA Watch"],"de":["Gib uns einen Stern","IPA Watch teilen"],"es":["Danos una estrella","Compartir IPA Watch"],"fr":["Donnez-nous une étoile","Partager IPA Watch"],"hi":["हमें एक स्टार दें","IPA Watch साझा करें"],"ja":["スターをお願いします","IPA Watch を共有"],"ko":["별표를 눌러 주세요","IPA Watch 공유"],"ur":["ہمیں ایک اسٹار دیں","IPA Watch شیئر کریں"]})[language] ?? ["Give us a Star","Share IPA Watch"];
   byId('about-star-text').textContent = starLabel;
-  byId('about-star').setAttribute('aria-label', starLabel);
+  byId('about-star').setAttribute('aria-label', 'GitHub: ' + starLabel);
   byId('about-share').textContent = shareLabel;
   for (const [id, key] of Object.entries({
     intro: 'intro', 'repo-label': 'repo', 'version-label': 'installed', 'add-label': 'add', 'channel-label': 'channel',

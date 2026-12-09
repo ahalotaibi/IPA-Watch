@@ -1218,9 +1218,11 @@ test('About and landing use only the official IPA Watch links and preserve the c
   const about = html.match(/<section id="about"[\s\S]*?<\/section>/)?.[0];
   assert.ok(about);
   const repo = 'https://github.com/ahalotaibi/IPA-Watch';
-  for (const id of ['about-repository', 'about-star', 'about-share']) {
+  for (const id of ['about-star', 'about-share']) {
     assert.ok(about.includes('id="' + id + '" href="' + repo + '"'), id);
   }
+  assert.ok(!about.includes('id="about-repository"'));
+  assert.ok(about.includes('GitHub</span><br><span id="about-star-text">Give us a Star'));
   const link = '<a dir="ltr" href="https://github.com/ahalotaibi">@Ahalotaibi</a>';
   assert.ok(about.includes('Created by 3amer al3otaibi<br>' + link));
   assert.equal(landing.split(link).length - 1, 2);
