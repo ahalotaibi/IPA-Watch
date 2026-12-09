@@ -25,6 +25,34 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testCarSuggestionsAreSeparateFromEntertainment() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora"]
+        app.launch()
+        let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        let car = app.buttons["ipa-watch-suggested-group-suggested-car"]
+        let entertainment = app.buttons["ipa-watch-suggested-group-suggested-entertainment"]
+        reveal(car, in: app)
+        car.tap()
+        let carlizu = app.staticTexts["Carlizu"].firstMatch
+        reveal(carlizu, in: app)
+        XCTAssertTrue(carlizu.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Open App Store"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Mori"].exists)
+        reveal(car, in: app, swipeTowardsTop: true)
+        car.tap()
+        reveal(entertainment, in: app, swipeTowardsTop: true)
+        entertainment.tap()
+        let mori = app.staticTexts["Mori"].firstMatch
+        reveal(mori, in: app)
+        XCTAssertTrue(mori.exists)
+        XCTAssertFalse(carlizu.exists)
+    }
+
     func testAuroraRendersInSettingsAndHomeAfterRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()

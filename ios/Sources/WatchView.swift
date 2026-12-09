@@ -863,6 +863,7 @@ struct WatchView: View {
                 .contentShape(shape)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-suggested-group-" + title)
             .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
         )
         return AnyView(VStack(alignment: .leading, spacing: 8) {
