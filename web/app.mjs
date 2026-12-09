@@ -1195,8 +1195,10 @@ function render() {
       actions.append(monitoring);
     }
     if (hasUpdate(item) || item.pendingInstallation || item.pendingRolling) {
-      row.append(button('markInstalled', () => confirmInstallation(item,
-        item.pendingInstallation?.release ?? item.pendingRolling ?? visibleRelease(item))));
+      const mark = button('markInstalled', () => confirmInstallation(item,
+        item.pendingInstallation?.release ?? item.pendingRolling ?? visibleRelease(item)));
+      mark.classList.add('mark-installed-action');
+      row.append(mark);
     }
     const check = button('check', () => checkItem(item));
     check.disabled = pending.has(item);

@@ -313,3 +313,14 @@ html[dir='rtl'] .my-app-folder-toggle[aria-expanded='true'] .my-app-folder-chevr
 #add-source-preview strong { overflow-wrap: anywhere; }
 #add-source-error { min-height: 1.5rem; }
 #add-source { font-size: .8rem; }
+
+:root button.mark-installed-action {
+  display: block;
+  max-inline-size: 100%;
+  margin-block: .5rem;
+  color: #fff;
+  background: #a43b0a;
+  border: 1px solid #e27e35;
+  font-weight: 700;
+}
+:root button.mark-installed-action:hover { background: #893108; }

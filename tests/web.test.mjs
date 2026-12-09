@@ -1176,3 +1176,36 @@ test('TubeHaus suggestions keep GitHub and expose the iOS IPA separately', async
   }
   assert.match(source, /item\.provider === 'github' && item\.repo === tubeHausRepo/);
 });
+
+test('Mark as installed is a distinct accessible action and still asks for confirmation', async () => {
+  const source = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../web/style.css', import.meta.url), 'utf8');
+  const start = source.indexOf('    if (hasUpdate(item) || item.pendingInstallation || item.pendingRolling)');
+  const end = source.indexOf('    const check = button(', start);
+  assert.ok(start >= 0 && end > start);
+  const item = { pendingInstallation: { release: { tag: '2.0' } } };
+  const row = [];
+  const calls = [];
+  const makeButton = (label, onClick) => ({ label, onClick, classList: new Set() });
+  vm.runInNewContext(source.slice(start, end), {
+    item, hasUpdate: () => false, button: makeButton, row: { append: node => row.push(node) },
+    confirmInstallation: (...args) => calls.push(args)
+  });
+  assert.equal(row.length, 1);
+  assert.equal(row[0].label, 'markInstalled');
+  assert.ok(row[0].classList.has('mark-installed-action'));
+  assert.deepEqual(calls, []);
+  row[0].onClick();
+  assert.deepEqual(calls, [[item, item.pendingInstallation.release]]);
+  assert.match(source, /if \(!window\.confirm\(appName\(item\)/);
+  const style = css.match(/:root button\.mark-installed-action\s*\{([^}]+)\}/)?.[1];
+  assert.ok(style);
+  assert.match(style, /color: #fff;/);
+  const hex = style.match(/background: #([a-f0-9]{6});/)?.[1];
+  assert.ok(hex);
+  const [r, g, b] = hex.match(/../g).map(value => {
+    const c = parseInt(value, 16) / 255;
+    return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+  });
+  assert.ok(1.05 / (.2126 * r + .7152 * g + .0722 * b + .05) >= 4.5);
+});

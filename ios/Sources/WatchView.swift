@@ -2369,6 +2369,24 @@ struct WatchView: View {
         }
     }
 
+    private func markInstalledButton(appID: String, version: String) -> some View {
+        Button {
+            installConfirmation = InstallConfirmation(id: appID, version: version)
+        } label: {
+            Label("mark-installed", systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
+                .background(Color(red: 164.0 / 255.0, green: 59.0 / 255.0, blue: 10.0 / 255.0),
+                            in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("ipa-watch-confirm-installation")
+    }
+
     private func appRow(_ app: TrackedApp) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18)
         return VStack(alignment: .leading, spacing: 9) {
@@ -2399,6 +2417,9 @@ struct WatchView: View {
             ForEach(app.release?.assets ?? app.websiteAsset.map { [$0] } ?? []) { asset in
                 ipaTransferStatus(asset, appID: app.id)
             }
+            if let version = app.markableVersion {
+                markInstalledButton(appID: app.id, version: version)
+            }
             let detailsExpanded = expandedAppDetailID == app.id
             Button {
                 // Keep the list position stable: expand only this card inline.
@@ -2420,11 +2441,6 @@ struct WatchView: View {
             .accessibilityValue(Text(LocalizedStringKey(detailsExpanded ? "source-options-expanded" : "source-options-collapsed")))
             if detailsExpanded {
             VStack(alignment: .leading, spacing: 12) {
-            if let version = app.markableVersion {
-                Button("mark-installed") { installConfirmation = InstallConfirmation(id: app.id, version: version) }
-                    .accessibilityIdentifier("ipa-watch-confirm-installation")
-                    .buttonStyle(.borderless)
-            }
             Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
             if app.kind == .github, !app.repo.isEmpty {
                 Text(app.repo).font(.caption).foregroundStyle(.secondary)

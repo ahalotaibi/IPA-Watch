@@ -918,9 +918,9 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(updates.waitForExistence(timeout: 10))
         waitForValue("1", on: updates)
         updates.tap()
-        app.buttons["App details"].firstMatch.tap()
         let mark = app.buttons["ipa-watch-confirm-installation"]
         XCTAssertTrue(mark.waitForExistence(timeout: 10))
+        XCTAssertTrue(mark.isHittable, "Confirm installation should be visible without opening App details.")
         mark.tap()
         let confirm = app.alerts.buttons["Mark as Installed"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
