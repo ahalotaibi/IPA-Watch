@@ -1,0 +1,45 @@
+name: Validate IPA Watch Lighthouse resume
+on:
+  push:
+    branches: [validation/lighthouse-resume]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - name: Test foreground video recovery and installation confirmation
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(groups,reverse=True) if ".iOS-" in runtime for d in groups[runtime] if d["name"].startswith("iPhone")))')"
+          xcrun simctl bootstatus "$simulator" -b
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testForegroundTestNotificationThroughIOS \
+            -resultBundlePath "$RUNNER_TEMP/lighthouse-resume.xcresult" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
+      - name: Export screenshots for visual review
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d "$RUNNER_TEMP/lighthouse-resume.xcresult" ]]; then
+            mkdir -p "$RUNNER_TEMP/lighthouse-resume-screenshots"
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/lighthouse-resume.xcresult" --output-path "$RUNNER_TEMP/lighthouse-resume-screenshots"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-resume-qa
+          path: ${{ runner.temp }}/lighthouse-resume-screenshots
+          if-no-files-found: warn
