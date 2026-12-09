@@ -87,7 +87,9 @@
 "website-open" = "افتح المصدر";
 "appearance-settings" = "المظهر";
 "about-settings" = "حول التطبيق";
-"about-github-star" = "عجبك التطبيق؟ عطنا نجمة";
+"about-github-repository" = "المستودع الرسمي على GitHub";
+"about-github-star" = "عطنا نجمة";
+"about-share-app" = "شارك IPA Watch";
 "app-version" = "إصدار التطبيق";
 "aurora-theme" = "ثيم أورورا";
 "theme-selection" = "الثيم";

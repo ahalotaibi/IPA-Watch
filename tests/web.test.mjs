@@ -1209,3 +1209,21 @@ test('Mark as installed is a distinct accessible action and still asks for confi
   });
   assert.ok(1.05 / (.2126 * r + .7152 * g + .0722 * b + .05) >= 4.5);
 });
+
+
+test('About and landing use only the official IPA Watch links and preserve the creator credit', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const landing = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const about = html.match(/<section id="about"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(about);
+  const repo = 'https://github.com/ahalotaibi/IPA-Watch';
+  for (const id of ['about-repository', 'about-star', 'about-share']) {
+    assert.ok(about.includes('id="' + id + '" href="' + repo + '"'), id);
+  }
+  const link = '<a dir="ltr" href="https://github.com/ahalotaibi">@Ahalotaibi</a>';
+  assert.ok(about.includes('Created by 3amer al3otaibi<br>' + link));
+  assert.equal(landing.split(link).length - 1, 2);
+  assert.match(app, /const url = byId\('about-share'\)\.href;/);
+  assert.match(app, /navigator\.share\(\{ title: 'IPA Watch', url \}\)/);
+});

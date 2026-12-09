@@ -87,7 +87,9 @@
 "website-open" = "Source ouverte";
 "appearance-settings" = "Apparence";
 "about-settings" = "À propos";
+"about-github-repository" = "Dépôt GitHub officiel";
 "about-github-star" = "Donnez-nous une étoile";
+"about-share-app" = "Partager IPA Watch";
 "app-version" = "Version de l'application";
 "aurora-theme" = "Thème Aurore";
 "theme-selection" = "Thème";

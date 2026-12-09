@@ -1281,36 +1281,57 @@ struct WatchView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("ipa-watch-self-update-status")
             }
-            Link(destination: URL(string: "https://github.com/ahalotaibi/IPA-Watch")!) {
-                HStack(spacing: 12) {
-                    Image(systemName: "star.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.yellow)
-                        .frame(width: 34, height: 34)
-                        .background(Color.black.opacity(0.82), in: Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: "GitHub")
-                            .font(.body)
-                        Text("about-github-star")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(.primary)
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
+            Link(destination: aboutRepositoryURL) {
+                aboutActionRow("about-github-repository", icon: "chevron.left.forwardslash.chevron.right")
+            }
+            .accessibilityIdentifier("ipa-watch-github-repository")
+
+            Link(destination: aboutRepositoryURL) {
+                aboutActionRow("about-github-star", icon: "star.fill", color: .yellow)
             }
             .accessibilityIdentifier("ipa-watch-github-star")
-            Text(verbatim: "created by 3amer al3otaibi")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+
+            ShareLink(item: aboutRepositoryURL) {
+                aboutActionRow("about-share-app", icon: "square.and.arrow.up")
+            }
+            .accessibilityIdentifier("ipa-watch-about-share")
+
+            VStack(spacing: 8) {
+                Text(verbatim: "created by 3amer al3otaibi")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-creator-credit")
+                Link(destination: URL(string: "https://github.com/ahalotaibi")!) {
+                    Text(verbatim: "@Ahalotaibi")
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                .accessibilityIdentifier("ipa-watch-developer-profile")
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
         }
+    }
+
+    private var aboutRepositoryURL: URL {
+        URL(string: "https://github.com/ahalotaibi/IPA-Watch")!
+    }
+
+    private func aboutActionRow(_ title: LocalizedStringKey, icon: String, color: Color? = nil) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(color ?? Color.primary)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(.primary)
+            Spacer()
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
     }
 
     private var addSection: some View {

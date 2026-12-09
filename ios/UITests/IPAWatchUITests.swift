@@ -500,7 +500,7 @@ final class IPAWatchUITests: XCTestCase {
 
     func testMyAppsFolderLifecycleArabic() { assertFolderLifecycle(arabic: true) }
 
-    func testAboutShowsGitHubStarLinkInEnglishAndArabic() {
+    func testAboutShowsProjectActionsAndCreditInEnglishAndArabic() {
         continueAfterFailure = false
         let app = XCUIApplication()
         for (language, locale) in [("en", "en_US"), ("ar", "ar_KW")] {
@@ -511,12 +511,23 @@ final class IPAWatchUITests: XCTestCase {
             let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
             XCTAssertTrue(settings.waitForExistence(timeout: 10), language)
             settings.tap()
-            let star = app.descendants(matching: .any)["ipa-watch-github-star"].firstMatch
-            reveal(star, in: app)
-            XCTAssertTrue(star.exists, language)
-            XCTAssertTrue(star.label.contains("GitHub") || star.staticTexts["GitHub"].exists, language)
+            let labels = language == "ar"
+                ? ["المستودع الرسمي على GitHub", "عطنا نجمة", "شارك IPA Watch"]
+                : ["Official GitHub Repository", "Give us a Star", "Share IPA Watch"]
+            let identifiers = ["ipa-watch-github-repository", "ipa-watch-github-star", "ipa-watch-about-share"]
+            for (id, label) in zip(identifiers, labels) {
+                let row = app.descendants(matching: .any)[id].firstMatch
+                reveal(row, in: app)
+                XCTAssertTrue(row.exists, "\(language): \(id)")
+                XCTAssertTrue(row.label.contains(label) || row.staticTexts[label].exists, label)
+            }
+            let developer = app.descendants(matching: .any)["ipa-watch-developer-profile"].firstMatch
+            reveal(developer, in: app)
+            XCTAssertTrue(developer.exists, language)
+            XCTAssertTrue(developer.label.contains("@Ahalotaibi") || developer.staticTexts["@Ahalotaibi"].exists, language)
+            XCTAssertTrue(app.staticTexts["ipa-watch-creator-credit"].exists, language)
             let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = "GitHub-Star-\(language)"
+            shot.name = "About-Project-\(language)"
             shot.lifetime = .keepAlways
             add(shot)
             app.terminate()

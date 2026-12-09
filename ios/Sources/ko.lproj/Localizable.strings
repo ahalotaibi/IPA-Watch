@@ -87,7 +87,9 @@
 "website-open" = "오픈 소스";
 "appearance-settings" = "모습";
 "about-settings" = "정보";
+"about-github-repository" = "공식 GitHub 저장소";
 "about-github-star" = "별표를 눌러 주세요";
+"about-share-app" = "IPA Watch 공유";
 "app-version" = "앱 버전";
 "aurora-theme" = "오로라 테마";
 "theme-selection" = "주제";
