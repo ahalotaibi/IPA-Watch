@@ -117,7 +117,7 @@ struct WatchView: View {
         case .aurora: AuroraBackground(palette: palette)
         case .snow: SnowBackground(lighting: snowLighting)
         // A UIKit-backed navigation screen can cover its parent background.
-        // Attach the picture inside the screen, but keep the same playing video.
+        // Attach the playback surface inside the active screen.
         case .lighthouse: LighthouseBackground()
         }
     }
@@ -263,10 +263,6 @@ struct WatchView: View {
 
     private var themedRoot: some View {
         tabRoot
-        .onAppear { syncLighthousePlayback() }
-        .onChange(of: theme) { _ in syncLighthousePlayback() }
-        .onChange(of: scenePhase) { _ in syncLighthousePlayback() }
-        .onChange(of: reduceMotion) { _ in syncLighthousePlayback() }
         .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
             // Keep folder membership for any saved record, even if it is temporarily
             // missing a source or excluded from a filtered view. Only explicit app
@@ -1211,15 +1207,6 @@ struct WatchView: View {
             isSnowDay ? navigationBarBackground : palette.bar
         } else {
             Color.clear
-        }
-    }
-
-    @MainActor
-    private func syncLighthousePlayback() {
-        if theme == .lighthouse && scenePhase == .active && !reduceMotion {
-            LighthouseVideoLooper.shared.play()
-        } else {
-            LighthouseVideoLooper.shared.pause()
         }
     }
 
