@@ -192,7 +192,8 @@ const folderGroupNames = [
   ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent']],
   ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'Zeus', 'ESign Reborn', 'Husk']],
   ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
-  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio', 'VidGrab', 'Mori']]
+  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'Nuvio', 'VidGrab', 'Mori']],
+  ['suggested-car', ['Carlizu', 'CastCar', 'CarScreen', 'APTV', 'CarCanvas']]
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
@@ -206,14 +207,11 @@ const suggestedReferences = new Map([
 function renderSuggestedReferences() {
   const section = byId('suggested-references');
   section.replaceChildren();
-  const labels = language === 'ar'
-    ? ['مميّزة', 'أدوات', 'الترفيه والسيارة']
-    : ['Featured', 'Tools', 'Entertainment & Car'];
-  for (const [index, key] of ['suggested-featured', 'suggested-tools', 'suggested-entertainment'].entries()) {
+  for (const key of ['suggested-featured', 'suggested-tools', 'suggested-entertainment', 'suggested-car']) {
     const apps = folderGroupNames.find(([group]) => group === key)?.[1] ?? [];
     const details = document.createElement('details');
     const title = document.createElement('summary');
-    title.textContent = labels[index];
+    title.textContent = folderText(key);
     const list = document.createElement('ul');
     for (const name of apps) {
       const row = document.createElement('li');
@@ -428,7 +426,7 @@ function moveAppToFolder(key, folderID) {
 
 const folderSectionIcons = {
   'suggested-featured': '★', 'suggested-tools': '🛠', 'suggested-signing': '✍',
-  'suggested-social': '💬', 'suggested-entertainment': '🚗', 'my-apps': '📱'
+  'suggested-social': '💬', 'suggested-entertainment': '▶', 'suggested-car': '🚗', 'my-apps': '📱'
 };
 let folderSearchName = '';
 let folderDraftKeys = new Set();

@@ -262,7 +262,8 @@
 "suggested-tools" = "Outils";
 "suggested-signing" = "Chargement latéral et signature";
 "suggested-social" = "Réseaux sociaux";
-"suggested-entertainment" = "Divertissement et voiture";
+"suggested-entertainment" = "Divertissement";
+"suggested-car" = "Voiture";
 "suggested-archived" = "Archivé";
 "suggested-open-app-store" = "Ouvrir App Store";
 "suggested-featured" = "Applications en vedette";

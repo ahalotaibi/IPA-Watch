@@ -868,7 +868,7 @@ test('folder and About labels are translated and match the iOS strings', async (
   const languages = ['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur'];
   const folderKeys = ['options', 'new', 'edit', 'empty', 'back', 'rename', 'name', 'delete', 'move', 'main', 'save', 'cancel',
     'search', 'searchEmpty', 'alsoIn',
-    'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment'];
+    'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment', 'suggested-car'];
   const iosKeys = { back: 'my-apps', save: 'save-source', cancel: 'cancel-source', main: 'folder-main-list',
     search: 'search-apps', searchEmpty: 'catalog-search-empty', alsoIn: 'folder-also-in' };
   for (const language of languages) {
@@ -1065,8 +1065,8 @@ test('web catalog groups place tool and featured apps in the intended folders wi
   for (const [name, id] of [['CastCar', '6834363699'], ['Carlizu', '6818243651'], ['CarScreen', '6824029240']]) {
     assert.ok(app.includes("['" + name + "', ['App Store', 'https://apps.apple.com/app/id" + id + "']]"));
   }
-  assert.equal((group('entertainment').match(/'CarScreen'/g) ?? []).length, 1);
-  assert.doesNotMatch(group('entertainment'), /CarScreen \(TestFlight\)/);
+  assert.equal((group('car').match(/'CarScreen'/g) ?? []).length, 1);
+  assert.doesNotMatch(group('car'), /CarScreen \(TestFlight\)/);
   assert.match(app, /name === 'CarScreen' \? \['TestFlight', 'https:\/\/testflight\.apple\.com\/join\/qhSC25jc'\]/);
   assert.match(app, /\['APTV', \['Website', 'https:\/\/aptv\.app\/'\]\]/);
   assert.match(app, /suggestedReferences\.get\(name\)/);
@@ -1109,6 +1109,22 @@ test('Mori and VidGrab are suggested only in Entertainment on iOS and web', asyn
     for (const app of ['Mori', 'VidGrab']) {
       assert.ok(!tools.includes(app), path + ': not in Tools');
       assert.ok(entertainment.includes(app), path + ': in Entertainment');
+    }
+  }
+});
+
+
+test('Car and Entertainment are separate in both catalogs without changing reference types', async () => {
+  const car = ['Carlizu', 'CastCar', 'CarScreen', 'APTV', 'CarCanvas'];
+  const entertainment = ['Stremio', 'MovieBoxPro', 'Nuvio', 'VidGrab', 'Mori'];
+  for (const path of ['../ios/Sources/WatchView.swift', '../web/app.mjs']) {
+    const source = await readFile(new URL(path, import.meta.url), 'utf8');
+    for (const [key, expected] of [['car', car], ['entertainment', entertainment]]) {
+      const line = source.split('\n').find(value => value.trimStart().startsWith(
+        path.endsWith('.swift') ? '("suggested-' + key + '", [' : "['suggested-" + key + "', ["));
+      assert.ok(line, path + ' ' + key);
+      const names = [...line.slice(line.indexOf(', [') + 3).matchAll(/["']([^"']+)["']/g)].map(m => m[1]);
+      assert.deepEqual(names, expected, path + ' ' + key);
     }
   }
 });

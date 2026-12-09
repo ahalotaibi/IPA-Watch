@@ -730,7 +730,8 @@ struct WatchView: View {
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
-        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio", "VidGrab", "Mori"])
+        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "Nuvio", "VidGrab", "Mori"]),
+        ("suggested-car", ["Carlizu", "CastCar", "CarScreen", "APTV", "CarCanvas"])
     ]
 
     private var suggestedAppsSection: some View {
@@ -818,7 +819,7 @@ struct WatchView: View {
         let glow = usesCustomTheme ? palette.secondary : accent
         let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
                       "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
-                      "suggested-entertainment": "play.rectangle"][title] ?? "square.grid.2x2"
+                      "suggested-entertainment": "play.rectangle", "suggested-car": "car"][title] ?? "square.grid.2x2"
         let shape = RoundedRectangle(cornerRadius: 13)
         // Keep the SwiftUI metadata for the header and the rows separate.
         // Build 50 exhausted the main-thread stack while creating this disclosure.
@@ -2017,7 +2018,7 @@ struct WatchView: View {
         let glow = usesCustomTheme ? palette.secondary : accent
         let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
                       "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
-                      "suggested-entertainment": "play.rectangle", "my-apps": "square.grid.2x2"][title] ?? "folder"
+                      "suggested-entertainment": "play.rectangle", "suggested-car": "car", "my-apps": "square.grid.2x2"][title] ?? "folder"
         let shape = RoundedRectangle(cornerRadius: 13)
         return VStack(alignment: .leading, spacing: 6) {
             Button {

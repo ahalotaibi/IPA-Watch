@@ -262,7 +262,8 @@
 "suggested-tools" = "도구";
 "suggested-signing" = "사이드로드 및 서명";
 "suggested-social" = "소셜 미디어";
-"suggested-entertainment" = "엔터테인먼트 및 자동차";
+"suggested-entertainment" = "엔터테인먼트";
+"suggested-car" = "자동차";
 "suggested-archived" = "보관됨";
 "suggested-open-app-store" = "App Store 열기";
 "suggested-featured" = "추천 앱";
