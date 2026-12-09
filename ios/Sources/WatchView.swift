@@ -69,6 +69,9 @@ struct WatchView: View {
 
     private var theme: WatchTheme { Self.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
     private var usesCustomTheme: Bool { theme != .system }
+    @Environment(\.colorScheme) private var colorScheme
+    private var isSystemDark: Bool { theme == .system && colorScheme == .dark }
+    private var systemCharcoal: Color { Color(red: 0.115, green: 0.12, blue: 0.135) }
     private var isSnowDay: Bool { theme == .snow && snowLighting == .day }
     private var palette: AuroraPalette {
         switch theme {
@@ -113,7 +116,8 @@ struct WatchView: View {
     @ViewBuilder
     private var themeBackground: some View {
         switch theme {
-        case .system: EmptyView()
+        case .system:
+            if isSystemDark { systemCharcoal.ignoresSafeArea() } else { EmptyView() }
         case .aurora: AuroraBackground(palette: palette)
         case .snow: SnowBackground(lighting: snowLighting)
         // A UIKit-backed navigation screen can cover its parent background.
@@ -151,6 +155,7 @@ struct WatchView: View {
     @State private var discoveryBundle = ""
     @State private var openUpdateSources: Set<String> = []
     @State private var catalogSearch: [String: String] = [:]
+    @State private var openSystemCatalogs: Set<String> = []
     @State private var page = Page.apps
     @State private var repo = ""
     @State private var installed = ""
@@ -527,8 +532,13 @@ struct WatchView: View {
             page = target
         } label: {
             VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
+                Group {
+                    if theme == .system {
+                        macDockIcon(target, selected: page == target)
+                    } else {
+                        Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                    }
+                }
                     .overlay(alignment: .topTrailing) {
                         if count > 0 {
                             Text(count.formatted())
@@ -558,6 +568,32 @@ struct WatchView: View {
         .accessibilityIdentifier(identifier)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(page == target ? [.isSelected] : [])
+    }
+
+    private func macDockIcon(_ target: Page, selected: Bool) -> some View {
+        let style: (symbol: String, color: Color)
+        switch target {
+        case .apps: style = ("square.grid.2x2.fill", Color(red: 0.24, green: 0.53, blue: 0.92))
+        case .updates: style = ("arrow.down.to.line", Color(red: 0.19, green: 0.60, blue: 0.48))
+        case .add: style = ("plus", Color(red: 0.53, green: 0.36, blue: 0.80))
+        case .settings: style = ("gearshape.fill", Color(red: 0.39, green: 0.43, blue: 0.53))
+        }
+        return Image(systemName: style.symbol)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 26, height: 24)
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(LinearGradient(colors: [style.color, style.color.opacity(0.74)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7).strokeBorder(Color.white.opacity(0.26), lineWidth: 0.75)
+                    }
+            }
+            .offset(y: selected && !reduceMotion ? -3 : 0)
+            .scaleEffect(selected && !reduceMotion ? 1.08 : 1)
+            .animation(reduceMotion ? nil : .interpolatingSpring(stiffness: 240, damping: 11), value: selected)
+            .accessibilityHidden(true)
     }
 
     @AppStorage("ipa-watch-app-folders") private var folderData = Data()
@@ -657,7 +693,7 @@ struct WatchView: View {
                     trackedSection
                 }
                 .modifier(IPAWatchSystemSearch(enabled: !usesFixedThemeHeader, text: $search))
-                .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+                .scrollContentBackground((usesCustomTheme || isSystemDark) ? .hidden : .visible)
                 .background {
                     themeBackground
                 }
@@ -1160,7 +1196,7 @@ struct WatchView: View {
                     }.listRowBackground(cardBackground)
                     aboutSection.listRowBackground(cardBackground)
                 }
-                .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+                .scrollContentBackground((usesCustomTheme || isSystemDark) ? .hidden : .visible)
                 .background {
                     themeBackground
                 }
@@ -1188,11 +1224,13 @@ struct WatchView: View {
     }
 
     private var navigationBarVisibility: Visibility {
+        if isSystemDark { return .visible }
         guard usesCustomTheme else { return .automatic }
         return reduceTransparency ? .visible : .hidden
     }
 
     private var navigationBarBackground: Color {
+        if isSystemDark { return systemCharcoal }
         if isSnowDay { return Color(red: 0.89, green: 0.95, blue: 0.99) }
         return usesCustomTheme ? palette.base : Color(uiColor: .systemBackground)
     }
@@ -1202,7 +1240,7 @@ struct WatchView: View {
     @ViewBuilder
     private var themeBarBackground: some View {
         if !usesCustomTheme {
-            Color(.systemGroupedBackground)
+            isSystemDark ? systemCharcoal : Color(.systemGroupedBackground)
         } else if reduceTransparency {
             isSnowDay ? navigationBarBackground : palette.bar
         } else {
@@ -1211,6 +1249,7 @@ struct WatchView: View {
     }
 
     private var cardBackground: Color? {
+        if isSystemDark { return Color(red: 0.18, green: 0.19, blue: 0.21) }
         guard usesCustomTheme else { return nil }
         if isSnowDay { return Color.white.opacity(reduceTransparency ? 1 : 0.68) }
         if reduceTransparency { return palette.card }
@@ -1885,7 +1924,7 @@ struct WatchView: View {
                     }
                 }
             }
-            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .scrollContentBackground((usesCustomTheme || isSystemDark) ? .hidden : .visible)
             .background { themeBackground }
             .navigationTitle("add-update-source")
             .toolbar {
@@ -1939,12 +1978,32 @@ struct WatchView: View {
         let local = matching.filter { $0.kind == .ipa && !$0.inMyApps }
         ForEach(groups.keys.sorted(), id: \.self) { key in
             let apps = groups[key] ?? []
-            DisclosureGroup {
-                catalogSearchResults(apps, key: key)
-                Button("remove-catalog", role: .destructive) { pendingCatalogRemoval = key }
-                    .buttonStyle(.borderless)
-            } label: {
-                Label(apps.first?.catalogTitle ?? "", systemImage: "folder")
+            let name = apps.first?.catalogTitle ?? ""
+            if theme == .system {
+                let expanded = openSystemCatalogs.contains(key)
+                DisclosureGroup(isExpanded: Binding(get: { openSystemCatalogs.contains(key) }, set: { open in
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.74)) {
+                        if open { openSystemCatalogs.insert(key) } else { openSystemCatalogs.remove(key) }
+                    }
+                })) {
+                    catalogFolderContents(apps, key: key)
+                } label: {
+                    Label {
+                        Text(name)
+                    } icon: {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(Color(red: 0.27, green: 0.64, blue: 0.93).gradient)
+                            .scaleEffect(expanded && !reduceMotion ? 1.12 : 1)
+                            .rotationEffect(.degrees(expanded && !reduceMotion ? -7 : 0))
+                            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.68), value: expanded)
+                    }
+                }
+            } else {
+                DisclosureGroup {
+                    catalogFolderContents(apps, key: key)
+                } label: {
+                    Label(name, systemImage: "folder")
+                }
             }
         }
         if !local.isEmpty {
@@ -1960,6 +2019,13 @@ struct WatchView: View {
         }
         if store.notice == "already-tracked" { Text("already-tracked").foregroundStyle(.secondary) }
         if store.notice == "source-saved" { Text("source-saved").foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder
+    private func catalogFolderContents(_ apps: [TrackedApp], key: String) -> some View {
+        catalogSearchResults(apps, key: key)
+        Button("remove-catalog", role: .destructive) { pendingCatalogRemoval = key }
+            .buttonStyle(.borderless)
     }
 
     @ViewBuilder
@@ -2040,7 +2106,7 @@ struct WatchView: View {
                     }
                 }
             }
-            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .scrollContentBackground((usesCustomTheme || isSystemDark) ? .hidden : .visible)
             .background { themeBackground }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle(LocalizedStringKey(editingAppFolder == nil ? "folder-new" : folderRenameOnly ? "folder-rename" : "folder-edit"))
