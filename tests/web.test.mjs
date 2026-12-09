@@ -1116,7 +1116,7 @@ test('Mori and VidGrab are suggested only in Entertainment on iOS and web', asyn
 
 test('Car and Entertainment are separate in both catalogs without changing reference types', async () => {
   const car = ['Carlizu', 'CastCar', 'CarScreen', 'APTV', 'CarCanvas'];
-  const entertainment = ['Stremio', 'MovieBoxPro', 'Nuvio', 'VidGrab', 'Mori'];
+  const entertainment = ['Stremio', 'MovieBoxPro', 'Nuvio', 'Harbor', 'VidGrab', 'Mori'];
   for (const path of ['../ios/Sources/WatchView.swift', '../web/app.mjs']) {
     const source = await readFile(new URL(path, import.meta.url), 'utf8');
     for (const [key, expected] of [['car', car], ['entertainment', entertainment]]) {
@@ -1127,4 +1127,26 @@ test('Car and Entertainment are separate in both catalogs without changing refer
       assert.deepEqual(names, expected, path + ' ' + key);
     }
   }
+});
+
+test('Harbor is an Entertainment suggestion on web and iOS and resolves the published IPA', async () => {
+  const repo = 'fslalhaitham-crypto/harbor-on-ios-';
+  const source = 'https://github.com/' + repo;
+  const ipa = source + '/releases/download/4/Harbor.ipa';
+  const web = await readFile(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  const ios = await readFile(new URL('../ios/Sources/WatchView.swift', import.meta.url), 'utf8');
+  assert.ok(web.split('\n').some(line => line.includes("'suggested-entertainment'") && line.includes("'Harbor'")));
+  assert.ok(ios.split('\n').some(line => line.includes('"suggested-entertainment"') && line.includes('"Harbor"')));
+  assert.ok(web.includes("['Harbor', ['GitHub', '" + source + "']]"));
+  assert.ok(ios.includes('("Harbor", "", "' + source + '")'));
+  assert.equal(repository(source), repo);
+  const client = new ReleaseClient(async url => {
+    assert.equal(url, 'https://api.github.com/repos/' + repo + '/releases?per_page=100');
+    return Response.json([{ name: 'harbor 4.0', tag_name: '4', html_url: source + '/releases/tag/4',
+      assets: [{ name: 'Harbor.ipa', browser_download_url: ipa }] }]);
+  });
+  const { release } = await client.check(repo);
+  assert.equal(release.tag, '4');
+  assert.equal(release.assets[0].url, ipa);
+  assert.equal(status('4.0', release.tag), 'current');
 });

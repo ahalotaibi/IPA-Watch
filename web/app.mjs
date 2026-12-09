@@ -192,13 +192,14 @@ const folderGroupNames = [
   ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent']],
   ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'Zeus', 'ESign Reborn', 'Husk']],
   ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
-  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'Nuvio', 'VidGrab', 'Mori']],
+  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'Nuvio', 'Harbor', 'VidGrab', 'Mori']],
   ['suggested-car', ['Carlizu', 'CastCar', 'CarScreen', 'APTV', 'CarCanvas']]
 ];
 const folderText = key => (folderWords[language] ?? folderWords.en)[key];
 const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
 const suggestedReferences = new Map([
   ['MovieBoxPro', ['Website', 'https://www.movieboxpro.app/ipa']],
+  ['Harbor', ['GitHub', 'https://github.com/fslalhaitham-crypto/harbor-on-ios-']],
   ['Carlizu', ['App Store', 'https://apps.apple.com/app/id6818243651']],
   ['CastCar', ['App Store', 'https://apps.apple.com/app/id6834363699']],
   ['CarScreen', ['App Store', 'https://apps.apple.com/app/id6824029240']],
