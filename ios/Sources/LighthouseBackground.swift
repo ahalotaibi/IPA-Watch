@@ -5,13 +5,14 @@ import UIKit
 @MainActor
 final class LighthouseVideoLooper: ObservableObject {
     static let shared = LighthouseVideoLooper()
-    private let player: AVQueuePlayer?
-    private let renderLayer = AVPlayerLayer()
+    private let videoURL = Bundle.main.url(forResource: "lighthouse-loop", withExtension: "mp4")
+    private var player: AVQueuePlayer?
+    private var renderLayer: AVPlayerLayer?
     private var looper: AVPlayerLooper?
     private var stalledObserver: NSObjectProtocol?
     private var wantsPlayback = false
     private var hosts: [WeakHost] = []
-    private(set) var isReady = false
+    var isReady: Bool { videoURL != nil }
 
     private final class WeakHost {
         weak var view: LighthousePlayerHost?
@@ -19,23 +20,6 @@ final class LighthouseVideoLooper: ObservableObject {
     }
 
     private init() {
-        guard let url = Bundle.main.url(forResource: "lighthouse-loop", withExtension: "mp4") else {
-            player = nil
-            return
-        }
-        let item = AVPlayerItem(url: url)
-        let queuePlayer = AVQueuePlayer()
-        queuePlayer.isMuted = true
-        queuePlayer.actionAtItemEnd = .none
-        queuePlayer.automaticallyWaitsToMinimizeStalling = false
-        looper = AVPlayerLooper(player: queuePlayer, templateItem: item)
-        player = queuePlayer
-        // A player only renders through one AVPlayerLayer at a time. Keep the
-        // same layer and move it rather than creating competing renderers
-        // when SwiftUI rebuilds the navigation surface or changes direction.
-        renderLayer.videoGravity = .resizeAspectFill
-        renderLayer.player = queuePlayer
-        isReady = true
         stalledObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemPlaybackStalled, object: nil, queue: .main
         ) { [weak self] notification in
@@ -49,12 +33,35 @@ final class LighthouseVideoLooper: ObservableObject {
 
     func play() {
         wantsPlayback = true
-        resumeIfNeeded()
+        attachToVisibleHost()
     }
 
     func pause() {
         wantsPlayback = false
+        // A suspended iOS scene can leave the queue advancing while its
+        // layer still shows a stale frame. Recreate both on the next active
+        // scene instead of trusting the pre-background playback status.
+        renderLayer?.removeFromSuperlayer()
+        renderLayer?.player = nil
+        renderLayer = nil
         player?.pause()
+        looper?.disableLooping()
+        player?.removeAllItems()
+        looper = nil
+        player = nil
+    }
+
+    private func makePipelineIfNeeded() {
+        guard player == nil, let videoURL else { return }
+        let queue = AVQueuePlayer()
+        queue.isMuted = true
+        queue.actionAtItemEnd = .none
+        queue.automaticallyWaitsToMinimizeStalling = false
+        looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: videoURL))
+        let layer = AVPlayerLayer(player: queue)
+        layer.videoGravity = .resizeAspectFill
+        renderLayer = layer
+        player = queue
     }
 
     fileprivate func mount(_ host: LighthousePlayerHost) {
@@ -65,11 +72,11 @@ final class LighthouseVideoLooper: ObservableObject {
 
     fileprivate func unmount(_ host: LighthousePlayerHost) {
         hosts.removeAll { $0.view == nil || $0.view === host }
-        if renderLayer.superlayer === host.layer { attachToVisibleHost() }
+        if renderLayer?.superlayer === host.layer { attachToVisibleHost() }
     }
 
     fileprivate func layout(in host: LighthousePlayerHost) {
-        guard renderLayer.superlayer === host.layer else { return }
+        guard let renderLayer, renderLayer.superlayer === host.layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         renderLayer.frame = host.bounds
@@ -78,18 +85,24 @@ final class LighthouseVideoLooper: ObservableObject {
 
     private func attachToVisibleHost() {
         hosts.removeAll { $0.view?.window == nil }
-        let active = hosts.last?.view
-        if renderLayer.superlayer !== active?.layer {
-            renderLayer.removeFromSuperlayer()
-            active?.layer.addSublayer(renderLayer)
+        guard wantsPlayback, let active = hosts.last?.view else {
+            renderLayer?.removeFromSuperlayer()
+            player?.pause()
+            return
         }
-        if let active { layout(in: active) }
-        if active == nil { player?.pause() }
-        else { resumeIfNeeded() }
+        makePipelineIfNeeded()
+        guard let renderLayer else { return }
+        // Use one layer across tab/locale changes while the scene is active.
+        if renderLayer.superlayer !== active.layer {
+            renderLayer.removeFromSuperlayer()
+            active.layer.addSublayer(renderLayer)
+        }
+        layout(in: active)
+        resumeIfNeeded()
     }
 
     private func resumeIfNeeded() {
-        guard wantsPlayback, renderLayer.superlayer != nil, let player,
+        guard wantsPlayback, renderLayer?.superlayer != nil, let player,
               player.timeControlStatus != .playing else { return }
         player.playImmediately(atRate: 1)
     }

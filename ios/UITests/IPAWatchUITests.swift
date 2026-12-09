@@ -154,19 +154,14 @@ final class IPAWatchUITests: XCTestCase {
         assertLighthouseBackground(app, name: "Lighthouse-Add")
         assertLighthouseMoves(app, context: "after changing tabs")
 
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
-        app.activate()
-        XCTAssertTrue(addTab.waitForExistence(timeout: 10))
-        assertLighthouseBackground(app, name: "Lighthouse-Add-Foreground")
-        // Keep the known foreground-motion regression visible without blocking
-        // this release. Other render and interaction assertions remain strict.
-        let motionExpectation = XCTExpectedFailure.Options()
-        motionExpectation.isStrict = false
-        XCTExpectFailure("Known issue: Lighthouse video may not resume after backgrounding",
-                         options: motionExpectation) {
-            assertLighthouseMoves(app, context: "after returning from the Home Screen")
+        for cycle in 1...2 {
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(addTab.waitForExistence(timeout: 10))
+            assertLighthouseMoves(app, context: "after returning from the Home Screen (cycle \(cycle))")
         }
+        assertLighthouseBackground(app, name: "Lighthouse-Add-Foreground")
         // Re-enter Settings and verify persistence
         settings.tap()
         assertLighthouseBackground(app, name: "Lighthouse-Settings-Return")
@@ -176,6 +171,7 @@ final class IPAWatchUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(appsTab.waitForExistence(timeout: 10))
         assertLighthouseBackground(app, name: "Lighthouse-Home-Relaunch")
+        assertLighthouseMoves(app, context: "after opening with Lighthouse already selected")
         // Verify picker still shows Lighthouse
         settings.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
@@ -212,16 +208,24 @@ final class IPAWatchUITests: XCTestCase {
             }
         }
 
-        let first = sample()
-        XCTAssertGreaterThanOrEqual(first.filter { $0 >= 0 }.count, 40, label)
+        var previous = sample()
+        var movingSamples = 0
+        XCTAssertGreaterThanOrEqual(previous.filter { $0 >= 0 }.count, 40, label)
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let next = sample()
-            guard next.count == first.count else { return false }
-            return zip(first, next).filter { old, new in
+            guard next.count == previous.count else { return false }
+            let changedPixels = zip(previous, next).filter { old, new in
                 old >= 0 && new >= 0 && abs(old - new) >= 10
-            }.count >= 5
+            }.count
+            if changedPixels >= 5 {
+                movingSamples += 1
+                previous = next
+            }
+            // A single change could be the still image switching to the first
+            // video frame. Require another visible change once video is shown.
+            return movingSamples >= 2
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 9), .completed,
                        "Lighthouse stopped moving \(label)")
     }
 
