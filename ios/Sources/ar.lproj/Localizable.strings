@@ -19,7 +19,14 @@
 "limited" = "بلغت حد طلبات GitHub. سيُعاد الفحص بعد إعادة الضبط.";
 "failed" = "تعذّر الاتصال بـ GitHub. حاول مرة أخرى.";
 "storage" = "تعذّرت قراءة البيانات المحلية أو حفظها.";
-"settings" = "إعدادات GitHub";
+"version-save" = "حفظ";
+"version-cancel" = "إلغاء";
+"version-saved" = "تم الحفظ";
+"version-clear-field" = "مسح الحقل";
+"version-save-missing" = "هذا التطبيق لم يعد موجودًا في قائمتك.";
+"version-save-invalid" = "أدخل إصدارًا صالحًا، مثل 1.3.6c.";
+"version-save-invalid-build" = "أدخل إصدارًا ورقم بناء، مثل 149.";
+"settings" = "الإعدادات";
 "token" = "رمز الوصول الشخصي (اختياري)";
 "token-help" = "استخدم رمز GitHub للقراءة فقط. يُحفظ في سلسلة مفاتيح هذا الجهاز.";
 "token-save" = "استخدم الرمز";
@@ -82,6 +89,9 @@
 "about-settings" = "حول التطبيق";
 "app-version" = "إصدار التطبيق";
 "aurora-theme" = "ثيم أورورا";
+"theme-selection" = "الثيم";
+"theme-system" = "النظام";
+"theme-midnight-halo" = "ميدنايت هالو";
 "github-settings" = "GitHub";
 "notification-settings" = "التنبيهات والتحديثات";
 "notifications-not-requested" = "لم يُطلب إذن التنبيهات بعد.";
@@ -109,7 +119,6 @@
 "choose-installer" = "اختر تطبيق التوقيع أو شارك ملف IPA.";
 "installer-sidestore" = "افتح في SideStore";
 "installer-feather" = "افتح في Feather";
-"installer-lcsign" = "شارك ملف IPA مع LCSign";
 "installer-share" = "شارك أو احفظ ملف IPA";
 "edit" = "عدّل الإصدار المثبّت";
 "Latest release: %@" = "آخر إصدار: %@";
@@ -192,7 +201,7 @@
 
 "find-source" = "ابحث عن مصدر تحديث";
 "finding-source" = "جاري البحث عن مصدر تحديث…";
-"no-discovery-match" = "ما حصلنا مصدر تحديث موثوق.";
+
 "manual-source-url" = "رابط مصدر أو مستودع GitHub";
 "discovery-identity-match" = "مطابق لاسم التطبيق وبيانات الناشر";
 "review-discovery" = "تأكّد من هوية التطبيق";
@@ -222,3 +231,220 @@
 "app-store-installation" = "ثبّت هذا التطبيق من App Store";
 "app-store-unavailable" = "تعذّر جلب صفحة التطبيق من متجر هذه المنطقة.";
 "no-release-assets" = "هذا الإصدار لا يحتوي على ملف IPA قابل للتنزيل.";
+
+"update-source-heading" = "مصدر التحديث";
+"edit-source" = "عدّل المصدر";
+"enter-source-manually" = "أدخل المصدر يدويًا";
+"validate-source" = "تحقّق من المصدر";
+"validating-source" = "جاري التحقق من المصدر…";
+"manual-source-failed" = "المصدر ما أعطى إصدار ومعرّف يطابق التطبيق. تأكّد من المعرّف ونسخة التطبيق.";
+"save-source" = "حفظ";
+"cancel-source" = "إلغاء";
+
+"github-release-channel" = "قناة إصدار GitHub";
+
+"scan-installed" = "افحص التطبيقات المثبّتة";
+"import-inventory-file" = "استورد قائمة التطبيقات من ملف";
+"track-selected-inventory" = "تابع التطبيقات المحددة";
+
+"reset-my-apps" = "امسح قائمة تطبيقاتي";
+"reset-my-apps-confirm" = "تشيل كل التطبيقات من «تطبيقاتي»؟ تطبيقات الآيفون والكتالوجات اللي استوردتها راح تبقى.";
+
+"manual-source-mismatch" = "معرّف التطبيق في المصدر مختلف. مصدر التحديث الحالي باقي محفوظ.";
+
+"%lld checks skipped" = "%lld لم يكتمل فحصها";
+"Up to date: %lld" = "محدّثة: %lld";
+"monitor-paused" = "المتابعة متوقفة.";
+"no-check-source" = "ما فيه مصدر تحديث.";
+"comparison-unavailable" = "تعذّرت مقارنة الإصدار. راجع الإصدار المثبّت وبيانات المصدر.";
+
+"source-ready-to-check" = "فيه مصدر متاح. أعد الفحص للتحقق منه.";
+
+"ai-source-label" = "اقتراحات المصادر بالذكاء الاصطناعي";
+"ai-endpoint-label" = "رابط خدمة البحث (HTTPS)";
+"ai-source-help" = "اختياري. يرسل الاسم ومعرّف التطبيق والمطوّر لخدمتك إذا البحث العادي ما تحقق من مصدر.";
+
+"review-update-sources" = "راجع مصادر التحديث";
+
+"search-with-ai" = "البحث بالذكاء الاصطناعي";
+
+"ai-no-identity" = "البحث بالذكاء الاصطناعي يحتاج معرّف حزمة التطبيق.";
+"ai-bundle-id" = "معرّف حزمة التطبيق";
+"ai-bundle-id-help" = "أدخل المعرّف من ملف IPA أو أداة التثبيت. يُستخدم للبحث ويُحفظ فقط إذا وافقت على ربط مصدر متحقّق منه.";
+"refresh-sideloaded-apps" = "حدّث القائمة";
+"inventory-auto-source-help" = "لما تتابع التطبيقات المحددة، يُربط مصدر تحديث واحد مطابق إذا تأكدنا منه، ويبدأ الفحص.";
+"scan-shortcut-open-failed" = "تعذّر فتح الاختصارات. تأكّد من توفر تطبيق الاختصارات واختصار IPA Watch Load Apps.";
+
+"catalog-search-empty" = "ما لقينا تطبيقات";
+
+"home-screen-badge" = "شارة أيقونة التطبيق";
+
+"unchecked-card" = "لم يُفحص بعد";
+
+"retry-source" = "حاول مرة ثانية";
+
+"add-update-source" = "أضف المصدر";
+
+"no-discovery-match" = "ما لقينا مصدر موثوق";
+
+"ai-not-configured" = "بحث الذكاء الاصطناعي غير متاح لين يفعّله الناشر.";
+
+"find-source-card" = "لقّ لي المصدر";
+
+"publisher-install-page" = "افتح موقع الناشر";
+"catalog-no-install-link" = "المصدر ما وفّر رابط تثبيت مباشر.";
+
+"source-options-expanded" = "مفتوح";
+"source-options-collapsed" = "مطوي";
+
+"suggested-apps" = "تطبيقات مقترحة";
+
+"suggested-tracked" = "متابَع";
+
+"suggested-unavailable" = "ما قدرنا نتحقق من التطبيق من مصدره. حاول مرة ثانية.";
+
+"suggested-tools" = "أدوات";
+
+"suggested-signing" = "التثبيت والتوقيع";
+
+"suggested-social" = "التواصل الاجتماعي";
+
+"suggested-entertainment" = "الترفيه والسيارة";
+
+"suggested-archived" = "مؤرشف";
+
+"suggested-open-app-store" = "افتح App Store";
+
+"suggested-featured" = "أهم التطبيقات";
+
+"installed-version-help" = "IPA Watch ما يقدر يعرف إصدارات التطبيقات المثبّتة على آيفونك تلقائيًا. اكتب الإصدار اللي عندك أو استورده من نتيجة فحص الجهاز عشان يوصلك تنبيه إذا توفر إصدار أحدث.";
+
+"card-needs-installed-version" = "قيد الإعداد · أدخل الإصدار المثبّت";
+"card-installed" = "مثبّت";
+
+"suggested-installed-title" = "شنو الإصدار المثبّت عندك؟";
+"suggested-track-without-version" = "تابع بدون إصدار";
+
+"install-card" = "تثبيت";
+
+"features-bhtiktok-001" = "حجب الإعلانات • تنزيل الفيديو";
+
+"features-bhtwitter-44" = "رفع بدقة 4K • صوت في المنشورات والردود";
+
+"features-asjtok-141" = "إصلاح إرسال التعليقات • فتح «لك» عند التشغيل";
+
+"suggested-all" = "الكل";
+
+"ipa-package-mismatch" = "معرّف حزمة IPA مختلف عن التطبيق.";
+
+"ipa-package-selection-needed" = "اختر ملف IPA من تفاصيل التطبيق للتحقق من الإصدار.";
+
+"ipa-package-unverified" = "تعذّر التحقق من الإصدار والبناء داخل ملف IPA.";
+
+"installer-altstore" = "افتح في AltStore";
+
+"ipa-verified-version" = "إصدار وبناء ملف IPA بعد التحقق";
+"ipa-verified-bundle" = "معرّف حزمة IPA بعد التحقق";
+"installer-lcsign" = "شارك ملف IPA مع LCSign";
+"installer-sidestore-file" = "احفظ ملف IPA للتثبيت في SideStore";
+"installer-altstore-file" = "احفظ ملف IPA للتثبيت في AltStore";
+"downloading-ipa" = "جارٍ تنزيل ملف IPA…";
+"download-invalid-file" = "الرابط ما رجّع ملف IPA.";
+"lcsign-official-download" = "نزّل من الموقع الرسمي";
+"lcsign-in-app" = "يتحدّث من داخل التطبيق · الموقع الرسمي";
+"lcsign-manual" = "نزّل وثبّت يدويًا من الموقع الرسمي.";
+"choose-ipa-variant" = "اختر نسخة للمتابعة";
+"asjtok-versions-unverified" = "أكّد إصدار ASJTok وإصدار TikTok الأساسي بشكل منفصل في تفاصيل التطبيق.";
+"combined-source-required" = "اختر مصدر LiveContainer + SideStore الرسمي لهالحزمة.";
+"combined-package-unverified" = "تعذّر التحقق من ملف LiveContainer + SideStore المدمج لهالقناة.";
+"ipa-package-server-range" = "خادم التنزيل لا يسمح بقراءة أجزاء ملف IPA للتحقق.";
+"ipa-package-metadata-missing" = "تعذّرت قراءة معرّف الحزمة والإصدار والبناء من ملف IPA.";
+"ignore-ipa-review" = "تجاهل هالمراجعة";
+"ai-no-results" = "خلص البحث. ما لقينا رابط نقدر نتحقق منه لهالتطبيق وإصداره.";
+"ai-unavailable" = "تعذّر الاتصال بخدمة البحث. حاول مرة ثانية بعدين.";
+"ai-limited" = "وصلت خدمة البحث لحد الطلبات. حاول مرة ثانية بعدين.";
+"scan-shortcut-setup" = "إعداد فحص التطبيقات";
+"scan-shortcut-setup-intro" = "IPA Watch يستلم قائمة التطبيقات من SideInstaller عن طريق اختصار. تضبطه مرة وحدة على هالآيفون.";
+"scan-shortcut-step-one" = "١. أنشئ اختصارًا بهذا الاسم بالضبط:";
+"scan-shortcut-step-two" = "٢. أضف Get Sideloaded Apps من SideInstaller، وبعده Repeat with Each.";
+"scan-shortcut-step-three" = "٣. داخل التكرار، أضف إجراء نص وحط فيه الخصائص الثلاث بهذا الترتيب. خل الفاصل الأخير إذا الإصدار مفقود.";
+"scan-shortcut-step-four" = "٤. بعد التكرار، ادمج النتائج بفاصل سطر جديد، ومرّر النص إلى Review Scanned Apps in IPA Watch.";
+"scan-shortcut-open-app" = "افتح الاختصارات";
+"scan-shortcut-try" = "شغّل الاختصار اللي ضبطته";
+"direct-scan-vpn" = "شغّل LocalDevVPN قبل الفحص.";
+"direct-scan-cellular-hint" = "على 5G أو بيانات الجوال؟ شغّل وضع الطيران مؤقتًا، وخلّ الواي فاي مطفّي وLocalDevVPN متصل. ارجع وافحص، وبعد ما تطلع القائمة طفّ وضع الطيران قبل متابعة التطبيقات عشان يبدأ البحث عن مصادرها.";
+"direct-scan-setup-title" = "إعداد الفحص أول مرة";
+"direct-scan-setup-message" = "صدّر ملف Remote Pairing لهالآيفون من SideInstaller واحفظه في الملفات. اختَر الملف هنا مرة وحدة، وبعدها زر الفحص يفحص داخل IPA Watch.";
+"direct-scan-pairing" = "اختر ملف الاقتران";
+"direct-scan-pairing-help" = "أول مرة بس، استورد ملف الاقتران عن بُعد لهالآيفون من SideInstaller.";
+"direct-scan-loading" = "جارٍ فحص هالآيفون…";
+"direct-scan-invalid-pairing" = "تعذّرت قراءة ملف الاقتران. اختر ملف الاقتران عن بُعد الخاص بهالآيفون.";
+"direct-scan-connection" = "تعذّر الاتصال بالآيفون. تأكّد من تشغيل LocalDevVPN والواي فاي، وجرّب مرة ثانية.";
+"direct-scan-inventory" = "تم الاتصال، لكن تعذّرت قراءة التطبيقات المثبّتة.";
+"direct-scan-empty" = "ما لقينا تطبيقات سايدلود.";
+"direct-scan-mobile-title" = "جرّب وضع بيانات الجوال";
+"direct-scan-mobile-continue" = "متابعة";
+"direct-scan-mobile-help" = "شغّل وضع الطيران من مركز التحكم. خلّ الواي فاي مطفّي وLocalDevVPN متصل، وبعدين ارجع إلى IPA Watch.";
+"direct-scan-mobile-wait" = "بانتظار الاتصال المحلي…";
+"direct-scan-mobile-retry" = "افحص الحين";
+"direct-scan-mobile-online" = "طفّ وضع الطيران عشان يقدر التطبيق يبحث عن مصادر تحديث البرامج اللي تختارها.";
+"pairing-device" = "اقرن هذا الآيفون";
+"pairing-device-first" = "اقرن الآيفون من وضع المطوّر. شغّل LocalDevVPN قبل الفحص.";
+"pairing-settings-steps" = "افتح الإعدادات ← الخصوصية والأمان ← وضع المطوّر، واختر IPA Watch تحت الأجهزة الأخرى. ارجع هني عشان تشوف الرمز.";
+"pairing-enter-code" = "أدخل هذا الرمز في طلب الاقتران في وضع المطوّر.";
+"pairing-complete" = "تمت المصادقة. تقدر تفحص التطبيقات المثبّتة الحين.";
+"inventory-select-all" = "تحديد الكل";
+"inventory-deselect-all" = "إلغاء تحديد الكل";
+"pairing-incomplete" = "الاقتران ما اكتمل. تأكد من إذن الشبكة المحلية وحاول مرة ثانية.";
+"apps-needing-source %lld" = "يحتاج تجهيز (%lld)";
+"combined-nightly-asset-missing" = "إصدار Nightly الرسمي ما فيه ملف IPA مدمج لـLiveContainer وSideStore.";
+"settings-language" = "اللغة";
+"%lld checks could not be verified"= "تعذّر التحقق من %lld فحص";
+
+"folder-new" = "إنشاء مجلد";
+"folder-rename" = "عدّل اسم المجلد";
+"folder-name" = "اسم المجلد";
+"folder-options" = "خيارات المجلد";
+"folder-delete" = "حذف المجلد";
+"folder-move" = "انقل إلى مجلد";
+"folder-main-list" = "القائمة الرئيسية";
+"folder-edit" = "تعديل التطبيقات";
+"folder-empty" = "ما فيه تطبيقات في المجلد";
+
+"folder-also-in" = "أيضًا في {names}";
+
+"source-too-large" = "هذا المصدر كبير جدًا. يستطيع IPA Watch قراءة كتالوجات حتى 8 ميجابايت و500 تطبيق.";
+"source-invalid-format" = "هذا الرابط ما رجّع ملف مصدر AltStore أو SideStore صالح.";
+"source-saved" = "تم حفظ المصدر. تطبيقاته في «المصادر» وما أضيف أي منها إلى «تطبيقاتي».";
+"source-catalog-url" = "رابط كتالوج المصدر";
+"preview-source" = "معاينة المصدر";
+"add-source-file" = "اختر ملف JSON للمصدر";
+"source-preview" = "معاينة المصدر";
+"source-name" = "اسم المصدر";
+"source-program-count" = "التطبيقات في الكتالوج";
+"add-source-save" = "حفظ المصدر";
+"paste-sources" = "لصق عدة مصادر";
+"paste-sources-help" = "رابط كتالوج في كل سطر. يتم فحص كل رابط على حدة، وتُتجاهل التكرارات، ولا تتم متابعة أي تطبيق تلقائيًا.";
+"import-sources" = "تحقّق من المصادر واحفظها";
+"sources-saved-count" = "تم حفظ %lld مصادر";
+"sources-skipped-count" = "تم تجاهل %lld تكرارات";
+"sources-failed-count" = "فشل %lld مصادر";
+"sources-saved" = "تم حفظ المصادر. تطبيقاتها ظاهرة في «المصادر» وما أضيف أي منها إلى «تطبيقاتي».";
+"sources-none" = "تعذّر حفظ أي مصدر.";
+"theme-neon-pulse" = "طريق النيون الليلي";
+"theme-neon-horizon" = "أفق سايبربانك";
+"theme-snow" = "ثلج";
+"theme-lighthouse" = "المنارة";
+
+"lighthouse-accent" = "لون تمييز المنارة";
+"lighthouse-accent-gold" = "ذهبي";
+"lighthouse-accent-blue" = "أزرق فاتح";
+"catalog-app-not-found" = "المصدر لا يحتوي على التطبيق المطابق أو إصداره.";
+
+"self-update-title" = "في تحديث جديد لـ IPA Watch";
+"self-update-view" = "حدّث";
+"self-update-dismiss" = "بعدين";
+"self-update-compare %@ %@" = "نسختك الحالية: %1$@\nالتحديث المتوفر: %2$@\n\nاستخدم نفس برنامج التوقيع والشهادة عشان تحدّث فوق نسختك.";
+"self-update-check" = "تحقق من التحديث";
+"self-update-none" = "ما لقينا إصدار عام أحدث.";
+"self-update-error" = "تعذّر فحص التحديث. جرّب مرة ثانية.";

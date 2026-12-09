@@ -170,6 +170,14 @@ export class WebsiteClient {
     return response;
   }
 
+  async readPackage(url) {
+    try { return await remoteIPAMetadata(url, (target, options) => this.#request(target, options)); }
+    catch (error) {
+      if (error instanceof TypeError) throw new Error('combinedBrowserBlocked');
+      throw error;
+    }
+  }
+
   async #metadata(url, bundleId) {
     const response = await this.#request(url);
     if (!response.ok) throw new Error('websiteUnavailable');

@@ -2,23 +2,41 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
+import AVFoundation
+
+private struct IPAWatchSystemSearch: ViewModifier {
+    let enabled: Bool
+    @Binding var text: String
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { content.searchable(text: $text, prompt: Text("search-apps")) }
+        else { content }
+    }
+}
 
 struct WatchView: View {
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, installed(String), build(String), tweak(String), tweakBuild(String) }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
-        case ipa, source, inventory, backup
+        case ipa, source, inventory, backup, pairing
         var id: Self { self }
     }
     private enum Presentation: Identifiable {
-        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String)
+        case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
+        case installedVersion(InstalledVersionDraft)
+        case inventoryShortcutSetup
+        case addSource
 
         var id: String {
             switch self {
             case .importFiles(let mode): return "import:" + mode.rawValue
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
+            case .installedVersion(let draft): return "version:" + draft.appID
+            case .inventoryShortcutSetup: return "inventory-shortcut-setup"
             case .discovery(let id): return "discovery:" + id
+            case .manualSource(let id): return "manual-source:" + id
+            case .addSource: return "add-source"
             }
         }
     }
@@ -30,15 +48,96 @@ struct WatchView: View {
 
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.openURL) private var openURL
-    @AppStorage("ipa-watch-palette") private var palette = AuroraPalette.aurora
-    @AppStorage("ipa-watch-aurora") private var aurora = true
+    @AppStorage("ipa-watch-palette") private var auroraPalette = AuroraPalette.aurora
+    @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
+    @AppStorage("ipa-watch-theme") private var themeSelection = ""
+    @AppStorage("ipa-watch-lighthouse-accent") private var lighthouseAccentChoice = LighthouseAccent.gold
+    @AppStorage(WatchLanguage.preference) private var languageChoice = ""
+
+    private var theme: WatchTheme { Self.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
+    private var usesCustomTheme: Bool { theme != .system }
+    private var palette: AuroraPalette {
+        switch theme {
+        case .snow: .snow
+        case .lighthouse: .lighthouse
+        case .system, .aurora: auroraPalette
+        }
+    }
+
+    private enum LighthouseAccent: String {
+        case gold, blue
+
+        var color: Color {
+            self == .gold ? Color(red: 1, green: 0.85, blue: 0.35)
+                : Color(red: 0.53, green: 0.81, blue: 1)
+        }
+
+        var glass: Color {
+            // Dark tinted glass: a small accent contribution preserves readability.
+            self == .gold ? Color(red: 0.136, green: 0.148, blue: 0.134)
+                : Color(red: 0.089, green: 0.144, blue: 0.199)
+        }
+    }
+
+    private var themeAccent: Color {
+        if theme == .lighthouse { return lighthouseAccentChoice.color }
+        return usesCustomTheme ? palette.accent : .accentColor
+    }
+
+    private var lighthouseInk: Color { Color(red: 0.96, green: 0.95, blue: 0.92) }
+
+    static func resolveTheme(selection: String, legacyAuroraEnabled: Bool) -> WatchTheme {
+        // Migrate retired themes only; keep Aurora/Snow/System and other valid presets.
+        if selection == "midnightHalo" || selection == "neonHorizon" || selection == "cyberpunk" || selection == "neonPulse" || selection == "neonNightRoad" {
+            return .aurora
+        }
+        if let parsed = WatchTheme(rawValue: selection) { return parsed }
+        return legacyAuroraEnabled ? .aurora : .system
+    }
+
+    @ViewBuilder
+    private var themeBackground: some View {
+        switch theme {
+        case .system: EmptyView()
+        case .aurora: AuroraBackground(palette: palette)
+        case .snow: SnowBackground()
+        // A UIKit-backed navigation screen can cover its parent background.
+        // Attach the picture inside the screen, but keep the same playing video.
+        case .lighthouse: LighthouseBackground()
+        }
+    }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("ipa-watch-signer") private var signer = ""
     @State private var search = ""
+    @State private var selectedInventoryApps = Set<String>()
+    @State private var shortcutInventory = false
+    @State private var shortcutOpenFailed = false
+    #if IPA_WATCH_DIRECT_SCAN
+    @State private var directInventory = false
+    @State private var scanningDirectInventory = false
+    @State private var directInventoryError: String?
+    @State private var showingDirectPairingSetup = false
+    @StateObject private var devicePairing = DevicePairing()
+    @State private var showPairingConfirmation = false
+    @State private var directInventoryNetwork: DirectInventoryNetwork = .unknown
+    @State private var offeringMobileInventory = false
+    @State private var waitingForMobileInventory = false
+    @State private var automaticallyResumeMobileInventory = false
+    @State private var completedMobileInventory = false
+    #endif
+    @AppStorage("ipa-watch-inventory-shortcut-ready") private var inventoryShortcutReady = false
     @State private var selectedSourceApps = Set<String>()
+    @State private var confirmingTrackedReset = false
     @State private var backupDocument: WatchBackup?
     @State private var exportingBackup = false
     @FocusState private var field: Field?
+    @State private var aiSearchMessage: String?
+    @State private var discoveryBundle = ""
+    @State private var openUpdateSources: Set<String> = []
+    @State private var catalogSearch: [String: String] = [:]
     @State private var page = Page.apps
     @State private var repo = ""
     @State private var installed = ""
@@ -46,31 +145,79 @@ struct WatchView: View {
     @State private var tokenInput = ""
     @State private var bulk = ""
     @State private var source = ""
+    @State private var addSourceURL = ""
+    @State private var addSourceError: String?
+    @State private var addSourceBusy = false
+    @State private var showSourceFilePicker = false
+    @State private var bulkSourceInput = ""
     @State private var website = ""
     @State private var directIPA = false
     @State private var websiteMode = false
     private enum AppList: Hashable { case installed, available, updates }
     @State private var appList: AppList = .installed
     @State private var originFilter: AppOrigin?
+    @State private var revealedRemovalID: String?
     @State private var focusedUpdate: String?
+    @State private var savedVersionID: String?
+    @State private var versionEditOrder: [String] = []
     @State private var pendingCatalogRemoval: String?
     @State private var presentation: Presentation?
     @State private var discoveryInput = ""
+    @State private var manualChannel: ReleaseChannel = .stable
+    @State private var manualRequest = UUID()
+    @State private var manualResults: [DiscoveryCandidate]?
+    @State private var validatingManualSource = false
+    @State private var manualIdentityMismatch = false
+    @State private var manualValidationError: String?
+    @State private var selectedManualSource: URL?
     @State private var focusDiscovery: DiscoveryCandidate?
     @State private var pendingUnlink: String?
     @State private var sourceConflict = false
-    @State private var downloading = Set<URL>()
+    @State private var downloadTasks: [URL: Task<Void, Never>] = [:]
+    @State private var expandedAppDetailID: String?
+    @State private var downloadProgress: [URL: (received: Int64, total: Int64)] = [:]
+    @State private var downloadErrors: [URL: (message: String, installer: SigningInstaller)] = [:]
     @State private var installConfirmation: InstallConfirmation?
+    @AppStorage("ipa-watch-self-update-dismissed") private var dismissedSelfUpdate = ""
+    @State private var selfUpdate: SelfUpdate?
+    @State private var presentingSelfUpdate = false
+    @State private var checkingSelfUpdate = false
+    @State private var selfUpdateStatus: String?
+    @AppStorage("ipa-watch-self-update-snooze-until") private var selfUpdateSnoozeUntil: Double = 0
+    @State private var nextSelfUpdateCheck = Date.distantPast
 
     var body: some View {
+        presentedRoot
+    }
+
+    private var tabRoot: some View {
         VStack(spacing: 0) {
             Group {
                 switch page {
-                case .add: addPage
+                case .add:
+                    if store.inventoryPreview != nil { installedAppsPreview }
+                    else { addPage }
                 case .apps, .updates: appsPage
                 case .settings: settingsPage
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            // Recreate UIKit-backed lists when their writing direction changes.
+            .id(layoutDirection)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .mask {
+                if usesCustomTheme && !reduceTransparency && field == nil {
+                    // Blend only the last few points of scroll content into the
+                    // underlying theme. Text must never draw through the tabs.
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color.black)
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                    }
+                } else {
+                    Rectangle().fill(Color.black)
+                }
+            }
             if field == nil {
                 HStack(spacing: 12) {
                     pageButton(.apps, title: "home-tab", icon: "house", identifier: "ipa-watch-apps-tab")
@@ -83,17 +230,127 @@ struct WatchView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
                 .background {
-                    (aurora ? palette.bar : Color(uiColor: .systemBackground)).ignoresSafeArea(edges: .bottom)
+                    themeBarBackground.ignoresSafeArea(edges: .bottom)
+                }
+                .overlay(alignment: .top) {
+                    if usesCustomTheme { Rectangle().fill(palette.accent.opacity(0.14)).frame(height: 0.5) }
                 }
             }
         }
-        .tint(aurora ? palette.accent : .accentColor)
-        .preferredColorScheme(aurora ? .dark : nil)
+        .background {
+            if theme == .lighthouse {
+                LighthouseBackground(stillOnly: true)
+            } else {
+                themeBackground
+            }
+        }
+    }
+
+    private var themedRoot: some View {
+        tabRoot
+        .onAppear { syncLighthousePlayback() }
+        .onChange(of: theme) { _ in syncLighthousePlayback() }
+        .onChange(of: scenePhase) { _ in syncLighthousePlayback() }
+        .onChange(of: reduceMotion) { _ in syncLighthousePlayback() }
+        .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
+            // Keep folder membership for any saved record, even if it is temporarily
+            // missing a source or excluded from a filtered view. Only explicit app
+            // deletion should remove it from a folder.
+            guard !knownIDs.isEmpty else { return }
+            let current = appFolders
+            var folders = current
+            for index in folders.indices { folders[index].appIDs.formIntersection(knownIDs) }
+            if zip(current, folders).contains(where: { pair in pair.0.appIDs != pair.1.appIDs }) {
+                saveAppFolders(folders)
+            }
+        }
+        .tint(themeAccent)
+        .preferredColorScheme(usesCustomTheme ? .dark : nil)
+    }
+
+    private var updateRoot: some View {
+        themedRoot
+        .task(id: scenePhase) {
+            guard scenePhase == .active, Date() >= nextSelfUpdateCheck else { return }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-AppleLanguages") { return }
+            #endif
+            await checkForSelfUpdate(manual: false)
+        }
+        .alert("self-update-title", isPresented: $presentingSelfUpdate, presenting: selfUpdate) { update in
+            Button("self-update-view") {
+                openURL(update.assetURL) { accepted in
+                    if !accepted { openURL(update.page) }
+                }
+            }
+            Button("self-update-dismiss", role: .cancel) {
+                dismissedSelfUpdate = update.id
+                selfUpdateSnoozeUntil = Date().addingTimeInterval(24 * 3600).timeIntervalSince1970
+            }
+        } message: { update in
+            let installed = appVersionDisplay
+            let available = "\(update.version) (\(update.build))"
+            Text("self-update-compare \(installed) \(available)")
+        }
+    }
+
+    private var lifecycleRoot: some View {
+        updateRoot
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
-            if scenePhase == .active { presentPendingInstallIfPossible() }
+            #if IPA_WATCH_DIRECT_SCAN
+            resumeMobileInventoryWhenReady()
+            #endif
+            if scenePhase == .active, !showShortcutInventory() { presentPendingInstallIfPossible() }
         }
-        .onChange(of: page) { _ in field = nil }
+        #if IPA_WATCH_DIRECT_SCAN
+        .onChange(of: devicePairing.message) { message in
+            if message == "pairing-complete" { showPairingConfirmation = true }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showPairingConfirmation {
+                HStack {
+                    Label("pairing-complete", systemImage: "checkmark.circle.fill")
+                    Spacer()
+                    Button { showPairingConfirmation = false } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel(Text("version-cancel"))
+                }
+                .font(.subheadline)
+                .padding()
+                .background(.regularMaterial)
+            }
+        }
+        .task {
+            for await network in DirectInventoryNetwork.changes() {
+                directInventoryNetwork = network
+                resumeMobileInventoryWhenReady()
+            }
+        }
+        .alert("direct-scan-mobile-title", isPresented: $offeringMobileInventory) {
+            Button("direct-scan-mobile-continue") {
+                automaticallyResumeMobileInventory = directInventoryNetwork == .cellular
+                directInventoryError = nil
+                waitingForMobileInventory = true
+            }
+            Button("version-cancel", role: .cancel) {}
+        } message: {
+            Text("direct-scan-mobile-help")
+        }
+        #endif
+    }
+
+    private var observedRoot: some View {
+        lifecycleRoot
+        .onReceive(NotificationCenter.default.publisher(for: InventoryShortcut.received)) { _ in
+            _ = showShortcutInventory()
+        }
+        .onChange(of: page) { _ in
+            field = nil
+            versionEditOrder = []
+        }
+        .onChange(of: appList) { _ in versionEditOrder = [] }
         .onReceive(store.$updateDestination) { id in
             guard let id, let app = store.apps.first(where: { $0.id == id }) else { return }
             focusedUpdate = id
@@ -109,90 +366,26 @@ struct WatchView: View {
         .onReceive(NotificationCenter.default.publisher(for: SystemNotificationDelivery.updateDelivered)) { notification in
             if let name = notification.object as? String { store.updateDelivered(name) }
         }
+
         .onReceive(store.$sourcePreview) { entries in
             guard entries != nil else { return }
             selectedSourceApps = []
             presentation = .sourcePreview
         }
+    }
+
+    private var presentedRoot: some View {
+        observedRoot
         .fileExporter(isPresented: $exportingBackup, document: backupDocument, contentType: .json,
                       defaultFilename: "IPA-Watch-Backup") { result in
             if case .failure = result { store.notice = "backup-invalid" }
         }
         .sheet(item: $presentation, onDismiss: {
+            store.dismissCatalogPreview()
             if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
             else if scenePhase == .active { presentPendingInstallIfPossible() }
         }) { item in
-            switch item {
-            case .importFiles(let mode):
-                VStack(spacing: 0) {
-                    Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" :
-                                            mode == .backup ? "backup-restore" : "source-file"))
-                        .font(.headline).padding()
-                    Divider()
-                    ImportDocumentPicker(ipa: mode == .ipa) { urls in
-                        presentation = nil
-                        guard let urls else { return }
-                        Task {
-                            if mode == .backup {
-                                if let url = urls.first { await store.restore(url) }
-                                return
-                            }
-                            await store.importFiles(urls, isIPA: mode == .ipa, isInventory: mode == .inventory)
-                            if (store.importCount ?? 0) > 0 {
-                                originFilter = nil
-                                appList = mode == .inventory ? .installed : .available
-                                page = .apps
-                            }
-                        }
-                    }
-                    Button("import-close") { presentation = nil }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("ipa-watch-close-document-picker")
-                }
-            case .sourcePreview:
-                NavigationStack {
-                    List(store.sourcePreview ?? []) { app in
-                        Button {
-                            if !selectedSourceApps.insert(app.id).inserted { selectedSourceApps.remove(app.id) }
-                        } label: {
-                            HStack {
-                                AppIcon(app: app)
-                                Text(app.displayName)
-                                Spacer()
-                                if selectedSourceApps.contains(app.id) { Image(systemName: "checkmark.circle.fill") }
-                            }
-                        }
-                    }
-                    .interactiveDismissDisabled()
-                    .navigationTitle("choose-source-apps")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("done") { presentation = nil; store.dismissSourcePreview() }
-                        }
-                        ToolbarItem(placement: .bottomBar) {
-                            Button("add-all-catalog") {
-                                store.importSelectedSource(Set((store.sourcePreview ?? []).map(\.id)))
-                                presentation = nil
-                                appList = .available
-                                page = .apps
-                            }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("import-selected") {
-                                store.importSelectedSource(selectedSourceApps)
-                                presentation = nil
-                                appList = .available
-                                page = .apps
-                            }.disabled(selectedSourceApps.isEmpty)
-                        }
-                    }
-                }
-            case .discovery(let id):
-                discoverySheet(id)
-            case .shareIPA(let file):
-                ActivitySheet(file: file)
-                    .presentationDetents([.medium, .large])
-            }
+            presentationContent(item)
         }
         .confirmationDialog("remove-catalog", isPresented: Binding(
             get: { pendingCatalogRemoval != nil },
@@ -217,6 +410,106 @@ struct WatchView: View {
         }
     }
 
+    @ViewBuilder
+    private func presentationContent(_ item: Presentation) -> some View {
+        switch item {
+        case .importFiles(let mode):
+            VStack(spacing: 0) {
+                Text(LocalizedStringKey(mode == .ipa ? "choose-ipa-file" : mode == .inventory ? "inventory-import" :
+                                        mode == .pairing ? "direct-scan-pairing" :
+                                        mode == .backup ? "backup-restore" : "source-file"))
+                    .font(.headline).padding()
+                Divider()
+                ImportDocumentPicker(ipa: mode == .ipa) { urls in
+                    presentation = nil
+                    guard let urls else { return }
+                    Task {
+                        if mode == .pairing {
+                            #if IPA_WATCH_DIRECT_SCAN
+                            if let url = urls.first { await importDirectPairing(url) }
+                            #endif
+                            return
+                        }
+                        if mode == .backup {
+                            if let url = urls.first { await store.restore(url) }
+                            return
+                        }
+                        if mode == .inventory {
+                            selectedInventoryApps.removeAll()
+                            await store.importFiles(urls, isIPA: false, isInventory: true)
+                            return
+                        }
+                        await store.importFiles(urls, isIPA: mode == .ipa)
+                        if (store.importCount ?? 0) > 0 {
+                            originFilter = nil
+                            appList = .available
+                            page = .apps
+                        }
+                    }
+                }
+                Button("import-close") { presentation = nil }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("ipa-watch-close-document-picker")
+            }
+        case .addSource:
+            addSourceSheet
+        case .sourcePreview:
+            NavigationStack {
+                List(store.sourcePreview ?? []) { app in
+                    Button {
+                        if !selectedSourceApps.insert(app.id).inserted { selectedSourceApps.remove(app.id) }
+                    } label: {
+                        HStack {
+                            AppIcon(app: app)
+                            Text(app.displayName)
+                            Spacer()
+                            if selectedSourceApps.contains(app.id) { Image(systemName: "checkmark.circle.fill") }
+                        }
+                    }
+                }
+                .interactiveDismissDisabled()
+                .navigationTitle("choose-source-apps")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("done") { presentation = nil; store.dismissSourcePreview() }
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("add-all-catalog") {
+                            store.importSelectedSource(Set((store.sourcePreview ?? []).map(\.id)))
+                            presentation = nil
+                            appList = .available
+                            page = .apps
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("import-selected") {
+                            store.importSelectedSource(selectedSourceApps)
+                            presentation = nil
+                            appList = .available
+                            page = .apps
+                        }.disabled(selectedSourceApps.isEmpty)
+                    }
+                }
+            }
+        case .discovery(let id):
+            discoverySheet(id)
+        case .manualSource(let id):
+            manualSourceSheet(id)
+        case .inventoryShortcutSetup:
+            inventoryShortcutSetup
+        case .installedVersion(let draft):
+            InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
+                                 save: { version, build, tweak, tweakBuild in
+                saveVersion(draft.appID, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+            }) {
+                savedVersionID = draft.appID
+            }
+        case .shareIPA(let file):
+            ActivitySheet(file: file)
+                .presentationDetents([.medium, .large])
+        }
+    }
+
     private func pageButton(_ target: Page, title: LocalizedStringKey, icon: String, identifier: String,
                             count: Int = 0) -> some View {
         Button {
@@ -237,15 +530,17 @@ struct WatchView: View {
                     }
                 Text(title)
                     .font(.caption.weight(page == target ? .semibold : .regular))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 42)
             .contentShape(Rectangle())
-            .background(page == target ? Color.accentColor.opacity(0.14) : .clear,
+            .background(page == target ? themeAccent.opacity(0.14) : .clear,
                         in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(page == target ? (aurora ? palette.accent : Color.accentColor) : Color.secondary)
+        .foregroundStyle(page == target ? themeAccent : Color.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(count > 0 ? count.formatted() : ""))
@@ -254,55 +549,500 @@ struct WatchView: View {
         .accessibilityAddTraits(page == target ? [.isSelected] : [])
     }
 
-    private var appsPage: some View {
-        NavigationStack {
-            List {
-                if page == .apps { dashboard.listRowBackground(cardBackground) }
-                checkActivity.listRowBackground(cardBackground)
-                trackedSection.listRowBackground(cardBackground)
+    @AppStorage("ipa-watch-app-folders") private var folderData = Data()
+    @State private var folderDraftApps: Set<String> = []
+    @State private var folderSearch = ""
+    @State private var openFolderGroups: Set<String> = []
+    @State private var closedFolderSearchGroups: Set<String> = []
+    @State private var openAppFolders: Set<UUID> = []
+    @State private var folderActionsID: UUID?
+    @State private var folderRenameOnly = false
+    @State private var editingAppFolder: UUID?
+    @State private var appFolderName = ""
+    @State private var showAppFolderEditor = false
+    @FocusState private var folderNameFocused: Bool
+
+    private var appFolders: [MyAppFolder] {
+        (try? JSONDecoder().decode([MyAppFolder].self, from: folderData)) ?? []
+    }
+
+    private func saveAppFolders(_ folders: [MyAppFolder]) {
+        if let data = try? JSONEncoder().encode(folders) { folderData = data }
+    }
+
+    private func editAppFolder(_ folder: MyAppFolder? = nil, renameOnly: Bool = false) {
+        editingAppFolder = folder?.id
+        appFolderName = folder?.name ?? ""
+        folderDraftApps = folder?.appIDs ?? []
+        folderRenameOnly = renameOnly
+        folderSearch = ""
+        closedFolderSearchGroups = []
+        let candidates = folderPickerApps(orderedCards(store.apps, list: .installed), editingID: folder?.id)
+        let sections = folderPickerSections(candidates)
+        var open = Set<String>()
+        if let first = sections.first?.0 { open.insert(first) }
+        if let folder {
+            for (title, apps) in sections where apps.contains(where: { folder.appIDs.contains($0.id) }) {
+                open.insert(title)
             }
-            .searchable(text: $search, prompt: Text("search-apps"))
-            .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground(palette: palette) } }
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("IPA Watch")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("refresh") {
-                        field = nil
-                        Task { await store.checkAll() }
+        }
+        openFolderGroups = open
+        showAppFolderEditor = true
+    }
+
+    private func moveApp(_ id: String, to folderID: UUID?) {
+        var folders = appFolders
+        for index in folders.indices {
+            folders[index].appIDs.remove(id)
+            if folders[index].id == folderID { folders[index].appIDs.insert(id) }
+        }
+        saveAppFolders(folders)
+    }
+
+    private var usesFixedThemeHeader: Bool { usesCustomTheme && !reduceTransparency }
+
+    @ViewBuilder
+    private func fixedThemePage<Content: View>(_ title: LocalizedStringKey, showsCheck: Bool = false,
+                                               @ViewBuilder content: () -> Content) -> some View {
+        if usesFixedThemeHeader {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("ipa-watch-fixed-page-title")
+                    Spacer(minLength: 12)
+                    if showsCheck {
+                        Button("refresh") {
+                            field = nil
+                            Task { await store.checkAll() }
+                        }
+                        .disabled(store.checkingAll)
+                        .accessibilityIdentifier("ipa-watch-check-all")
                     }
-                    .disabled(store.checkingAll)
-                    .accessibilityIdentifier("ipa-watch-check-all")
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("done") { field = nil }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            }
+        } else {
+            content()
+        }
+    }
+
+    private var appsPage: some View {
+        fixedThemePage("IPA Watch", showsCheck: true) {
+            NavigationStack {
+                List {
+                    if usesFixedThemeHeader {
+                        TextField("search-apps", text: $search)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("ipa-watch-search-apps")
+                            .listRowBackground(cardBackground)
+                    }
+                    if page == .apps { dashboard.listRowBackground(cardBackground) }
+                    checkActivity.listRowBackground(cardBackground)
+                    trackedSection
+                }
+                .modifier(IPAWatchSystemSearch(enabled: !usesFixedThemeHeader, text: $search))
+                .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+                .background { themeBackground }
+                .scrollDismissesKeyboard(.interactively)
+                .navigationTitle("IPA Watch")
+                .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
+                .toolbarBackground(navigationBarBackground, for: .navigationBar)
+                .toolbarBackground(navigationBarVisibility, for: .navigationBar)
+                .sheet(isPresented: $showAppFolderEditor) { appFolderEditor }
+                .toolbar {
+                    if !usesFixedThemeHeader {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("refresh") {
+                                field = nil
+                                Task { await store.checkAll() }
+                            }
+                            .disabled(store.checkingAll)
+                            .accessibilityIdentifier("ipa-watch-check-all")
+                        }
+                    }
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("done") { field = nil }
+                    }
                 }
             }
         }
     }
 
-    private var addPage: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    addCard { addSection }
-                    addCard { importSection }
+    @State private var suggestedSearch = ""
+    @State private var selectedSuggestedGroup: String?
+    @State private var openSuggestedGroups: Set<String> = ["suggested-featured"]
+    @State private var closedSuggestedSearchGroups: Set<String> = []
+    @State private var suggestedVersion = ""
+    @State private var showSuggestedVersion = false
+    @State private var suggestedDraft: (name: String, bundleID: String, url: URL, repo: String?)?
+    @State private var suggestedPending: String?
+    @State private var suggestedResult: String?
+        private let suggestedApps = [
+        ("WQFiles", "", "https://github.com/kolbicz/WQFiles"),
+        ("WQ Toolkit", "", "https://github.com/MchinaMd57764/WQToolkit"),
+        ("Regitela", "", "https://github.com/ichitaso/Regitela"),
+        ("Feather", "", "https://github.com/claration/Feather"),
+        ("SideInstaller", "", "https://github.com/FrizzleM/SideInstaller"),
+        ("SideStore", "", "https://github.com/SideStore/SideStore"),
+        ("StikDebug", "com.stik.stikdebug", "https://stikdebug.xyz/index.json"),
+        ("StikPair", "", "https://github.com/StikDebug/StikPair"),
+        ("GestaltX", "", "https://github.com/huamidev/GestaltX"),
+        ("LiveContainer", "", "https://github.com/LiveContainer/LiveContainer"),
+        ("ryP0", "", "https://github.com/Sami-Wali/ryP0"),
+        ("LCSign", "", ""),
+        ("Zeus", "app.reiko.zeus", "https://repo.getzeus.app/"),
+        ("ESign Reborn", "dev.esignreborn.app", "https://esignreborn.com/source.json"),
+        ("Carlizu", "", "https://apps.apple.com/us/app/carlizu/id6818243651"),
+        ("CastCar", "", "https://apps.apple.com/us/app/castcar-watch-everything/id6834363699"),
+        ("CarScreen", "", "https://apps.apple.com/us/app/carscreen-video-iptv/id6824029240"),
+        ("APTV", "", "https://aptv.app"),
+        ("Nuvio", "", "https://github.com/NuvioMedia/NuvioMobile"),
+        ("MovieBoxPro", "com.xd.mbp31", "https://www.movieboxpro.app/ipa"),
+        ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),
+        ("Andarium", "", "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/source.json"),
+        ("TubeHaus", "", "https://github.com/biolend83/tubehaus"),
+        ("rootshell", "", "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662"),
+        ("iCTRL", "", "https://github.com/OpenMinis/iCTRL"),
+        ("Minis", "", ""),
+        ("iSH", "app.ish.iSH", "https://community-apps.sidestore.io/sidecommunity.json"),
+        ("iTorrent", "com.xitrix.iTorrent2", "https://github.com/XITRIX/iTorrent"),
+        ("Stremio", "com.stremio.pal", "https://dl.strem.io/apple/altstore/source.json"),
+        ("VidGrab", "com.t4mag0.vidgrab", "https://iamjhe08.github.io/repo/vidgrab-source.json"),
+        ("Mori", "com.mori.downloader", "https://github.com/coflyn/Mori"),
+        ("Husk", "com.husk.app", "https://itslevii.dev/repo.json"),
+        ("ASJTok", "", "https://github.com/asjrx/ASJTok"),
+        ("BHTikTok", "", "https://github.com/BandarHL/BHTikTok"),
+        ("BHInstagram", "", "https://github.com/BandarHL/BHInstagram"),
+        ("BHTwitter", "", "https://github.com/BandarHL/BHTwitter"),
+        ("RyukGram", "com.burbn.instagram", "https://source.ryuksign.com/"),
+        ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")
+    ]
+
+    private let featuredNames = ["Andarium", "TubeHaus"]
+
+    private let suggestedGroups = [
+        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent"]),
+        ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
+        ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
+        ("suggested-entertainment", ["Stremio", "MovieBoxPro", "CarCanvas", "Carlizu", "CastCar", "CarScreen", "APTV", "Nuvio", "VidGrab", "Mori"])
+    ]
+
+    private var suggestedAppsSection: some View {
+        let query = suggestedSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = suggestedApps.indices.filter { query.isEmpty || suggestedApps[$0].0.localizedCaseInsensitiveContains(query) }
+        let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
+        let filtering = selectedSuggestedGroup != nil
+        let categorized = query.isEmpty && !filtering ? matches.filter { !featured.contains($0) } : matches
+        let visible: [Int]
+        if selectedSuggestedGroup == "suggested-featured" {
+            visible = featured.filter { matches.contains($0) }
+        } else if let selectedSuggestedGroup,
+                  let names = suggestedGroups.first(where: { $0.0 == selectedSuggestedGroup })?.1 {
+            visible = matches.filter { names.contains(suggestedApps[$0].0) }
+        } else { visible = matches }
+        return VStack(alignment: .leading, spacing: 7) {
+            Text("suggested-apps").font(.subheadline.weight(.semibold))
+                .foregroundStyle(usesCustomTheme ? palette.accent : Color.accentColor)
+            TextField("search-apps", text: $suggestedSearch)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.plain)
+                .padding(9)
+                .background(cardBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(themedFieldForeground)
+                .onChange(of: suggestedSearch) { _ in closedSuggestedSearchGroups.removeAll() }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    suggestedFilter("suggested-all", value: nil)
+                    suggestedFilter("suggested-featured", value: "suggested-featured")
+                    ForEach(suggestedGroups.indices, id: \.self) { index in
+                        let title = suggestedGroups[index].0
+                        suggestedFilter(title, value: title)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
             }
-            .background { if aurora { AuroraBackground(palette: palette) } }
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("add-tab")
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
+            Text("installed-version-help")
+                .font(.caption2).foregroundStyle(.secondary)
+                .padding(.bottom, 4)
+            if visible.isEmpty {
+                Text("catalog-search-empty").font(.caption).foregroundStyle(.secondary)
+            }
+            if filtering {
+                ForEach(visible, id: \.self) { index in
+                    suggestedAppRow(index)
+                }
+            } else if query.isEmpty {
+                suggestedDisclosure("suggested-featured", entries: featured, searching: false)
+            }
+            ForEach(suggestedGroups.indices, id: \.self) { groupIndex in
+                let (title, names) = suggestedGroups[groupIndex]
+                let entries = categorized.filter { names.contains(suggestedApps[$0].0) }
+                if !filtering && !entries.isEmpty {
+                    suggestedDisclosure(title, entries: entries, searching: filtering || !query.isEmpty)
+                }
+            }
+            if let suggestedResult { Text(LocalizedStringKey(suggestedResult)).font(.caption) }
+        }
+    }
+
+    private func suggestedFilter(_ title: String, value: String?) -> some View {
+        let selected = selectedSuggestedGroup == value
+        let accent = themeAccent
+        return Button {
+            selectedSuggestedGroup = value
+            closedSuggestedSearchGroups.removeAll()
+        } label: {
+            Text(LocalizedStringKey(title))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(selected ? accent : Color.secondary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(accent.opacity(selected ? 0.26 : 0.08), in: Capsule())
+                .overlay { Capsule().strokeBorder(accent.opacity(selected ? 0.72 : 0.22)) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func suggestedDisclosure(_ title: String, entries: [Int], searching: Bool) -> AnyView {
+        let expanded = searching ? !closedSuggestedSearchGroups.contains(title) : openSuggestedGroups.contains(title)
+        let accent = themeAccent
+        let glow = usesCustomTheme ? palette.secondary : accent
+        let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
+                      "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
+                      "suggested-entertainment": "play.rectangle"][title] ?? "square.grid.2x2"
+        let shape = RoundedRectangle(cornerRadius: 13)
+        // Keep the SwiftUI metadata for the header and the rows separate.
+        // Build 50 exhausted the main-thread stack while creating this disclosure.
+        let header = AnyView(
+            Button {
+                if searching {
+                    if expanded { closedSuggestedSearchGroups.insert(title) }
+                    else { closedSuggestedSearchGroups.remove(title) }
+                } else if expanded {
+                    openSuggestedGroups.remove(title)
+                } else {
+                    openSuggestedGroups.insert(title)
+                }
+            } label: {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 32, height: 32)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                    Text(LocalizedStringKey(title))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(accent)
                     Spacer()
-                    Button("done") { field = nil }
+                    Text(entries.count.formatted())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(expanded ? accent : .secondary)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 52)
+                .background {
+                    shape.fill(LinearGradient(colors: [accent.opacity(expanded ? 0.23 : 0.10),
+                                                       glow.opacity(expanded ? 0.14 : 0.05)],
+                                              startPoint: .leading, endPoint: .trailing))
+                }
+                .overlay { shape.strokeBorder(accent.opacity(expanded ? 0.62 : 0.26)) }
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+        )
+        return AnyView(VStack(alignment: .leading, spacing: 8) {
+            header
+            if expanded {
+                ForEach(entries, id: \.self) { index in
+                    suggestedAppRow(index)
+                        .padding(.horizontal, 10)
+                }
+            }
+        })
+    }
+
+    private let suggestedCatalogIcons = [
+        "ESign Reborn": "https://esignreborn.com/assets/icon.png",
+        "StikDebug": "https://raw.githubusercontent.com/StikDebug/StikDebug/main/assets/StikDebug.png",
+        "iSH": "https://ish.app/assets/icon-full.png",
+        "iTorrent": "https://i.imgur.com/C3KwMP5.png",
+        "Stremio": "https://i.imgur.com/ykZuH0r.png",
+        "CarCanvas": "https://linkpass888.github.io/Sideload/assets/apps/carcanvas.png",
+        "Mori": "https://raw.githubusercontent.com/coflyn/Mori/main/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512%402x.png",
+        "rootshell": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/71/e6/9a/71e69a81-eee5-a79e-d5e3-405d9d1a8fd7/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg",
+        "VidGrab": "https://iamjhe08.github.io/repo/icons/com.t4mag0.vidgrab-512.png",
+        "Husk": "https://raw.githubusercontent.com/Leviidev/Husk/main/src/app/Husk/Assets.xcassets/AppIcon.appiconset/Icon-Default.png",
+        "RyukGram": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/30/e5/f2/30e5f206-5a5b-c586-5d94-619f69c53448/Placeholder.mill/400x400bb-75.png",
+        "RyukGram (Duplicate)": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/30/e5/f2/30e5f206-5a5b-c586-5d94-619f69c53448/Placeholder.mill/400x400bb-75.png"
+    ]
+
+    private func suggestedIcon(name: String, bundleID: String, source: String) -> some View {
+        let repo = repository(source) ?? ""
+        let iconApp = store.apps.first { item in
+            discoveryIdentity(item.displayName) == discoveryIdentity(name) &&
+                (!bundleID.isEmpty && item.bundleId?.lowercased() == bundleID.lowercased() ||
+                 !repo.isEmpty && item.repo == repo)
+        }
+        let inlineIcon = iconApp?.iconData.flatMap { UIImage(data: $0) }
+        let iconURL = suggestedCatalogIcons[name].flatMap { publicURL($0) }
+            ?? iconApp?.displayIconURL ?? TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL
+        let accent = themeAccent
+        return ZStack {
+            RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.14))
+            Image(systemName: "app").font(.system(size: 15, weight: .semibold)).foregroundStyle(accent)
+            if let inlineIcon {
+                Image(uiImage: inlineIcon).resizable().scaledToFill()
+            } else if let iconURL {
+                AsyncImage(url: iconURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: { Color.clear }
+            }
+        }
+        .frame(width: 36, height: 36)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .accessibilityHidden(true)
+    }
+
+    private func suggestedAppRow(_ index: Int) -> AnyView {
+        let (name, bundleID, source) = suggestedApps[index]
+        return AnyView(HStack(alignment: .center, spacing: 10) {
+            suggestedIcon(name: name, bundleID: bundleID, source: source)
+            suggestedAppControls(name: name, bundleID: bundleID, source: source)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background {
+            if let background = cardBackground {
+                RoundedRectangle(cornerRadius: 12).fill(background)
+            }
+        })
+    }
+
+    private func suggestedAppControls(name: String, bundleID: String, source: String) -> AnyView {
+        if name == "LCSign" {
+            return AnyView(VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold))
+                lcSignAction(installed: store.apps.contains { $0.isLCSign && $0.isInstalled })
+            })
+        } else if let url = publicURL(source), isAppStoreURL(url) {
+            return AnyView(HStack {
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    Link("suggested-open-app-store", destination: url)
+                        .buttonStyle(.bordered)
+                    if name == "CarScreen",
+                       let beta = URL(string: "https://testflight.apple.com/join/qhSC25jc") {
+                        Link("TestFlight", destination: beta)
+                            .font(.caption)
+                    }
+                }
+            })
+        } else if let url = publicURL(source) {
+            let repo = url.host == "github.com" ? repository(source) : nil
+            return AnyView(HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Link(url.host ?? source, destination: url).font(.caption2)
+                }
+                Spacer()
+                if repo == "stikdebug/stikpair" {
+                    Text("suggested-archived").font(.caption2).foregroundStyle(.secondary)
+                } else if suggestedPending == name {
+                    ProgressView()
+                } else if repo.map({ linked in store.apps.contains { $0.inMyApps && $0.repo == linked } })
+                            ?? store.hasTrackedCatalogSuggestion(name: name, bundleID: bundleID, source: url) {
+                    Text("suggested-tracked").font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    Button("track-app") {
+                        suggestedVersion = ""
+                        suggestedDraft = (name, bundleID, url, repo)
+                        showSuggestedVersion = true
+                    }.buttonStyle(.bordered).disabled(suggestedPending != nil)
+                }
+            })
+        } else {
+            return AnyView(VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text("no-discovery-match").font(.caption2).foregroundStyle(.secondary)
+            })
+        }
+    }
+
+    private func saveSuggestedApp(installed: String) {
+        guard let draft = suggestedDraft else { return }
+        suggestedDraft = nil
+        suggestedPending = draft.name
+        suggestedResult = nil
+        Task {
+            if let repo = draft.repo {
+                if let id = store.add(repo, installed: installed, channel: .stable, name: draft.name) {
+                    await store.check(id)
+                }
+            } else if !(await store.trackSuggestedApp(name: draft.name, bundleID: draft.bundleID,
+                                                       source: draft.url, installed: installed)) {
+                suggestedResult = "suggested-unavailable"
+            }
+            suggestedPending = nil
+        }
+    }
+
+    private var addPage: some View {
+        fixedThemePage("add-tab") {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if usesCustomTheme && !reduceTransparency {
+                            suggestedAppsSection.frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            addCard { suggestedAppsSection }
+                        }
+                        addCard { addSection }
+                        addCard { importSection }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: 640)
+                    .frame(maxWidth: .infinity)
+                }
+                .background { themeBackground }
+                .scrollDismissesKeyboard(.immediately)
+                .navigationTitle("add-tab")
+                .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
+                .toolbarBackground(navigationBarBackground, for: .navigationBar)
+                .toolbarBackground(navigationBarVisibility, for: .navigationBar)
+                .alert("suggested-installed-title", isPresented: $showSuggestedVersion) {
+                    TextField("installed", text: $suggestedVersion)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("track-app") { saveSuggestedApp(installed: suggestedVersion) }
+                        .disabled(VersionParts(suggestedVersion) == nil)
+                    Button("suggested-track-without-version") { saveSuggestedApp(installed: "") }
+                    Button("cancel", role: .cancel) { suggestedDraft = nil }
+                } message: {
+                    Text(suggestedDraft?.name ?? "")
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("done") { field = nil }
+                    }
                 }
             }
         }
@@ -317,55 +1057,208 @@ struct WatchView: View {
     }
 
     private var settingsPage: some View {
-        NavigationStack {
-            List {
-                Section("appearance-settings") {
-                    Toggle("aurora-theme", isOn: $aurora)
-                    Picker("theme-color", selection: $palette) {
-                        ForEach(AuroraPalette.allCases, id: \.self) { option in
-                            Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
+        fixedThemePage("settings") {
+            NavigationStack {
+                List {
+                    Section {
+                        Picker("settings-language", selection: Binding(
+                            get: { WatchLanguage.resolve(languageChoice) },
+                            set: { languageChoice = $0.rawValue }
+                        )) {
+                            ForEach(WatchLanguage.allCases, id: \.self) { language in
+                                Text(verbatim: language.name).tag(language)
+                            }
+                        }.accessibilityIdentifier("ipa-watch-language-picker")
+                        Picker("theme-selection", selection: Binding(get: { theme }, set: { themeSelection = $0.rawValue })) {
+                            Text("theme-system").tag(WatchTheme.system)
+                            Text("palette-aurora").tag(WatchTheme.aurora)
+                            Text("theme-snow").tag(WatchTheme.snow)
+                            Text("theme-lighthouse").tag(WatchTheme.lighthouse)
+                        }.accessibilityIdentifier("ipa-watch-theme-picker")
+                        if theme == .aurora {
+                            Picker("theme-color", selection: $auroraPalette) {
+                                ForEach(AuroraPalette.allCases.filter { $0 != .snow && $0 != .lighthouse }, id: \.self) { option in
+                                    Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
+                                }
+                            }.accessibilityIdentifier("ipa-watch-aurora-color-picker")
+                        } else if theme == .lighthouse {
+                            Picker("lighthouse-accent", selection: $lighthouseAccentChoice) {
+                                Text("lighthouse-accent-gold").tag(LighthouseAccent.gold)
+                                Text("lighthouse-accent-blue").tag(LighthouseAccent.blue)
+                            }.accessibilityIdentifier("ipa-watch-lighthouse-accent-picker")
                         }
-                    }.disabled(!aurora)
-                }.listRowBackground(cardBackground)
-                notificationSection.listRowBackground(cardBackground)
-                Section("library-settings") {
-                    Picker("preferred-signer", selection: $signer) {
-                        Text("ask-each-time").tag("")
-                        ForEach(SigningInstaller.allCases, id: \.self) { installer in
-                            Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+                    } header: {
+                        HStack(spacing: 0) {
+                            if layoutDirection == .rightToLeft { Spacer(minLength: 0) }
+                            Text("appearance-settings")
+                                .fixedSize(horizontal: true, vertical: false)
+                                .environment(\.layoutDirection, layoutDirection)
+                                .accessibilityIdentifier("ipa-watch-appearance-heading")
+                            if layoutDirection == .leftToRight { Spacer(minLength: 0) }
                         }
+                        // List section headers can retain UIKit's horizontal alignment
+                        // when the app language changes inside the picker.
+                        .environment(\.layoutDirection, .leftToRight)
+                    }.listRowBackground(cardBackground)
+                    notificationSection.listRowBackground(cardBackground)
+                    #if IPA_WATCH_DIRECT_SCAN
+                    if #available(iOS 27.0, *) {
+                        Section("pairing-device") {
+                            Button("pairing-device") { devicePairing.start() }
+                                .disabled(devicePairing.running)
+                            devicePairingStatus
+                        }.listRowBackground(cardBackground)
                     }
-                    Button("backup-export") {
-                        if let data = try? store.backup() {
-                            backupDocument = WatchBackup(data: data)
-                            exportingBackup = true
+                    #endif
+                    Section("library-settings") {
+                        Picker("preferred-signer", selection: $signer) {
+                            Text("ask-each-time").tag("")
+                            ForEach(SigningInstaller.allCases, id: \.self) { installer in
+                                Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+                            }
                         }
+                        Button("backup-export") {
+                            if let data = try? store.backup() {
+                                backupDocument = WatchBackup(data: data)
+                                exportingBackup = true
+                            }
+                        }
+                        Button("backup-restore") { presentation = .importFiles(.backup) }
+                        Button("reset-my-apps", role: .destructive) { confirmingTrackedReset = true }
+                            .disabled(store.checkingAll || !store.pending.isEmpty || store.importing ||
+                                      !store.apps.contains(where: \.inMyApps))
+                        if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
+                    }.listRowBackground(cardBackground)
+                    DisclosureGroup("advanced-settings") {
+                        settingsSection
+                    }.listRowBackground(cardBackground)
+                    aboutSection.listRowBackground(cardBackground)
+                }
+                .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+                .background { themeBackground }
+                .navigationTitle("settings")
+                .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
+                .toolbarBackground(navigationBarBackground, for: .navigationBar)
+                .toolbarBackground(navigationBarVisibility, for: .navigationBar)
+                .confirmationDialog("reset-my-apps", isPresented: $confirmingTrackedReset, titleVisibility: .visible) {
+                    Button("reset-my-apps", role: .destructive) {
+                        store.resetTrackedApps()
+                        revealedRemovalID = nil
                     }
-                    Button("backup-restore") { presentation = .importFiles(.backup) }
-                    if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
-                }.listRowBackground(cardBackground)
-                DisclosureGroup("advanced-settings") { settingsSection }.listRowBackground(cardBackground)
-                aboutSection.listRowBackground(cardBackground)
-            }
-            .scrollContentBackground(aurora ? .hidden : .visible)
-            .background { if aurora { AuroraBackground(palette: palette) } }
-            .navigationTitle("settings")
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("done") { field = nil }
+                    Button("cancel-source", role: .cancel) {}
+                } message: {
+                    Text("reset-my-apps-confirm")
+                }
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("done") { field = nil }
+                    }
                 }
             }
         }
     }
 
-    private var cardBackground: Color? { aurora ? palette.card : nil }
+    private var navigationBarVisibility: Visibility {
+        guard usesCustomTheme else { return .automatic }
+        return reduceTransparency ? .visible : .hidden
+    }
+
+    private var navigationBarBackground: Color {
+        usesCustomTheme ? palette.base : Color(uiColor: .systemBackground)
+    }
+
+    private var themedFieldForeground: Color { usesCustomTheme ? Color.white : Color.primary }
+
+    @ViewBuilder
+    private var themeBarBackground: some View {
+        if !usesCustomTheme {
+            Color(.systemGroupedBackground)
+        } else if reduceTransparency {
+            palette.bar
+        } else {
+            Color.clear
+        }
+    }
+
+    @MainActor
+    private func syncLighthousePlayback() {
+        if theme == .lighthouse && scenePhase == .active && !reduceMotion {
+            LighthouseVideoLooper.shared.play()
+        } else {
+            LighthouseVideoLooper.shared.pause()
+        }
+    }
+
+    private var cardBackground: Color? {
+        guard usesCustomTheme else { return nil }
+        if reduceTransparency { return palette.card }
+        if theme == .lighthouse { return lighthouseAccentChoice.glass.opacity(0.55) }
+        return palette.card.opacity(0.56)
+    }
+
+    @MainActor
+    private func checkForSelfUpdate(manual: Bool) async {
+        guard !checkingSelfUpdate,
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return }
+        checkingSelfUpdate = true
+        selfUpdateStatus = nil
+        defer { checkingSelfUpdate = false }
+        nextSelfUpdateCheck = .now.addingTimeInterval(900)
+        do {
+            let result = try await SelfUpdate.check(installedVersion: version, installedBuild: build)
+            try Task.checkCancellation()
+            selfUpdate = result
+            if let update = result {
+                if manual || dismissedSelfUpdate != update.id ||
+                   Date().timeIntervalSince1970 >= selfUpdateSnoozeUntil {
+                    presentingSelfUpdate = true
+                }
+            } else if manual {
+                selfUpdateStatus = "self-update-none"
+            }
+            nextSelfUpdateCheck = .now.addingTimeInterval(6 * 3600)
+        } catch {
+            if Task.isCancelled { nextSelfUpdateCheck = .distantPast }
+            else if manual { selfUpdateStatus = "self-update-error" }
+        }
+    }
+
+    private var appVersionDisplay: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        if version.isEmpty { return build }
+        return build.isEmpty ? version : "\(version) (\(build))"
+    }
 
     private var aboutSection: some View {
         Section("about-settings") {
-            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                LabeledContent("app-version") { Text(verbatim: version) }
+            if !appVersionDisplay.isEmpty {
+                LabeledContent("app-version") { Text(verbatim: appVersionDisplay) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text("app-version"))
+                    .accessibilityValue(Text(verbatim: appVersionDisplay))
                     .accessibilityIdentifier("ipa-watch-app-version")
+            }
+            Button {
+                Task { await checkForSelfUpdate(manual: true) }
+            } label: {
+                HStack {
+                    Text("self-update-check")
+                    if checkingSelfUpdate {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(checkingSelfUpdate)
+            .accessibilityIdentifier("ipa-watch-self-update-check")
+            if let status = selfUpdateStatus {
+                Text(LocalizedStringKey(status))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-self-update-status")
             }
             Text(verbatim: "created by 3amer al3otaibi")
                 .font(.footnote)
@@ -387,6 +1280,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .foregroundStyle(themedFieldForeground)
                     .focused($field, equals: .website)
                     .submitLabel(.next)
                     .onSubmit { field = .version }
@@ -395,6 +1289,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .foregroundStyle(themedFieldForeground)
                     .focused($field, equals: .repository)
                     .accessibilityIdentifier("ipa-watch-add-link")
                     .submitLabel(.next)
@@ -403,6 +1298,7 @@ struct WatchView: View {
             TextField("installed", text: $installed)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .foregroundStyle(themedFieldForeground)
                 .focused($field, equals: .version)
                 .submitLabel(.done)
                 .onSubmit { if websiteMode { addWebsite() } else { addApp() } }
@@ -440,6 +1336,7 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .foregroundStyle(themedFieldForeground)
                     .focused($field, equals: .source)
                     .submitLabel(.go)
                     .onSubmit(importURL)
@@ -447,8 +1344,69 @@ struct WatchView: View {
             }
             .disabled(store.importing)
             importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
-            importButton("inventory-import", icon: "checklist", id: "ipa-watch-import-inventory") {
+            importButton("scan-installed", icon: "checklist", id: "ipa-watch-scan-installed-apps") {
+                #if IPA_WATCH_DIRECT_SCAN
+                if DirectInventory.hasPairing { requestDirectInventory() }
+                else { showingDirectPairingSetup = true }
+                #else
+                if inventoryShortcutReady { runInventoryShortcut() }
+                else { presentation = .inventoryShortcutSetup }
+                #endif
+            }
+            #if IPA_WATCH_DIRECT_SCAN
+            .alert("direct-scan-setup-title", isPresented: $showingDirectPairingSetup) {
+                if #available(iOS 27.0, *) {
+                    Button("pairing-device") { page = .settings; devicePairing.start() }
+                } else {
+                    Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                }
+                Button("version-cancel", role: .cancel) {}
+            } message: {
+                if #available(iOS 27.0, *) {
+                    Text("pairing-device-first")
+                } else {
+                    Text("direct-scan-setup-message")
+                }
+            }
+            #endif
+            Text("direct-scan-vpn").font(.caption).foregroundStyle(.secondary)
+            #if IPA_WATCH_DIRECT_SCAN
+            Text("direct-scan-cellular-hint").font(.caption).foregroundStyle(.secondary)
+            if !DirectInventory.hasPairing {
+                if #available(iOS 27.0, *) {
+                    Text("pairing-device-first").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("direct-scan-pairing-help").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if scanningDirectInventory { ProgressView("direct-scan-loading") }
+            mobileInventoryInstructions
+            if let directInventoryError {
+                Text(LocalizedStringKey(directInventoryError)).font(.caption).foregroundStyle(.secondary)
+                if #available(iOS 27.0, *) {
+                    if directInventoryError == DirectInventoryError.pairing.rawValue {
+                        Button("pairing-device") { page = .settings; devicePairing.start() }
+                            .buttonStyle(.borderless)
+                    }
+                } else {
+                    Button("direct-scan-pairing") { presentation = .importFiles(.pairing) }
+                        .buttonStyle(.borderless)
+                }
+            }
+            #endif
+            if inventoryShortcutReady {
+                Button("scan-shortcut-setup") { presentation = .inventoryShortcutSetup }
+                    .font(.caption).buttonStyle(.borderless)
+            }
+            if shortcutOpenFailed {
+                Text("scan-shortcut-open-failed").font(.caption).foregroundStyle(.secondary)
+            }
+            importButton("import-inventory-file", icon: "doc.text", id: "ipa-watch-import-inventory") {
                 field = nil
+                shortcutInventory = false
+                #if IPA_WATCH_DIRECT_SCAN
+                directInventory = false
+                #endif
                 presentation = .importFiles(.inventory)
             }
             importButton("ipa-import", icon: "doc.zipper", id: "ipa-watch-import-ipa") { selectFile(isIPA: true) }
@@ -459,7 +1417,8 @@ struct WatchView: View {
                 if store.importFailed > 0 {
                     Text("\(store.importFailed) files could not be read").foregroundStyle(.secondary)
                 }
-            } else if store.notice == "source-invalid" || store.notice == "source-unavailable" || store.notice == "inventory-invalid" {
+            } else if ["source-invalid", "source-unavailable", "source-too-large", "source-invalid-format",
+                        "inventory-invalid"].contains(store.notice ?? "") {
                 Text(LocalizedStringKey(store.notice ?? "")).foregroundStyle(.secondary)
             }
         }
@@ -529,7 +1488,11 @@ struct WatchView: View {
             Text(LocalizedStringKey(store.notificationAccess.summaryKey))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("ipa-watch-notification-permission")
-            Text(LocalizedStringKey(store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
+            Toggle("home-screen-badge", isOn: Binding(
+                get: { store.homeScreenBadge }, set: { store.setHomeScreenBadge($0) }
+            ))
+            .accessibilityIdentifier("ipa-watch-enable-home-screen-badge")
+            Text(LocalizedStringKey(store.homeScreenBadge && store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
                 .accessibilityIdentifier("ipa-watch-system-badge")
@@ -559,24 +1522,43 @@ struct WatchView: View {
     private var checkActivity: some View {
         if let progress = store.checkProgress {
             if progress.active {
+                let position = min(progress.completed + 1, progress.total)
                 ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
-                    Text("Checking \(min(progress.completed + 1, progress.total)) of \(progress.total) apps")
-                }.accessibilityIdentifier("ipa-watch-check-progress")
-            } else if progress.total == 0 {
+                    Text("Checking \(position) of \(progress.total) apps")
+                }
+                .accessibilityLabel("Checking \(position) of \(progress.total) apps")
+                .accessibilityIdentifier("ipa-watch-check-progress")
+            } else if progress.total == 0 && progress.skippedIDs.isEmpty {
                 Text("check-no-apps").foregroundStyle(.secondary)
             } else {
-                Text("Checked \(progress.completed) apps · \(store.updateCount) updates")
-                    .accessibilityIdentifier("ipa-watch-check-summary")
                 let checked = progress.checkedIDs.compactMap { id in store.apps.first { $0.id == id } }
-                let failed = checked.filter { store.errors[$0.id] != nil }
-                Text("Successful checks: \(checked.count - failed.count)")
-                Button("Available updates: \(store.updateCount)") { page = .updates }
+                let failed = checked.filter { store.checkReviewReason($0) != nil }
+                let successful = checked.filter {
+                    app in store.errors[app.id] == nil && store.checkReviewReason(app) == nil && app.release != nil
+                }
+                let verifiedUpdates = successful.filter(\.hasUpdate).count
+                Text("Checked \(progress.completed) apps · \(verifiedUpdates) updates")
+                    .accessibilityIdentifier("ipa-watch-check-summary")
+                let skipped = progress.skippedIDs.compactMap { id in
+                    store.apps.first { $0.id == id && !progress.checkedIDs.contains(id) }
+                }
+                Text("Successful checks: \(successful.count)")
+                Text("Up to date: \(successful.filter { app in app.release.map { app.comparison(with: $0) == .current } == true }.count)")
+                Button("Available updates: \(verifiedUpdates)") { page = .updates }
                     .buttonStyle(.borderless)
                 if !failed.isEmpty {
-                    DisclosureGroup("\(failed.count) checks need attention") {
-                        ForEach(failed) { app in checkFailureRow(app) }
+                    DisclosureGroup("\(failed.count) checks could not be verified") {
+                        ForEach(failed) { app in checkFailureRow(app, reason: store.checkReviewReason(app)) }
                     }
                     .accessibilityIdentifier("ipa-watch-check-errors")
+                }
+                if !skipped.isEmpty {
+                    DisclosureGroup("\(skipped.count) checks skipped") {
+                        ForEach(skipped) { app in
+                            checkFailureRow(app, reason: app.monitorUpdates == false ? "monitor-paused" :
+                                !app.canCheck ? "no-check-source" : progress.skippedIDs.contains(app.id) ? "source-ready-to-check" : "comparison-unavailable")
+                        }
+                    }.accessibilityIdentifier("ipa-watch-check-skipped")
                 }
             }
         }
@@ -586,13 +1568,22 @@ struct WatchView: View {
         }
     }
 
-    private func checkFailureRow(_ app: TrackedApp) -> some View {
+    private func checkFailureRow(_ app: TrackedApp, reason: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 AppIcon(app: app)
                 Text(app.displayName).font(.headline)
             }
-            if let error = store.errors[app.id] { Text(LocalizedStringKey(error)) }
+            if let error = reason ?? store.errors[app.id] { Text(LocalizedStringKey(error)) }
+            if let error = store.errors[app.id] {
+                if error == "ipa-package-selection-needed" || error == "combined-package-unverified" {
+                    ipaVariantPicker(app)
+                }
+                if app.ipaReviewKey(error) != nil {
+                    Button("ignore-ipa-review") { store.ignoreIPAReview(app.id) }
+                        .buttonStyle(.borderless)
+                }
+            }
             if let source = app.sourceURL?.absoluteString ?? (app.kind == .github ? "https://github.com/" + app.repo : nil) {
                 Text(source).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -605,10 +1596,21 @@ struct WatchView: View {
             } else {
                 LabeledContent("channel") { Text("source-channel") }
             }
-            HStack {
-                Button("retry-check") { Task { await store.check(app.id, refresh: true) } }
+            VStack(alignment: .leading, spacing: 6) {
+                if reason == "installed-unknown" || reason == "buildUnverified" || reason == "nightlyUnverified" ||
+                    reason == "comparison-unavailable" {
+                    InstalledVersionEditor(app: app, saved: savedVersionID == app.id) {
+                        field = nil
+                        savedVersionID = nil
+                        presentation = .installedVersion(InstalledVersionDraft(appID: app.id, tracksTweak: app.tracksTweak,
+                            version: app.installed, build: app.installedBuild ?? "",
+                            tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? ""))
+                    }
+                }
+                Button("retry-check") { Task { await store.retryReportedCheck(app.id) } }
                     .disabled(store.pending.contains(app.id) || !app.canCheck)
-                Button("edit-check-source") { openDiscovery(app.id) }
+                Button(LocalizedStringKey(!app.canCheck && store.sourceSuggestions[app.id]?.isEmpty == false ? "review-update-sources" : "find-source")) { openDiscovery(app.id) }
+                if app.canCheck { Button("edit-check-source") { openManualSource(app.id, prefill: true) } }
             }
             .buttonStyle(.borderless)
         }
@@ -620,7 +1622,7 @@ struct WatchView: View {
             dashboardCount(store.apps.filter(\.isInstalled).count, title: "installed-apps")
             Button { page = .updates } label: { dashboardCount(store.updateCount, title: "updates") }.buttonStyle(.plain)
             dashboardCount(store.apps.filter { app in
-                app.isInstalled && app.release.map { app.comparison(with: $0) == .current } == true
+                app.isInstalled && store.errors[app.id] == nil && app.release.map { app.comparison(with: $0) == .current } == true
             }.count, title: "current")
         }
     }
@@ -636,27 +1638,88 @@ struct WatchView: View {
         let count = store.updateCount
         let list: AppList = page == .updates ? .updates : appList == .updates ? .installed : appList
         let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
-        let cards = matching.filter { list == .updates ? $0.hasUpdate : $0.inMyApps }
-        let ordered = cards.filter { $0.id == focusedUpdate } +
-            cards.filter { $0.id != focusedUpdate && $0.hasUpdate } +
-            cards.filter { $0.id != focusedUpdate && !$0.hasUpdate }
+        let folders = list == .installed ? appFolders : []
+        let groupedIDs = Set(folders.flatMap(\.appIDs))
+        let ordered = orderedCards(matching, list: list)
+        let ungrouped = ordered.filter { !groupedIDs.contains($0.id) }
+        let needsSetup = list == .installed ? matching.filter { !groupedIDs.contains($0.id) && !$0.canCheck && ($0.inMyApps || $0.kind == .ipa) } : []
+        let needsSetupIDs = Set(needsSetup.map(\.id))
         return Section {
             if page == .apps {
                 Picker("app-list", selection: $appList) {
                     Text("my-apps").tag(AppList.installed)
                     Text("sources-tab").tag(AppList.available)
                 }.pickerStyle(.segmented)
+                    .accessibilityIdentifier("ipa-watch-app-list")
+                    .listRowBackground(cardBackground)
             }
             if list == .available {
-                catalogFolders(matching)
-            } else if ordered.isEmpty {
+                catalogFolders(matching).listRowBackground(cardBackground)
+            } else if ordered.isEmpty && needsSetup.isEmpty && (folders.isEmpty || !search.isEmpty) {
                 Text(LocalizedStringKey(list == .updates ? "no-updates" : "empty")).foregroundStyle(.secondary)
             } else {
-                ForEach(ordered) { app in appRow(app) }
+                ForEach(folders) { folder in
+                    let memberIDs = folder.appIDs
+                    // Resolve by saved record ID so a folder can still show an app whose
+                    // source is temporarily unavailable. Never invent missing records.
+                    let members = store.apps.filter { app in
+                        memberIDs.contains(app.id) && (search.isEmpty || app.displayName.localizedCaseInsensitiveContains(search))
+                    }
+                    let hasSavedMembers = store.apps.contains(where: { memberIDs.contains($0.id) })
+                    if search.isEmpty || !members.isEmpty {
+                        appFolderRow(folder, members: members, missingCount: search.isEmpty ? 0 : max(0, memberIDs.count - members.count))
+                    } else if hasSavedMembers && search.isEmpty {
+                        appFolderRow(folder, members: members, missingCount: 0)
+                    }
+                }
+                if !needsSetup.isEmpty {
+                    DisclosureGroup {
+                        ForEach(needsSetup) { app in removableAppRow(app) }
+                    } label: {
+                        Text("apps-needing-source \(needsSetup.count)")
+                    }
+                    .listRowBackground(cardBackground)
+                }
+                ForEach(ungrouped.filter { !needsSetupIDs.contains($0.id) }) { app in
+                    Group {
+                        if list == .installed { removableAppRow(app) }
+                        else { appRow(app) }
+                    }
+                    .listRowBackground(usesCustomTheme ? Color.clear : nil)
+                    .listRowSeparator(usesCustomTheme ? .hidden : .automatic)
+                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                }
             }
         } header: {
             HStack {
                 Text(LocalizedStringKey(list == .updates ? "updates" : list == .installed ? "my-apps" : "sources-tab"))
+                if list == .installed {
+                    Spacer()
+                    Button { editAppFolder() } label: {
+                        Label("folder-new", systemImage: "folder.badge.plus")
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-folder-menu")
+                }
+                if list == .available {
+                    Spacer()
+                    Button {
+                        addSourceURL = ""
+                        addSourceError = nil
+                        bulkSourceInput = ""
+                        store.dismissCatalogPreview()
+                        store.dismissSourceBatchReport()
+                        presentation = .addSource
+                    } label: {
+                        Label("add-update-source", systemImage: "plus.circle")
+                            .font(.caption.weight(.semibold))
+                            .textCase(nil)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-add-source")
+                }
                 if list == .updates, count > 0 {
                     Text(count.formatted()).font(.caption.bold()).padding(.horizontal, 6)
                         .foregroundStyle(.white).background(.red, in: Capsule())
@@ -667,6 +1730,142 @@ struct WatchView: View {
     }
 
     @ViewBuilder
+    private var addSourceSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("source-catalog-url", text: $addSourceURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .foregroundStyle(themedFieldForeground)
+                        .accessibilityIdentifier("ipa-watch-add-source-url")
+                    Button {
+                        addSourceError = nil
+                        addSourceBusy = true
+                        Task {
+                            addSourceError = await store.previewCatalogURL(addSourceURL)
+                            addSourceBusy = false
+                        }
+                    } label: {
+                        if addSourceBusy { ProgressView() } else { Text("preview-source") }
+                    }
+                    .disabled(addSourceBusy || addSourceURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("ipa-watch-source-preview")
+                    Button("add-source-file") { showSourceFilePicker = true }
+                        .disabled(addSourceBusy)
+                        .accessibilityIdentifier("ipa-watch-source-file")
+                }
+                Section("paste-sources") {
+                    Text("paste-sources-help")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextEditor(text: $bulkSourceInput)
+                        .frame(minHeight: 88)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel(Text("paste-sources-help"))
+                        .accessibilityIdentifier("ipa-watch-bulk-sources")
+                    Button {
+                        Task {
+                            await store.importCatalogURLs(bulkSourceInput)
+                            if (store.sourceBatchReport?.saved ?? 0) > 0 { bulkSourceInput = "" }
+                        }
+                    } label: {
+                        if store.sourceBatchBusy { ProgressView() } else { Text("import-sources") }
+                    }
+                    .disabled(store.sourceBatchBusy || bulkSourceInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("ipa-watch-bulk-sources-import")
+                    if let report = store.sourceBatchReport {
+                        Text(String(format: NSLocalizedString("sources-saved-count", comment: ""), report.saved))
+                        if report.skipped > 0 {
+                            Text(String(format: NSLocalizedString("sources-skipped-count", comment: ""), report.skipped))
+                                .foregroundStyle(.secondary)
+                        }
+                        if !report.failures.isEmpty {
+                            Text(String(format: NSLocalizedString("sources-failed-count", comment: ""), report.failures.count))
+                                .foregroundStyle(.red)
+                            ForEach(report.failures) { failure in
+                                Text(verbatim: failure.url + " — " + NSLocalizedString(failure.reason, comment: ""))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if let error = addSourceError {
+                    Section {
+                        Text(LocalizedStringKey(error))
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("ipa-watch-source-error")
+                    }
+                }
+                if let preview = store.catalogPreview {
+                    Section("source-preview") {
+                        LabeledContent("source-name") { Text(preview.name) }
+                        LabeledContent("source-program-count") { Text(preview.count.formatted()) }
+                    }
+                    Section {
+                        Button("add-source-save") {
+                            store.saveCatalogPreview()
+                            presentation = nil
+                        }
+                        .accessibilityIdentifier("ipa-watch-source-save")
+                        Button("cancel", role: .cancel) {
+                            store.dismissCatalogPreview()
+                            presentation = nil
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
+            .navigationTitle("add-update-source")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel") {
+                        store.dismissCatalogPreview()
+                        store.dismissSourceBatchReport()
+                        presentation = nil
+                    }
+                }
+            }
+            .fileImporter(isPresented: $showSourceFilePicker, allowedContentTypes: [.json]) { result in
+                switch result {
+                case .success(let url):
+                    addSourceError = nil
+                    addSourceBusy = true
+                    Task {
+                        addSourceError = await store.previewCatalogFile(url)
+                        addSourceBusy = false
+                    }
+                case .failure:
+                    addSourceError = "source-invalid-format"
+                }
+            }
+        }
+    }
+
+    private func saveVersion(_ id: String, version: String, build: String, tweak: String, tweakBuild: String) -> String? {
+        let list: AppList = page == .updates ? .updates : .installed
+        let matching = store.apps.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
+        let order = orderedCards(matching, list: list).map(\.id)
+        let error = store.saveInstalledVersion(id, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+        if error == nil { versionEditOrder = order }
+        return error
+    }
+
+    private func orderedCards(_ apps: [TrackedApp], list: AppList) -> [TrackedApp] {
+        let retained = Set(versionEditOrder)
+        let cards = apps.filter { list == .updates ? $0.hasUpdate || retained.contains($0.id) : $0.inMyApps }
+        let preferred = cards.filter { $0.id == focusedUpdate } +
+            cards.filter { $0.id != focusedUpdate && $0.hasUpdate } +
+            cards.filter { $0.id != focusedUpdate && !$0.hasUpdate }
+        let byID = Dictionary(preferred.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return versionEditOrder.compactMap { byID[$0] } + preferred.filter { !retained.contains($0.id) }
+    }
+
+    @ViewBuilder
     private func catalogFolders(_ matching: [TrackedApp]) -> some View {
         let entries = matching.filter { $0.catalogGroup != nil }
         let groups = Dictionary(grouping: entries, by: { $0.catalogGroup ?? "" })
@@ -674,7 +1873,7 @@ struct WatchView: View {
         ForEach(groups.keys.sorted(), id: \.self) { key in
             let apps = groups[key] ?? []
             DisclosureGroup {
-                ForEach(apps) { app in catalogRow(app) }
+                catalogSearchResults(apps, key: key)
                 Button("remove-catalog", role: .destructive) { pendingCatalogRemoval = key }
                     .buttonStyle(.borderless)
             } label: {
@@ -683,7 +1882,7 @@ struct WatchView: View {
         }
         if !local.isEmpty {
             DisclosureGroup {
-                ForEach(local) { app in catalogRow(app) }
+                catalogSearchResults(local, key: "local-ipa")
             } label: {
                 Label("local-catalog", systemImage: "tray.and.arrow.down")
                     .font(.title3.weight(.semibold))
@@ -693,6 +1892,24 @@ struct WatchView: View {
             Text("empty-sources").foregroundStyle(.secondary)
         }
         if store.notice == "already-tracked" { Text("already-tracked").foregroundStyle(.secondary) }
+        if store.notice == "source-saved" { Text("source-saved").foregroundStyle(.secondary) }
+    }
+
+    @ViewBuilder
+    private func catalogSearchResults(_ apps: [TrackedApp], key: String) -> some View {
+        let query = (catalogSearch[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let results = apps.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
+        TextField("search-apps", text: Binding(
+            get: { catalogSearch[key] ?? "" },
+            set: { catalogSearch[key] = $0.isEmpty ? nil : $0 }
+        ))
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        if results.isEmpty {
+            Text("catalog-search-empty").foregroundStyle(.secondary)
+        } else {
+            ForEach(results) { app in catalogRow(app) }
+        }
     }
 
     private func catalogRow(_ app: TrackedApp) -> some View {
@@ -700,11 +1917,18 @@ struct WatchView: View {
             AppIcon(app: app)
             VStack(alignment: .leading) {
                 Text(app.displayName)
-                if let release = app.release { Text(release.versionLabel).font(.caption).foregroundStyle(.secondary) }
+                if let imported = app.importedVersion {
+                    Text("IPA version: \(imported)").font(.caption).foregroundStyle(.secondary)
+                } else if let release = app.release {
+                    Text(release.versionLabel).font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer()
             if app.kind == .ipa || app.sourceMissing == true {
-                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+                VStack(alignment: .leading) {
+                    Button(LocalizedStringKey(!app.canCheck && store.sourceSuggestions[app.id]?.isEmpty == false ? "review-update-sources" : "find-source")) { openDiscovery(app.id) }
+                    Button("enter-source-manually") { openManualSource(app.id) }
+                }.buttonStyle(.borderless)
             }
             if app.inMyApps {
                 Text("tracked-app").font(.caption).foregroundStyle(.secondary)
@@ -714,47 +1938,499 @@ struct WatchView: View {
         }.padding(.vertical, 6)
     }
 
-    private func appRow(_ app: TrackedApp) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 12) {
+    private var appFolderEditor: some View {
+        let tracked = orderedCards(store.apps, list: .installed)
+        let candidates = folderPickerApps(tracked, editingID: editingAppFolder)
+        let query = folderSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matching = query.isEmpty ? candidates : candidates.filter { $0.displayName.localizedCaseInsensitiveContains(query) }
+        let sections = folderPickerSections(matching)
+        return NavigationStack {
+            List {
+                TextField("folder-name", text: $appFolderName)
+                    .focused($folderNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { folderNameFocused = false }
+                    .accessibilityIdentifier("ipa-watch-folder-name")
+                    .listRowBackground(cardBackground)
+                if !folderRenameOnly {
+                    TextField("search-apps", text: $folderSearch)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("ipa-watch-folder-search")
+                        .onChange(of: folderSearch) { _ in closedFolderSearchGroups.removeAll() }
+                        .listRowBackground(cardBackground)
+                    if sections.isEmpty {
+                        Text(LocalizedStringKey(query.isEmpty ? "folder-empty" : "catalog-search-empty"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(cardBackground)
+                    }
+                    ForEach(sections.indices, id: \.self) { index in
+                        let (title, apps) = sections[index]
+                        folderPickerSection(title, apps: apps, searching: !query.isEmpty)
+                            .listRowBackground(cardBackground)
+                    }
+                }
+            }
+            .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
+            .background { themeBackground }
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle(LocalizedStringKey(editingAppFolder == nil ? "folder-new" : folderRenameOnly ? "folder-rename" : "folder-edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("cancel-source") { showAppFolderEditor = false }
+                        .accessibilityIdentifier("ipa-watch-folder-cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("save-source") { commitAppFolder() }
+                        .disabled(appFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("ipa-watch-folder-save")
+                }
+            }
+        }
+    }
+
+    // The folder editor follows the Add page: each section is a card that can be
+    // collapsed, and selections live in folderDraftApps so collapsing or searching
+    // never loses them. Apps saved in another folder are hidden unless the folder
+    // being edited already contains them.
+    private func folderPickerApps(_ apps: [TrackedApp], editingID: UUID?) -> [TrackedApp] {
+        let keep = Set(editingID.flatMap { id in appFolders.first { $0.id == id } }?.appIDs ?? [])
+        let assignedElsewhere = Set(appFolders.filter { $0.id != editingID }.flatMap(\.appIDs))
+        return apps.filter { keep.contains($0.id) || !assignedElsewhere.contains($0.id) }
+    }
+
+    private func folderOtherNames(_ appID: String) -> [String] {
+        appFolders.filter { $0.id != editingAppFolder && $0.appIDs.contains(appID) }.map(\.name)
+    }
+
+    private func folderAlsoInText(_ names: [String]) -> String {
+        NSLocalizedString("folder-also-in", comment: "")
+            .replacingOccurrences(of: "{names}", with: ListFormatter.localizedString(byJoining: names))
+    }
+
+    private func folderPickerSection(_ title: String, apps: [TrackedApp], searching: Bool) -> some View {
+        let expanded = searching ? !closedFolderSearchGroups.contains(title) : openFolderGroups.contains(title)
+        let accent = themeAccent
+        let glow = usesCustomTheme ? palette.secondary : accent
+        let symbol = ["suggested-featured": "star.fill", "suggested-tools": "wrench.and.screwdriver",
+                      "suggested-signing": "signature", "suggested-social": "bubble.left.and.bubble.right",
+                      "suggested-entertainment": "play.rectangle", "my-apps": "square.grid.2x2"][title] ?? "folder"
+        let shape = RoundedRectangle(cornerRadius: 13)
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if searching {
+                    if expanded { closedFolderSearchGroups.insert(title) }
+                    else { closedFolderSearchGroups.remove(title) }
+                } else if expanded {
+                    openFolderGroups.remove(title)
+                } else {
+                    openFolderGroups.insert(title)
+                }
+            } label: {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 32, height: 32)
+                        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                    Text(LocalizedStringKey(title))
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(accent)
+                    Spacer()
+                    Text(apps.count.formatted())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(expanded ? accent : .secondary)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 52)
+                .background {
+                    shape.fill(LinearGradient(colors: [accent.opacity(expanded ? 0.23 : 0.10),
+                                                       glow.opacity(expanded ? 0.14 : 0.05)],
+                                              startPoint: .leading, endPoint: .trailing))
+                }
+                .overlay { shape.strokeBorder(accent.opacity(expanded ? 0.62 : 0.26)) }
+                .contentShape(shape)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-folder-section-" + title)
+            .accessibilityLabel(Text(LocalizedStringKey(title)))
+            .accessibilityValue(Text(apps.count.formatted()))
+            if expanded {
+                ForEach(apps) { app in
+                    folderPickerRow(app)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func folderPickerRow(_ app: TrackedApp) -> some View {
+        let selected = folderDraftApps.contains(app.id)
+        let others = folderOtherNames(app.id)
+        return Button {
+            if !folderDraftApps.insert(app.id).inserted { folderDraftApps.remove(app.id) }
+        } label: {
+            HStack(spacing: 10) {
                 AppIcon(app: app)
-                VStack(alignment: .leading) {
-                    Text(app.displayName).font(.headline)
-                    if !app.installedVersionLabel.isEmpty {
-                        Text(app.installedVersionLabel).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.displayName).foregroundStyle(.primary)
+                    if !others.isEmpty {
+                        Text(verbatim: folderAlsoInText(others))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
-                    if let release = app.release {
-                        Text(LocalizedStringKey(app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ipa-watch-folder-pick-" + app.id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(Text(verbatim: others.isEmpty ? "" : folderAlsoInText(others)))
+    }
+
+    private func folderPickerSections(_ apps: [TrackedApp]) -> [(String, [TrackedApp])] {
+        var remaining = apps
+        var sections: [(String, [TrackedApp])] = []
+        for (title, names) in [("suggested-featured", featuredNames)] + suggestedGroups {
+            let matching = remaining.filter { app in
+                names.contains { $0.caseInsensitiveCompare(app.displayName) == .orderedSame }
+            }
+            let ids = Set(matching.map(\.id))
+            remaining.removeAll { ids.contains($0.id) }
+            if !matching.isEmpty { sections.append((title, matching)) }
+        }
+        if !remaining.isEmpty { sections.append(("my-apps", remaining)) }
+        return sections
+    }
+
+    private func commitAppFolder() {
+        let name = appFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let id = editingAppFolder ?? UUID()
+        let available = Set(store.apps.filter(\.inMyApps).map(\.id))
+        let selected = folderDraftApps.intersection(available)
+        var folders = appFolders
+        if editingAppFolder != nil && !folders.contains(where: { $0.id == id }) { return }
+        // Only apps the user just added move out of other folders. Members that
+        // were already here are left alone so Build 42 duplicates are not resolved
+        // silently; the editor shows "Also in" until the user unchecks them.
+        let previous = Set(folders.first { $0.id == id }?.appIDs ?? [])
+        let moved = selected.subtracting(previous)
+        for index in folders.indices {
+            if folders[index].id == id {
+                folders[index].name = String(name.prefix(60))
+                if !folderRenameOnly { folders[index].appIDs = selected }
+            } else if !folderRenameOnly {
+                folders[index].appIDs.subtract(moved)
+            }
+        }
+        if editingAppFolder == nil { folders.append(MyAppFolder(id: id, name: String(name.prefix(60)), appIDs: selected)) }
+        saveAppFolders(folders)
+        showAppFolderEditor = false
+    }
+
+    private func appFolderRow(_ folder: MyAppFolder, members: [TrackedApp], missingCount: Int = 0) -> some View {
+        let expanded = !search.isEmpty || openAppFolders.contains(folder.id)
+        let count = store.apps.lazy.filter { $0.inMyApps && folder.appIDs.contains($0.id) }.count
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                // The folder card follows the Add page: tapping the header folds
+                // its apps open in place instead of pushing a new screen.
+                Button {
+                    if openAppFolders.contains(folder.id) {
+                        openAppFolders.remove(folder.id)
+                    } else {
+                        openAppFolders.insert(folder.id)
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "folder.fill").foregroundStyle(.tint)
+                        Text(folder.name).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(count.formatted()).font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("ipa-watch-folder-toggle-" + folder.name)
+                .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+                Button {
+                    folderActionsID = folder.id
+                } label: {
+                    Label("folder-options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .frame(minWidth: 40, minHeight: 40)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("ipa-watch-folder-options-" + folder.name)
+                .confirmationDialog(
+                    Text("folder-options"),
+                    isPresented: Binding(
+                        get: { folderActionsID == folder.id },
+                        set: { if !$0 && folderActionsID == folder.id { folderActionsID = nil } }
+                    ),
+                    titleVisibility: .visible
+                ) {
+                    Button("folder-rename") {
+                        folderActionsID = nil
+                        editAppFolder(folder, renameOnly: true)
+                    }
+                    Button("folder-edit") {
+                        folderActionsID = nil
+                        editAppFolder(folder)
+                    }
+                    Button("folder-delete", role: .destructive) {
+                        folderActionsID = nil
+                        openAppFolders.remove(folder.id)
+                        saveAppFolders(appFolders.filter { $0.id != folder.id })
+                    }
+                    Button("cancel-source", role: .cancel) { folderActionsID = nil }
+                }
+            }
+            .buttonStyle(.borderless)
+            if expanded {
+                if members.isEmpty {
+                    Text(search.isEmpty ? "folder-empty" : "catalog-search-empty").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(members) { app in
+                        removableAppRow(app)
                     }
                 }
             }
-            if app.sourceMissing == true { Text("update-source-missing").font(.caption).foregroundStyle(.secondary) }
-            if let release = app.release, app.hasUpdate {
+        }
+        .listRowBackground(cardBackground)
+    }
+
+    private func removableAppRow(_ app: TrackedApp) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            if revealedRemovalID == app.id && layoutDirection == .rightToLeft { removalButton(app) }
+            appRow(app)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 20, coordinateSpace: .global)
+                        .onEnded { gesture in
+                            let x = gesture.translation.width
+                            let y = gesture.translation.height
+                            guard abs(x) >= 44, abs(x) > abs(y) * 1.5 else { return }
+                            revealedRemovalID = x < 0 ? app.id : nil
+                        }
+                )
+                .accessibilityAction(named: Text("remove")) { revealedRemovalID = app.id }
+            if app.inMyApps && !appFolders.isEmpty {
+                Menu {
+                    Button("folder-main-list") { moveApp(app.id, to: nil) }
+                    ForEach(appFolders) { folder in
+                        Button(folder.name) { moveApp(app.id, to: folder.id) }
+                    }
+                } label: {
+                    Label("folder-move", systemImage: "folder")
+                        .labelStyle(.iconOnly)
+                }.buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-folder-move-" + app.id)
+            }
+            if revealedRemovalID == app.id && layoutDirection == .leftToRight { removalButton(app) }
+        }
+    }
+
+    private func removalButton(_ app: TrackedApp) -> some View {
+        Button(role: .destructive) {
+            store.remove(app.id)
+            if !appFolders.isEmpty { moveApp(app.id, to: nil) }
+            revealedRemovalID = nil
+        } label: {
+            Label("remove", systemImage: "trash")
+        }
+        .buttonStyle(.bordered)
+        .tint(.red)
+        .disabled(store.pending.contains(app.id))
+        .accessibilityIdentifier("ipa-watch-swipe-remove")
+        .fixedSize()
+    }
+
+    private func cardStatus(_ app: TrackedApp) -> Text {
+        if app.isLCSign { return Text(LocalizedStringKey(app.isInstalled ? "lcsign-in-app" : "lcsign-manual")) }
+        if let error = store.errors[app.id] { return Text(LocalizedStringKey(error)) }
+        if store.pending.contains(app.id) { return Text("checking") }
+        guard app.canCheck else {
+            return Text(LocalizedStringKey(app.sourceMissing == true ? "update-source-missing" : "no-check-source"))
+        }
+        guard !app.installedVersionLabel.isEmpty else { return Text("card-needs-installed-version") }
+        let installed = Text("card-installed") + Text(" \u{2066}" + app.installedVersionLabel + "\u{2069} · ")
+        if let release = app.release {
+            if app.kind == .github, release.verifiedPackage == nil, release.rolling == nil {
+                return Text("ipa-package-unverified")
+            }
+            if app.hasUpdate {
                 let versions = app.releaseVersions(release)
-                let label = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
-                if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
-                let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
-                if let asset = assets.first(where: { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) {
-                    downloadButton(asset, appID: app.id, version: release.tag, simple: true)
-                } else if publicURL(release.url.absoluteString) != nil {
-                    Link("update", destination: release.url).buttonStyle(.borderless)
+                let latest = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
+                let current = app.installedBuild.map { app.installedVersionLabel + " (" + $0 + ")" } ?? app.installedVersionLabel
+                let next = release.verifiedPackage?.label ?? (latest.isEmpty ? release.tag : latest)
+                let pair = "\u{2066}" + current + " → " + next + "\u{2069}"
+                return Text("update") + Text(" ") + Text(pair)
+            }
+            let status = app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue
+            return installed + Text(LocalizedStringKey(status))
+        }
+        return installed + Text("unchecked-card")
+    }
+
+    private func cardFeatureKey(_ app: TrackedApp, _ release: Release) -> String? {
+        switch (app.repo.lowercased(), release.tag) {
+        case ("bandarhl/bhtiktok", "0.0.1"): return "features-bhtiktok-001"
+        case ("bandarhl/bhtwitter", "4.4"): return "features-bhtwitter-44"
+        case ("asjrx/asjtok", "v1.4.1"): return "features-asjtok-141"
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func cardActionChrome<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+    }
+
+    @ViewBuilder
+    private func cardAction(_ app: TrackedApp) -> some View {
+        if app.isLCSign {
+            lcSignAction(installed: app.isInstalled)
+        } else if store.errors[app.id] == "ipa-package-selection-needed" ||
+                    (app.isASJTok && app.preferredIPAName == nil && app.release?.assets.isEmpty == false) {
+            ipaVariantPicker(app)
+        } else if !app.canCheck {
+            cardActionChrome {
+                Button("find-source") { openDiscovery(app.id) }.buttonStyle(.borderless)
+            }
+        } else if store.errors[app.id] == nil, let release = app.release,
+                  !app.isInstalled || app.hasUpdate {
+            let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+            let selection = app.selectedPackage(release)?.name ?? app.preferredIPAName
+            if let asset = assets.first(where: {
+                (selection == nil || selection == $0.name) &&
+                isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil &&
+                (app.repo != "livecontainer/livecontainer" || app.isCombinedLiveContainer || $0.name.lowercased() == "livecontainer.ipa") &&
+                (app.repo != "mengangs/ipadn" || !$0.name.lowercased().contains("-lite-"))
+            }) {
+                cardActionChrome {
+                    downloadButton(asset, appID: app.id, version: release.tag, simple: true,
+                                   action: app.hasUpdate ? "update" : "install-card")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func ipaVariantPicker(_ app: TrackedApp) -> some View {
+        if let assets = app.release?.assets, assets.count > 1 || (app.isASJTok && !assets.isEmpty) {
+            Menu("choose-ipa-variant") {
+                ForEach(assets) { asset in
+                    Button(asset.name) { Task { await store.selectIPA(asset.name, for: app.id) } }
+                }
+            }
+            .disabled(store.pending.contains(app.id))
+        }
+    }
+
+    @ViewBuilder
+    private func lcSignAction(installed: Bool) -> some View {
+        Link(destination: TrackedApp.lcSignSite) {
+            Text(LocalizedStringKey(installed ? "lcsign-in-app" : "lcsign-official-download"))
+        }
+    }
+
+    private func appRow(_ app: TrackedApp) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 12) {
+                AppIcon(app: app)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(app.displayName).font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
+                    if let release = app.release, !app.isInstalled,
+                       let label = release.verifiedPackage?.label ?? (app.kind == .github ? nil : release.versionLabel) {
+                        Text(label).font(.caption.monospacedDigit())
+                    }
+                    cardStatus(app)
+                        .accessibilityIdentifier("ipa-watch-app-card-status")
+                        .font(.caption)
+                        .foregroundStyle(app.installedVersionLabel.isEmpty && app.canCheck && store.errors[app.id] == nil
+                                         && !store.pending.contains(app.id) ? Color.orange : Color.secondary)
+                        .lineLimit(2)
+                    if let release = app.release, let key = cardFeatureKey(app, release) {
+                        Text(LocalizedStringKey(key)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            cardAction(app)
+                .font(.caption.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            ForEach(app.release?.assets ?? app.websiteAsset.map { [$0] } ?? []) { asset in
+                ipaTransferStatus(asset, appID: app.id)
+            }
+            let detailsExpanded = expandedAppDetailID == app.id
+            Button {
+                // Keep the list position stable: expand only this card inline.
+                if detailsExpanded { expandedAppDetailID = nil }
+                else { expandedAppDetailID = app.id }
+            } label: {
+                HStack {
+                    Text("app-details")
+                    Spacer(minLength: 8)
+                    Image(systemName: detailsExpanded ? "chevron.down" : "chevron.forward")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("ipa-watch-app-details")
+            .accessibilityValue(Text(LocalizedStringKey(detailsExpanded ? "source-options-expanded" : "source-options-collapsed")))
+            if detailsExpanded {
+            VStack(alignment: .leading, spacing: 12) {
             if let version = app.markableVersion {
                 Button("mark-installed") { installConfirmation = InstallConfirmation(id: app.id, version: version) }
                     .accessibilityIdentifier("ipa-watch-confirm-installation")
                     .buttonStyle(.borderless)
             }
-            DisclosureGroup("app-details") {
             Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
-            if let identity = app.kind == .github ? app.repo : app.bundleId, !identity.isEmpty {
-                Text(identity).font(.caption).foregroundStyle(.secondary)
+            if app.kind == .github, !app.repo.isEmpty {
+                Text(app.repo).font(.caption).foregroundStyle(.secondary)
             }
+            LabeledContent("ai-bundle-id") {
+                if let bundleID = app.bundleId, !bundleID.isEmpty {
+                    Text(verbatim: bundleID)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .environment(\.layoutDirection, .leftToRight)
+                } else {
+                    Text("unknown-version").foregroundStyle(.secondary)
+                }
+            }
+            .foregroundStyle(theme == .lighthouse ? lighthouseInk : .primary)
+            .accessibilityIdentifier("ipa-watch-app-bundle-id")
             if app.canCheck {
                 Toggle("monitor-app", isOn: Binding(
                     get: { store.apps.first { $0.id == app.id }?.monitorsUpdates ?? false },
                     set: { store.setMonitoring(app.id, enabled: $0) }
                 ))
+                .accessibilityIdentifier("ipa-watch-monitor-app")
             }
             if app.kind == .github {
                 InstalledCommitEditor(value: app.installedCommit ?? "") { store.editCommit(app.id, value: $0) }
@@ -768,45 +2444,14 @@ struct WatchView: View {
                 .pickerStyle(.menu)
                 .disabled(store.pending.contains(app.id))
             }
-            Text("edit").font(.caption).foregroundStyle(.secondary)
-            TextField(LocalizedStringKey(app.tracksTweak ? "base-installed" : "installed"), text: Binding(
-                get: { store.apps.first { $0.id == app.id }?.installed ?? "" },
-                set: { store.edit(app.id, installed: $0) }
-            ))
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .accessibilityLabel(Text("edit"))
-            .focused($field, equals: .installed(app.id))
-            .submitLabel(.done)
-            .onSubmit { field = nil }
-            if app.tracksTweak {
-                TextField("tweak-installed", text: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.installedTweak ?? "" },
-                    set: { store.editTweak(app.id, version: $0) }
-                ))
-                .focused($field, equals: .tweak(app.id))
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-                TextField("tweak-build", text: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.installedTweakBuild ?? "" },
-                    set: { store.editTweak(app.id, build: $0) }
-                ))
-                .focused($field, equals: .tweakBuild(app.id))
-                .submitLabel(.done)
-                .onSubmit { field = nil }
+            InstalledVersionEditor(app: app, saved: savedVersionID == app.id) {
+                field = nil
+                savedVersionID = nil
+                presentation = .installedVersion(InstalledVersionDraft(appID: app.id, tracksTweak: app.tracksTweak,
+                    version: app.installed, build: app.installedBuild ?? "",
+                    tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? ""))
             }
-            if app.isInstalled {
-                if app.installed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !app.isRyukGramRepository {
-                    Text("installed-unknown").foregroundStyle(.secondary)
-                }
-                TextField("installed-build", text: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.installedBuild ?? "" },
-                    set: { store.editBuild(app.id, build: $0) }
-                ))
-                .focused($field, equals: .build(app.id))
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-            } else {
+            if !app.isInstalled {
                 Button("confirm-unknown") {
                     field = nil
                     store.confirmInstallation(app.id)
@@ -829,17 +2474,47 @@ struct WatchView: View {
                     }.buttonStyle(.borderless)
                 }
             }
-            Button(LocalizedStringKey(app.canCheck ? "change-update-source" : "find-source")) {
-                openDiscovery(app.id)
-            }.buttonStyle(.borderless)
-            if app.canCheck { Button("unlink-source", role: .destructive) { pendingUnlink = app.id }.buttonStyle(.borderless) }
+            Text("update-source-heading").font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
+            if app.canCheck {
+                let expanded = openUpdateSources.contains(app.id)
+                Button {
+                    field = nil
+                    if expanded { openUpdateSources.remove(app.id) }
+                    else { openUpdateSources.insert(app.id) }
+                } label: {
+                    HStack(spacing: 10) {
+                        Label(app.repo.isEmpty ? (app.sourceURL?.host ?? app.catalogTitle) : app.repo,
+                              systemImage: app.origin.icon)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("ipa-watch-source-options")
+                .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+                if expanded { sourceOptions(app) }
+            } else {
+                sourceOptions(app)
+            }
             if app.kind == .source && app.sourceURL == nil {
                 Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
             }
             if let release = app.release {
+                if app.kind == .github && release.assets.count > 1 {
+                    ipaVariantPicker(app)
+                }
+                if let package = release.verifiedPackage {
+                    LabeledContent("ipa-verified-version", value: package.label)
+                    LabeledContent("ipa-verified-bundle", value: package.bundleID)
+                }
                 releaseDetails(app, release)
             } else if app.kind == .website, app.websiteChecked != nil {
-                Text("website-unknown").foregroundStyle(.secondary)
+                if store.errors[app.id] == nil { Text("website-unknown").foregroundStyle(.secondary) }
                 if let asset = app.websiteAsset {
                     downloadButton(asset, appID: app.id, version: nil)
                 }
@@ -852,8 +2527,6 @@ struct WatchView: View {
             }
             if store.pending.contains(app.id) {
                 ProgressView("checking")
-            } else if let error = store.errors[app.id] {
-                Text(LocalizedStringKey(error)).foregroundStyle(.secondary)
             }
             HStack {
                 if app.canCheck {
@@ -869,13 +2542,115 @@ struct WatchView: View {
             }
             .buttonStyle(.borderless)
             }
+            .padding(.top, 4)
+            }
         }
-        .padding(.vertical, 5)
+        .padding(.horizontal, usesCustomTheme ? 12 : 0)
+        .padding(.vertical, usesCustomTheme ? 12 : 5)
+        .background {
+            if let background = cardBackground {
+                shape.fill(background)
+            }
+        }
+        .overlay {
+            if usesCustomTheme {
+                shape.strokeBorder(
+                    LinearGradient(colors: [themeAccent.opacity(theme == .lighthouse ? 0.19 : 0.48), palette.secondary.opacity(theme == .lighthouse ? 0.12 : 0.35)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var installedAppsPreview: some View {
+        let scannedIDs = Set((store.inventoryPreview ?? []).map(\.bundleId))
+        let allSelected = scannedIDs.isSubset(of: selectedInventoryApps)
+        return NavigationStack {
+            List {
+                Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
+                #if IPA_WATCH_DIRECT_SCAN
+                if scanningDirectInventory { ProgressView("direct-scan-loading") }
+                mobileInventoryInstructions
+                if let directInventoryError { Text(LocalizedStringKey(directInventoryError)).foregroundStyle(.secondary) }
+                if directInventory && store.inventoryPreview?.isEmpty == true { Text("direct-scan-empty") }
+                #endif
+                if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
+                if !scannedIDs.isEmpty {
+                    Button(allSelected ? "inventory-deselect-all" : "inventory-select-all") {
+                        selectedInventoryApps = allSelected ? [] : scannedIDs
+                    }.buttonStyle(.borderless)
+                }
+                ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
+                    Button {
+                        if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            AppIcon(app: inventoryIconApp(for: entry)).accessibilityHidden(true)
+                            VStack(alignment: .leading) {
+                                Text(entry.name ?? entry.bundleId)
+                                Text(entry.bundleId).font(.caption)
+                                if let version = entry.installedVersion {
+                                    Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version).font(.caption)
+                                } else { Text("installed-unknown").font(.caption) }
+                            }
+                            Spacer()
+                            Image(systemName: selectedInventoryApps.contains(entry.bundleId) ? "checkmark.circle.fill" : "circle")
+                                .accessibilityHidden(true)
+                        }
+                    }.buttonStyle(.borderless)
+                        .accessibilityAddTraits(selectedInventoryApps.contains(entry.bundleId) ? .isSelected : [])
+                }
+            }
+            .navigationTitle("scan-installed")
+            .toolbarBackground(navigationBarBackground, for: .navigationBar)
+            .toolbarBackground(navigationBarVisibility, for: .navigationBar)
+            .toolbar {
+                #if IPA_WATCH_DIRECT_SCAN
+                if directInventory {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("refresh-sideloaded-apps", action: requestDirectInventory)
+                            .disabled(scanningDirectInventory)
+                    }
+                }
+                #endif
+                if shortcutInventory {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("refresh-sideloaded-apps", action: runInventoryShortcut)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Button("cancel-source") { store.dismissInventoryPreview() }
+                    Spacer()
+                    Button("track-selected-inventory") {
+                        store.importSelectedInventory(selectedInventoryApps)
+                        appList = .installed
+                        page = .apps
+                    }.disabled(selectedInventoryApps.isEmpty)
+                }
+                .padding()
+                .background(.regularMaterial)
+            }
+        }
+    }
+
+    private func inventoryIconApp(for entry: InstalledAppRecord) -> TrackedApp {
+        let name = discoveryIdentity(entry.name)
+        return store.apps.first {
+            $0.bundleId?.lowercased() == entry.bundleId.lowercased() &&
+                (name.isEmpty || discoveryIdentity($0.displayName) == name) &&
+                ($0.iconData != nil || $0.iconURL != nil)
+        } ?? TrackedApp(repo: "", installed: "", latest: nil, provider: .ipa, name: entry.name ?? entry.bundleId)
     }
 
     private func openDiscovery(_ id: String) {
         field = nil
         discoveryInput = ""
+        discoveryBundle = ""
+        aiSearchMessage = nil
         focusDiscovery = nil
         sourceConflict = false
         presentation = .discovery(id)
@@ -890,6 +2665,38 @@ struct WatchView: View {
                     ProgressView("finding-source")
                 } else if store.sourceSuggestions[id]?.isEmpty == true {
                     Text("no-discovery-match")
+                    Button("retry-source") { Task { await store.findUpdateSource(id) } }
+                }
+                if let results = store.sourceSuggestions[id],
+                   !results.contains(where: { $0.reliable && $0.release != nil }),
+                   !store.findingSources.contains(id) {
+                    Section {
+                        let missingBundleID = store.apps.first(where: { $0.id == id })?.bundleId == nil
+                        if SourceDiscovery.publisherAIEndpoint != nil && missingBundleID {
+                            TextField("ai-bundle-id", text: $discoveryBundle)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .foregroundStyle(themedFieldForeground)
+                                .environment(\.layoutDirection, .leftToRight)
+                                .focused($field, equals: .discoveryBundle)
+                            Text("ai-bundle-id-help").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Button("search-with-ai") {
+                            field = nil
+                            let hint = discoveryBundle
+                            Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
+                        }
+                        .disabled(SourceDiscovery.publisherAIEndpoint == nil ||
+                                  (missingBundleID && WatchStore.validSearchBundleID(discoveryBundle) == nil))
+                        if SourceDiscovery.publisherAIEndpoint == nil {
+                            Text("ai-not-configured").foregroundStyle(.secondary)
+                        } else if let aiSearchMessage {
+                            Text(LocalizedStringKey(aiSearchMessage)).foregroundStyle(.secondary)
+                        }
+                        if !store.findingSources.contains(id), let suggestions = store.sourceSuggestions[id], suggestions.isEmpty {
+                            Text("no-discovery-match").foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 ForEach(store.sourceSuggestions[id] ?? []) { candidate in
                     VStack(alignment: .leading, spacing: 8) {
@@ -906,18 +2713,20 @@ struct WatchView: View {
                                 if let developer = candidate.developer { Text(developer).font(.caption) }
                             }
                         }
-                        LabeledContent("latest-version", value: candidate.release?.versionLabel ?? String(localized: "unknown-version"))
-                        Link(candidate.url.absoluteString, destination: candidate.url).font(.caption)
+                        LabeledContent("latest-version", value: candidate.release?.versionLabel ?? WatchLanguage.text("unknown-version"))
+                        Link(candidate.entry?.catalogLabel ?? candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
                         Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
                             .font(.caption).foregroundStyle(.secondary)
-                        Button("use-discovery") { focusDiscovery = candidate }.buttonStyle(.borderless)
+                        Button("add-update-source") {
+                            if candidate.reliable { linkDiscoveredSource(candidate, id: id) }
+                            else { focusDiscovery = candidate }
+                        }.buttonStyle(.borderless)
                     }
                 }
                 Section {
-                    TextField("manual-source-url", text: $discoveryInput)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    Button("find-source") { Task { await store.findUpdateSource(id, input: discoveryInput) } }
-                        .disabled(discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.findingSources.contains(id))
+                    DisclosureGroup("advanced-settings") {
+                        Button("enter-source-manually") { openManualSource(id) }
+                    }
                 }
             }
             .navigationTitle(LocalizedStringKey(store.apps.first(where: { $0.id == id })?.canCheck == true ?
@@ -927,17 +2736,127 @@ struct WatchView: View {
                 get: { focusDiscovery != nil }, set: { if !$0 { focusDiscovery = nil } }
             ), titleVisibility: .visible, presenting: focusDiscovery) { candidate in
                 Button("use-discovery") {
-                    if store.useUpdateSource(candidate, for: id) {
-                        appList = .installed
-                        page = .apps
-                        presentation = nil
-                    } else {
-                        sourceConflict = true
-                    }
+                    linkDiscoveredSource(candidate, id: id)
                 }
             } message: { candidate in
                 Text(candidate.url.absoluteString)
             }
+        }
+    }
+
+    private func linkDiscoveredSource(_ candidate: DiscoveryCandidate, id: String) {
+        if store.useUpdateSource(candidate, for: id) {
+            openUpdateSources.remove(id)
+            appList = .installed
+            page = .apps
+            presentation = nil
+        } else {
+            sourceConflict = true
+        }
+    }
+
+    @ViewBuilder
+    private func sourceOptions(_ app: TrackedApp) -> some View {
+        if app.canCheck {
+            Button("edit-source") { openManualSource(app.id, prefill: true) }.buttonStyle(.borderless)
+        }
+        Button(LocalizedStringKey(!app.canCheck && store.sourceSuggestions[app.id]?.isEmpty == false ?
+                                  "review-update-sources" : "find-source")) { openDiscovery(app.id) }.buttonStyle(.borderless)
+        Button("enter-source-manually") { openManualSource(app.id) }.buttonStyle(.borderless)
+        if app.canCheck {
+            Button("unlink-source", role: .destructive) { pendingUnlink = app.id }.buttonStyle(.borderless)
+        }
+    }
+
+    private func openManualSource(_ id: String, prefill: Bool = false) {
+        field = nil
+        let app = store.apps.first { $0.id == id }
+        manualChannel = app?.selectedChannel ?? .stable
+        discoveryInput = prefill ? (app?.sourceURL?.absoluteString ?? app?.repo ?? "") : ""
+        resetManualValidation()
+        presentation = .manualSource(id)
+    }
+
+    private func resetManualValidation() {
+        manualRequest = UUID()
+        manualResults = nil
+        manualIdentityMismatch = false
+        manualValidationError = nil
+        selectedManualSource = nil
+        validatingManualSource = false
+        sourceConflict = false
+    }
+
+    private func validateManualSource(_ id: String) {
+        resetManualValidation()
+        validatingManualSource = true
+        let request = manualRequest
+        let input = discoveryInput
+        let channel = manualChannel
+        Task {
+            let validation = await store.validateUpdateSource(id, input: input, channel: channel)
+            let results = validation.results
+            guard manualRequest == request, presentation?.id == "manual-source:" + id else { return }
+            manualValidationError = validation.error
+            if results.isEmpty && validation.error == nil {
+                let mismatch = await store.manualWebsiteIdentityMismatch(id, input: input)
+                guard manualRequest == request, presentation?.id == "manual-source:" + id else { return }
+                manualIdentityMismatch = mismatch
+            }
+            manualResults = results
+            selectedManualSource = results.count == 1 ? results.first?.url : nil
+            validatingManualSource = false
+        }
+    }
+
+    private func manualSourceSheet(_ id: String) -> some View {
+        NavigationStack {
+            Form {
+                TextField("manual-source-url", text: $discoveryInput)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .foregroundStyle(themedFieldForeground)
+                    .onChange(of: discoveryInput) { _ in resetManualValidation() }
+                Picker("github-release-channel", selection: $manualChannel) { channelOptions }
+                    .onChange(of: manualChannel) { _ in resetManualValidation() }
+                Button("validate-source") { validateManualSource(id) }
+                    .disabled(validatingManualSource || discoveryInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if validatingManualSource { ProgressView("validating-source") }
+                if sourceConflict { Text("source-conflict") }
+                if let manualResults {
+                    if manualResults.isEmpty {
+                        Text(LocalizedStringKey(manualValidationError ?? (manualIdentityMismatch ? "manual-source-mismatch" : "manual-source-failed")))
+                    }
+                    ForEach(manualResults) { candidate in
+                        Button { selectedManualSource = candidate.url } label: {
+                            VStack(alignment: .leading) {
+                                Label(candidate.name, systemImage: selectedManualSource == candidate.url ? "checkmark.circle.fill" : "circle")
+                                Text(candidate.url.absoluteString).font(.caption)
+                                if let release = candidate.release { Text(release.versionLabel).font(.caption) }
+                                if !candidate.reliable { Text("review-discovery").font(.caption) }
+                            }
+                        }.buttonStyle(.borderless)
+                    }
+                }
+                Section {
+                    HStack {
+                        Button("cancel-source") {
+                            resetManualValidation()
+                            presentation = nil
+                        }
+                        Spacer()
+                        Button("save-source") {
+                            guard let candidate = manualResults?.first(where: { $0.url == selectedManualSource }) else { return }
+                            if store.replaceUpdateSource(candidate, for: id, channel: manualChannel) {
+                                openUpdateSources.remove(id)
+                                appList = .installed
+                                page = .apps
+                                presentation = nil
+                            } else { sourceConflict = true }
+                        }.disabled(selectedManualSource == nil || validatingManualSource)
+                    }.buttonStyle(.borderless)
+                }
+            }
+            .navigationTitle("enter-source-manually")
         }
     }
 
@@ -947,7 +2866,7 @@ struct WatchView: View {
 
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
-        Text(LocalizedStringKey(app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue)).fontWeight(.semibold)
+        Text(LocalizedStringKey(store.errors[app.id] ?? (app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue))).fontWeight(.semibold)
         if app.isAppStoreSource {
             LabeledContent("app-store-version", value: release.tag)
         } else if let rolling = release.rolling {
@@ -959,8 +2878,8 @@ struct WatchView: View {
             let parts = app.releaseVersions(release)
             let base = parts.base.map { versionLabel($0, build: release.build) }
             let tweak = parts.tweak.map { versionLabel($0, build: release.tweakBuild) }
-            LabeledContent("base-latest", value: base ?? String(localized: "unknown-version"))
-            LabeledContent("tweak-latest", value: tweak ?? String(localized: "unknown-version"))
+            LabeledContent("base-latest", value: base ?? WatchLanguage.text("unknown-version"))
+            LabeledContent("tweak-latest", value: tweak ?? WatchLanguage.text("unknown-version"))
         } else {
             Text("Latest release: \(release.versionLabel)")
         }
@@ -982,30 +2901,37 @@ struct WatchView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
+        let canInstall = release.verifiedPackage != nil || (app.kind == .website && store.errors[app.id] == nil)
         ForEach(assets.filter { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) { asset in
-            downloadButton(asset, appID: app.id, version: release.tag)
+            if canInstall {
+                downloadButton(asset, appID: app.id, version: release.tag)
+            } else {
+                Label(asset.name, systemImage: "questionmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     @ViewBuilder
-    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false) -> some View {
+    private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false, action: LocalizedStringKey = "update") -> some View {
         if simple, let preferred = SigningInstaller.allCases.first(where: { String(describing: $0) == signer }) {
-            Button("update") { Task { await install(asset, appID: appID, version: version, using: preferred) } }
-                .buttonStyle(.borderless).disabled(downloading.contains(asset.url))
+            Button(action) { startDownload(asset, appID: appID, using: preferred) }
+                .buttonStyle(.borderless).disabled(downloadTasks[asset.url] != nil)
         } else {
         Menu {
             ForEach(SigningInstaller.allCases, id: \.self) { installer in
                 Button(LocalizedStringKey(installer.titleKey)) {
                     field = nil
-                    Task { await install(asset, appID: appID, version: version, using: installer) }
+                    startDownload(asset, appID: appID, using: installer)
                 }
             }
         } label: {
-            if downloading.contains(asset.url) { ProgressView() }
-            else if simple { Label("update", systemImage: "arrow.down.circle") }
+            if downloadTasks[asset.url] != nil { ProgressView() }
+            else if simple { Text(action).fontWeight(.semibold) }
             else { Label("Install \(asset.name)", systemImage: "square.and.arrow.down") }
         }
-        .disabled(downloading.contains(asset.url))
+        .disabled(downloadTasks[asset.url] != nil)
         .accessibilityHint(Text("choose-installer"))
         }
     }
@@ -1073,53 +2999,360 @@ struct WatchView: View {
         installConfirmation = InstallConfirmation(id: pending.appID, version: pending.version, label: pending.label)
     }
 
-    private func install(_ asset: Release.Asset, appID: String, version: String?, using installer: SigningInstaller) async {
-        guard downloading.insert(asset.url).inserted else { return }
-        let snapshot = store.apps.first { $0.id == appID }?.release
-        defer { downloading.remove(asset.url) }
-        if let link = installer.link(for: asset.url), await UIApplication.shared.open(link) {
-            store.recordVersionForInstallation(version, for: appID, snapshot: snapshot, promptOnReturn: true)
-            return
+    @discardableResult
+    private func showShortcutInventory() -> Bool {
+        guard store.previewShortcutInventory() else { return false }
+        field = nil
+        if store.inventoryPreview != nil {
+            inventoryShortcutReady = true
+            if case .inventoryShortcutSetup? = presentation { presentation = nil }
         }
+        if shortcutInventory {
+            selectedInventoryApps.formIntersection(store.inventoryPreview?.map(\.bundleId) ?? [])
+        } else {
+            selectedInventoryApps = []
+        }
+        shortcutInventory = true
+        page = .add
+        return true
+    }
+
+    private var inventoryShortcutSetup: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("scan-shortcut-setup-intro")
+                    Text("scan-shortcut-step-one")
+                    Text(verbatim: InventoryShortcut.name).textSelection(.enabled)
+                    Text("scan-shortcut-step-two")
+                    Text("scan-shortcut-step-three")
+                    Text(verbatim: "Name | Bundle ID | Version").font(.callout.monospaced())
+                    Text("scan-shortcut-step-four")
+                }
+                Button("scan-shortcut-open-app") {
+                    if let url = URL(string: "shortcuts://") { openURL(url) }
+                }
+                Button("scan-shortcut-try", action: runInventoryShortcut)
+                if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
+            }
+            .navigationTitle("scan-shortcut-setup")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("done") { presentation = nil }
+                }
+            }
+        }
+    }
+
+    private func runInventoryShortcut() {
+        guard let url = InventoryShortcut.runURL else { return }
+        field = nil
+        openURL(url) { accepted in shortcutOpenFailed = !accepted }
+    }
+
+    #if IPA_WATCH_DIRECT_SCAN
+    @ViewBuilder
+    private var devicePairingStatus: some View {
+        if let code = devicePairing.code {
+            Text(code).font(.title.monospacedDigit())
+                .environment(\.layoutDirection, .leftToRight)
+                .privacySensitive()
+        } else if devicePairing.running {
+            ProgressView()
+        }
+        if let message = devicePairing.message {
+            Text(LocalizedStringKey(message)).font(.footnote).foregroundStyle(.secondary)
+        } else if DirectInventory.hasPairing {
+            Text("pairing-complete").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private func requestDirectInventory() {
+        guard !scanningDirectInventory, !waitingForMobileInventory else { return }
+        directInventoryError = nil
+        if directInventoryNetwork == .cellular {
+            offeringMobileInventory = true
+        } else {
+            Task { await scanDeviceInventory() }
+        }
+    }
+
+    private func resumeMobileInventoryWhenReady() {
+        guard waitingForMobileInventory, automaticallyResumeMobileInventory, scenePhase == .active,
+              directInventoryNetwork == .other || directInventoryNetwork == .wiFi else { return }
+        waitingForMobileInventory = false
+        Task { await scanDeviceInventory(mobileMode: true) }
+    }
+
+    @ViewBuilder
+    private var mobileInventoryInstructions: some View {
+        if waitingForMobileInventory {
+            Text("direct-scan-mobile-wait").font(.caption).foregroundStyle(.secondary)
+            Button("direct-scan-mobile-retry") {
+                waitingForMobileInventory = false
+                Task { await scanDeviceInventory(mobileMode: true) }
+            }.buttonStyle(.borderless)
+            Button("version-cancel", role: .cancel) { waitingForMobileInventory = false }
+                .buttonStyle(.borderless)
+        } else if directInventoryError == DirectInventoryError.connection.rawValue && directInventoryNetwork != .wiFi {
+            Button("direct-scan-mobile-title") { offeringMobileInventory = true }
+                .buttonStyle(.borderless)
+        } else if completedMobileInventory && directInventoryNetwork == .other {
+            Text("direct-scan-mobile-online").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func importDirectPairing(_ url: URL) async {
         do {
-            let file = try await downloadIPA(asset)
-            store.recordVersionForInstallation(version, for: appID, snapshot: snapshot, promptOnReturn: true)
-            presentation = .shareIPA(file)
+            try await Task.detached(priority: .userInitiated) { try DirectInventory.importPairing(url) }.value
+            requestDirectInventory()
+        } catch {
+            directInventoryError = "direct-scan-invalid-pairing"
         }
-        catch { store.notice = "download-failed" }
+    }
+
+    private func scanDeviceInventory(mobileMode: Bool = false) async {
+        guard !scanningDirectInventory else { return }
+        scanningDirectInventory = true
+        directInventoryError = nil
+        defer { scanningDirectInventory = false }
+        do {
+            let records = try await Task.detached(priority: .userInitiated) { try DirectInventory.scan() }.value
+            if directInventory && store.inventoryPreview != nil {
+                selectedInventoryApps.formIntersection(records.map(\.bundleId))
+            } else {
+                selectedInventoryApps = []
+            }
+            shortcutInventory = false
+            directInventory = true
+            completedMobileInventory = mobileMode
+            store.setDirectInventoryPreview(records)
+            page = .add
+        } catch {
+            directInventoryError = (error as? DirectInventoryError)?.rawValue ?? "direct-scan-connection"
+        }
+    }
+    #endif
+
+    private func storeSourceHandoff(_ asset: Release.Asset, appID: String, installer: SigningInstaller) async -> URL? {
+        guard let app = store.apps.first(where: { $0.id == appID }),
+              app.kind == .source, app.sourceMissing != true, let catalog = app.sourceURL,
+              let bundleID = app.bundleId,
+              installer.needsLocalIPA(for: asset, bundleID: bundleID) else { return nil }
+        let cached = app.release?.verifiedPackage
+        let package: VerifiedPackage?
+        if cached?.assetURL == asset.url {
+            package = cached
+        } else {
+            package = await store.verifyInstallPackage(asset, for: appID)
+        }
+        guard let package, bundleID.caseInsensitiveCompare(package.bundleID) == .orderedSame else { return nil }
+        return installer.sourceLink(for: catalog)
+    }
+
+    private func startDownload(_ asset: Release.Asset, appID: String, using installer: SigningInstaller) {
+        guard downloadTasks[asset.url] == nil else { return }
+        downloadErrors[asset.url] = nil
+        downloadProgress[asset.url] = (0, 0)
+        downloadTasks[asset.url] = Task {
+            defer {
+                downloadTasks[asset.url] = nil
+                downloadProgress[asset.url] = nil
+            }
+            if (installer == .sideStore || installer == .altStore), isAppIPA(asset.name) {
+                let sourceLink = await storeSourceHandoff(asset, appID: appID, installer: installer)
+                guard !Task.isCancelled else { return }
+                if let link = sourceLink ?? installer.link(for: asset.url),
+                   await UIApplication.shared.open(link) { return }
+            }
+            if installer == .feather, let package = await store.verifyInstallPackage(asset, for: appID),
+               !Task.isCancelled, let link = installer.handoff(for: asset, verified: package),
+               await UIApplication.shared.open(link) {
+                store.recordVerifiedInstallation(package, for: appID)
+                return
+            }
+            do {
+                let file = try await downloadIPA(asset) { received, total in
+                    Task { @MainActor in
+                        guard downloadTasks[asset.url] != nil else { return }
+                        downloadProgress[asset.url] = (received, total)
+                    }
+                }
+                try Task.checkCancellation()
+                _ = await store.verifyDownloadedPackage(file, asset: asset, for: appID)
+                try Task.checkCancellation()
+                presentation = .shareIPA(file)
+            } catch {
+                if !Task.isCancelled {
+                    let message = error is ImportError ? WatchLanguage.text("download-invalid-file") : error.localizedDescription
+                    downloadErrors[asset.url] = (message, installer)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func ipaTransferStatus(_ asset: Release.Asset, appID: String) -> some View {
+        if let progress = downloadProgress[asset.url] {
+            VStack(alignment: .leading, spacing: 5) {
+                if progress.total > 0 {
+                    ProgressView(value: min(Double(progress.received) / Double(progress.total), 1)) {
+                        Text("downloading-ipa")
+                    }
+                } else {
+                    ProgressView { Text("downloading-ipa") }
+                }
+                Text(ByteCountFormatter.string(fromByteCount: progress.received, countStyle: .file))
+                    .font(.caption.monospacedDigit())
+                Button("version-cancel") { downloadTasks[asset.url]?.cancel() }.buttonStyle(.borderless)
+            }
+        } else if let error = downloadErrors[asset.url] {
+            Text(error.message).font(.caption).foregroundStyle(.secondary)
+            Button("retry-source") { startDownload(asset, appID: appID, using: error.installer) }
+                .buttonStyle(.borderless)
+        }
+    }
+
+}
+
+private struct MyAppFolder: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var appIDs: Set<String> = []
+}
+
+private struct SnowBackground: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion || scenePhase != .active)) { timeline in
+            let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: 24) / 24
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let height = geometry.size.height
+                ZStack {
+                    LinearGradient(colors: [Color(red: 0.016, green: 0.063, blue: 0.122),
+                                            Color(red: 0.035, green: 0.145, blue: 0.271),
+                                            Color(red: 0.051, green: 0.192, blue: 0.341)],
+                                   startPoint: .top, endPoint: .bottom)
+                    Circle()
+                        .fill(Color(red: 0.965, green: 0.984, blue: 1))
+                        .overlay {
+                            Circle().fill(Color(red: 0.843, green: 0.910, blue: 0.980).opacity(0.55))
+                                .frame(width: width * 0.035, height: width * 0.035)
+                                .offset(x: -width * 0.035, y: -width * 0.018)
+                        }
+                        .frame(width: width * 0.20, height: width * 0.20)
+                        .position(x: width * 0.77, y: height * 0.13)
+                        .accessibilityHidden(true)
+                    Canvas { context, size in
+                        let ground = size.height * 0.86
+                        var groundPath = Path()
+                        groundPath.addRect(CGRect(x: 0, y: ground, width: size.width, height: size.height - ground))
+                        context.fill(groundPath, with: .color(Color(red: 0.012, green: 0.059, blue: 0.118)))
+                        for index in 0..<6 {
+                            let center = size.width * (0.08 + Double(index) * 0.17)
+                            let treeHeight = size.height * (0.08 + Double(index % 3) * 0.03)
+                            var tree = Path()
+                            tree.move(to: CGPoint(x: center, y: ground - treeHeight))
+                            tree.addLine(to: CGPoint(x: center - treeHeight * 0.34, y: ground))
+                            tree.addLine(to: CGPoint(x: center + treeHeight * 0.34, y: ground))
+                            tree.closeSubpath()
+                            context.fill(tree, with: .color(Color(red: 0.012, green: 0.059, blue: 0.118)))
+                        }
+                        for index in 0..<38 {
+                            let seed = Double(index)
+                            let x = size.width * (seed * 0.6180339887).truncatingRemainder(dividingBy: 1)
+                            let y = size.height * ((phase + seed * 0.137).truncatingRemainder(dividingBy: 1))
+                            let radius = 0.8 + (seed * 0.37).truncatingRemainder(dividingBy: 1.4)
+                            let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.55)))
+                        }
+                    }
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
-private enum AuroraPalette: String, CaseIterable {
-    case aurora, orange, cyan, black
+// LighthouseBackground lives in LighthouseBackground.swift as a shared root background.
 
+extension AuroraPalette {
     var accent: Color {
         switch self {
         case .aurora, .cyan: return Color(red: 0.36, green: 0.78, blue: 1)
+        case .snow: return Color(red: 0.66, green: 0.84, blue: 1)
         case .orange: return Color(red: 1, green: 0.61, blue: 0.32)
         case .black: return Color(white: 0.85)
+        case .lighthouse: return Color(red: 1.0, green: 0.85, blue: 0.35)
         }
     }
 
     var secondary: Color {
         switch self {
         case .aurora: return Color(red: 0.66, green: 0.36, blue: 1)
+        case .snow: return Color(red: 0.85, green: 0.94, blue: 1)
         case .orange: return Color(red: 0.90, green: 0.31, blue: 0.13)
         case .cyan: return Color(red: 0.10, green: 0.66, blue: 0.70)
         case .black: return Color(white: 0.36)
+        case .lighthouse: return Color(red: 0.45, green: 0.65, blue: 0.85)
         }
     }
 
     var topGlow: Color {
-        self == .aurora ? Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65) : accent.opacity(0.23)
+        switch self {
+        case .aurora: return Color(red: 0.12, green: 0.35, blue: 0.52).opacity(0.65)
+        case .snow: return Color(red: 0.32, green: 0.55, blue: 0.85).opacity(0.40)
+        case .lighthouse: return Color(red: 0.25, green: 0.45, blue: 0.65).opacity(0.55)
+        default: return accent.opacity(0.23)
+        }
     }
     var bottomGlow: Color {
-        self == .aurora ? Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48) : secondary.opacity(0.32)
+        switch self {
+        case .aurora: return Color(red: 0.39, green: 0.16, blue: 0.61).opacity(0.48)
+        case .snow: return Color(red: 0.08, green: 0.32, blue: 0.52).opacity(0.42)
+        case .lighthouse: return Color(red: 0.15, green: 0.25, blue: 0.40).opacity(0.50)
+        default: return secondary.opacity(0.32)
+        }
     }
-    var highlight: Color { self == .aurora ? Color(red: 0.24, green: 0.90, blue: 0.55) : accent }
-    var base: Color { self == .black ? Color(white: 0.025) : Color(red: 0.025, green: 0.042, blue: 0.09) }
-    var card: Color { self == .black ? Color(white: 0.11) : Color(red: 0.09, green: 0.12, blue: 0.21) }
-    var bar: Color { self == .black ? Color(white: 0.08) : Color(red: 0.06, green: 0.08, blue: 0.15) }
+    var highlight: Color {
+        switch self {
+        case .aurora: return Color(red: 0.24, green: 0.90, blue: 0.55)
+        case .snow: return Color(red: 0.92, green: 0.97, blue: 1)
+        case .lighthouse: return Color(red: 1.0, green: 0.95, blue: 0.60)
+        default: return accent
+        }
+    }
+    var base: Color {
+        switch self {
+        case .snow: return Color(red: 0.031, green: 0.090, blue: 0.180)
+        case .black: return Color(white: 0.025)
+        case .lighthouse: return Color(red: 0.02, green: 0.035, blue: 0.06)
+        default: return Color(red: 0.025, green: 0.042, blue: 0.09)
+        }
+    }
+    var card: Color {
+        switch self {
+        case .snow: return Color(red: 0.059, green: 0.145, blue: 0.259)
+        case .black: return Color(white: 0.11)
+        case .lighthouse: return Color(red: 0.04, green: 0.07, blue: 0.11)
+        default: return Color(red: 0.09, green: 0.12, blue: 0.21)
+        }
+    }
+    var bar: Color {
+        switch self {
+        case .snow: return Color(red: 0.043, green: 0.114, blue: 0.212)
+        case .black: return Color(white: 0.08)
+        case .lighthouse: return Color(red: 0.03, green: 0.055, blue: 0.09)
+        default: return Color(red: 0.06, green: 0.08, blue: 0.15)
+        }
+    }
 }
 
 private struct AuroraBackground: View {
@@ -1127,19 +3360,28 @@ private struct AuroraBackground: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-
     var body: some View {
+        // Always paint the color wash independently of the animated ribbons.
+        // It stays visible if iOS pauses the timeline or motion is reduced.
+        ZStack {
+            LinearGradient(colors: [palette.base, palette.bar, palette.base],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [palette.topGlow, .clear], center: .topTrailing,
+                           startRadius: 30, endRadius: 580)
+            RadialGradient(colors: [palette.bottomGlow, .clear], center: .bottomLeading,
+                           startRadius: 30, endRadius: 580)
+            ribbons
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var ribbons: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active)) { timeline in
             let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: 24) * 2 * Double.pi / 24
             ZStack {
-                palette.base
-                RadialGradient(colors: [palette.topGlow, .clear],
-                               center: UnitPoint(x: 0.86 + 0.12 * sin(phase), y: 0.12 + 0.10 * cos(phase)),
-                               startRadius: 15, endRadius: 420)
-                RadialGradient(colors: [palette.bottomGlow, .clear],
-                               center: UnitPoint(x: 0.14 - 0.10 * sin(phase), y: 0.84 - 0.10 * cos(phase)),
-                               startRadius: 12, endRadius: 360)
                 RadialGradient(colors: [palette.highlight.opacity(0.20 + 0.14 * sin(phase)), .clear],
                                center: UnitPoint(x: 0.48 + 0.22 * sin(phase), y: 0.34 + 0.18 * cos(phase)),
                                startRadius: 8, endRadius: 390)
@@ -1211,9 +3453,14 @@ private struct AppIcon: View {
             RoundedRectangle(cornerRadius: 10).fill(Color.accentColor)
             Text(String(app.displayName.prefix(2)).uppercased())
                 .font(.caption.bold()).foregroundStyle(.white)
+            // Publisher catalog entry com.xitrix.iTorrent2 (XITRIX/iTorrent).
+            if app.bundleId?.lowercased() == "com.xitrix.itorrent2" ||
+                (app.bundleId == nil && app.repo.lowercased() == "xitrix/itorrent") {
+                Image("ITorrentIcon").resizable().scaledToFill()
+            }
             if let data = app.iconData, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else if let url = app.iconURL, publicURL(url.absoluteString) != nil {
+            } else if let url = app.displayIconURL, publicURL(url.absoluteString) != nil {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
                 }
@@ -1248,6 +3495,141 @@ private struct WatchBackup: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct InstalledVersionDraft {
+    let appID: String
+    let tracksTweak: Bool
+    var version: String
+    var build: String
+    var tweak: String
+    var tweakBuild: String
+}
+
+private struct InstalledVersionEditor: View {
+    let app: TrackedApp
+    let saved: Bool
+    let edit: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: edit, label: {
+                let version = app.installedVersionLabel
+                let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("edit")
+                    if !version.isEmpty {
+                        Text(build.map { version + " (" + $0 + ")" } ?? version)
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text(LocalizedStringKey(app.isInstalled ? "installed-unknown" : "installed-version-help"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }).buttonStyle(.borderless)
+                .accessibilityIdentifier("ipa-watch-edit-version")
+            if saved {
+                Text("version-saved").font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-version-saved")
+            }
+        }
+
+    }
+}
+
+private struct InstalledVersionForm: View {
+    let tracksTweak: Bool
+    let save: (String, String, String, String) -> String?
+    let onSaved: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: InstalledVersionDraft
+    @State private var error: String?
+    @FocusState private var focused: String?
+
+    init(initial: InstalledVersionDraft, tracksTweak: Bool,
+         save: @escaping (String, String, String, String) -> String?, onSaved: @escaping () -> Void) {
+        _draft = State(initialValue: initial)
+        self.tracksTweak = tracksTweak
+        self.save = save
+        self.onSaved = onSaved
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    editorField(tracksTweak ? "base-installed" : "installed", text: $draft.version)
+                    editorField("installed-build", text: $draft.build)
+                    if tracksTweak {
+                        editorField("tweak-installed", text: $draft.tweak)
+                        editorField("tweak-build", text: $draft.tweakBuild)
+                    }
+                    if let error {
+                        Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
+                            .accessibilityIdentifier("ipa-watch-version-error")
+                    }
+                }.padding()
+            }
+            .navigationTitle(Text("edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("version-cancel", role: .cancel) {
+                        focused = nil
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("version-save") { commit() }
+                }
+            }
+        }
+        .interactiveDismissDisabled()
+    }
+
+    private func editorField(_ label: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(LocalizedStringKey(label)).font(.caption).foregroundStyle(.secondary)
+            HStack {
+                TextField(LocalizedStringKey(label), text: text)
+                    .accessibilityIdentifier("ipa-watch-version-field-" + label)
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .environment(\.layoutDirection, .leftToRight)
+                    .focused($focused, equals: label)
+                    .submitLabel(.done)
+                    .onSubmit(commit)
+                Button {
+                    text.wrappedValue = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .opacity(text.wrappedValue.isEmpty ? 0 : 1)
+                .disabled(text.wrappedValue.isEmpty)
+                .accessibilityHidden(text.wrappedValue.isEmpty)
+                .accessibilityLabel(Text("version-clear-field"))
+                .accessibilityIdentifier("ipa-watch-version-clear-" + label)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func commit() {
+        if let reason = save(draft.version, draft.build, draft.tweak, draft.tweakBuild) {
+            error = reason
+            return
+        }
+        focused = nil
+        onSaved()
+        dismiss()
     }
 }
 

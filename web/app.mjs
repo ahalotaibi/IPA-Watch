@@ -1,13 +1,48 @@
 import { isAppStoreURL } from './website.mjs';
-import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak,
-  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
+import { buildNumber, isInstalled, installationStatus, mergeInventory, normalizeInstalled, releaseVersions, tracksTweak, isITorrentRepository, verifyITorrentRelease,
+  sourceVariant, inMyApps, catalogGroup, canTrack, installationMatch, readInventory, removeCatalog, replaceUpdateSource, unlinkUpdateSource, recordConfirmedInstallation } from './inventory.mjs';
 import { repository, githubURL, versionParts } from './core.mjs';
 import { channels, matchesChannel, ReleaseClient } from './releases.mjs';
-import { appKey, appName, bulkRepositories, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
+import { appKey, appName, bulkRepositories, bulkSourceURLs, isAppIPA, normalizeSource, publicURL, SourceClient } from './imports.mjs';
+import { CatalogError, readCatalog, readCatalogFile } from './catalogs.mjs';
 import { inspectIPA } from './ipa.mjs';
-import { SourceDiscovery } from './discovery.mjs';
-import { commitHash } from './nightly.mjs';
+import { SourceDiscovery, verifiedAutomaticSource } from './discovery.mjs';
+import { commitHash, isCombinedLiveContainer, verifyCombinedNightly } from './nightly.mjs';
 import { WebsiteClient } from './website.mjs';
+import { applyFolderEdit, folderDuplicateNames, folderPickerApps, groupFolderApps, pruneFolderApps, removeFolder } from './folders.mjs';
+import { translations } from './translations.mjs';
+import { aboutWords, folderWords } from './string-tables.mjs';
+import { appVersionDisplay } from './version.mjs';
+
+const languages = new Set(['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur']);
+const rtlLanguages = new Set(['ar', 'ur']);
+const themes = new Set(['aurora', 'snow', 'lighthouse', 'orange', 'cyan', 'black']);
+const retiredThemes = new Set(['midnight-halo', 'neon-pulse', 'neon-horizon', 'sunset', 'cyberpunk', 'neonNightRoad']);
+function normalizeTheme(value) {
+  if (themes.has(value)) return value;
+  if (retiredThemes.has(value)) return 'aurora';
+  return 'aurora';
+}
+const extras = {
+  en: {
+    language: 'Language', editSource: 'Edit Source', needsSetup: 'Needs setup', githubAuthenticated: 'GitHub authenticated',
+    requestsRemaining: 'requests remaining', checkingProgress: 'Checking {current} of {total} apps',
+    checkedProgress: 'Checked {current} apps · {total} updates', checkSuccessCount: 'Successful checks: {count}',
+    checkAvailableCount: 'Available updates: {count}', checkFailedCount: 'Could not verify: {count}',
+    sourceChannel: 'Provided by source', retryCheck: 'Retry', sourceProgramCount: '{count} apps in this catalog',
+    iTorrentUnverified: 'The iTorrent release could not be matched to the official catalog. Check the source and app variant, then retry.',
+    bulkSourceURLs: 'Catalog URLs, one per line', bulkSourceAdd: 'Import catalogs', bulkSourceResult: 'Catalog import results'
+  },
+  ar: {
+    language: 'اللغة', editSource: 'عدّل المصدر', needsSetup: 'يحتاج تجهيز', githubAuthenticated: 'تم التحقق من GitHub',
+    requestsRemaining: 'طلب متبقي', checkingProgress: 'جاري فحص {current} من {total} تطبيق',
+    checkedProgress: 'تم فحص {current} تطبيق · {total} تحديث', checkSuccessCount: 'عمليات الفحص الناجحة: {count}',
+    checkAvailableCount: 'التحديثات المتاحة: {count}', checkFailedCount: 'تعذّر التحقق: {count}',
+    sourceChannel: 'يحددها المصدر', retryCheck: 'أعد الفحص', sourceProgramCount: '{count} تطبيق في هذا الكتالوج',
+    iTorrentUnverified: 'تعذّرت مطابقة إصدار iTorrent مع الكتالوج الرسمي. تأكد من المصدر ونسخة التطبيق وأعد الفحص.',
+    bulkSourceURLs: 'روابط الكتالوجات، رابط في كل سطر', bulkSourceAdd: 'استيراد الكتالوجات', bulkSourceResult: 'نتائج استيراد الكتالوجات'
+  }
+};
 
 const words = {
   en: { intro: 'Track stable GitHub releases for the iOS apps you sideload.', repo: 'GitHub repository',
@@ -23,7 +58,7 @@ const words = {
     update: 'Update available', current: 'Up to date', ahead: 'Installed version is newer',
     unknown: 'Version comparison unavailable', latest: 'Latest release', checking: 'Checking…',
     unchecked: 'Ready to check', checked: 'Last successful check', open: 'Open release',
-    settings: 'GitHub settings', token: 'Personal access token (optional)', tokenSave: 'Use token', tokenRemove: 'Clear token',
+    settings: 'Settings', token: 'Personal access token (optional)', tokenSave: 'Use token', tokenRemove: 'Clear token',
     tokenHelp: 'Use a read-only GitHub token. It stays in this page’s memory until you close or reload it.',
     tokenSet: 'Using a GitHub token.', tokenUnset: 'Using GitHub without a token.',
     tokenHTTPS: 'A secure HTTPS connection is required to use a token.',
@@ -34,11 +69,18 @@ const words = {
     stable: 'Stable', beta: 'Beta', nightly: 'Nightly',
     imports: 'Import apps', bulk: 'GitHub repositories, one per line', bulkAdd: 'Import repositories',
     source: 'AltStore or SideStore source URL', sourceAdd: 'Import source', json: 'Import a source JSON file',
+    addSource: '+ Add Source', addSourceTitle: 'Add a source', addSourceURL: 'Source catalog URL',
+    addSourceFile: 'Or choose a source JSON file', previewSource: 'Preview source', saveSource: 'Save source',
+    sourceName: 'Source name', sourceSaved: 'Source saved. Its apps are listed under Sources; none were added to My Apps.',
+    sourceOnly: 'This source is saved. Its apps could not be read as update links.',
+    sourceTooLarge: 'This source is too large. IPA Watch can read catalogs up to 8 MB and 500 apps.',
+    sourceFormat: 'This link did not return a readable AltStore or SideStore source.',
+    sourceConnection: 'Could not reach this source. Check the address or your connection.',
     ipa: 'Import IPA files', shareFile: 'Choose a downloaded IPA to share', share: 'Share',
     all: 'All apps', updates: 'Updates', noUpdates: 'No updates found for apps with an installed version.',
     sourceInvalid: 'The source is invalid or too large.', sourceUnavailable: 'Could not read the source URL. Try importing its JSON file.',
     ipaInvalid: 'Could not read the IPA metadata.', imported: 'Import finished', importFailed: 'Could not import',
-    duplicateImport: 'No new apps to import.', noSource: 'Add a GitHub repository to check this app for updates.',
+    duplicateImport: 'No new apps to import.', noSource: 'Add a source to check this app for updates.',
     bundleMismatch: 'That repository is already linked to a different bundle ID.',
     sourceFile: 'Source snapshot. Import its URL to check for new versions.', importedVersion: 'IPA version',
     useInstalled: 'Use as installed version', linkRepository: 'Link repository', download: 'Download',
@@ -76,7 +118,7 @@ const words = {
     update: 'يتوفر تحديث', current: 'محدّث', ahead: 'الإصدار المثبّت أحدث',
     unknown: 'تعذّرت مقارنة الإصدارين', latest: 'آخر إصدار', checking: 'جارٍ الفحص…',
     unchecked: 'جاهز للفحص', checked: 'آخر فحص ناجح', open: 'افتح الإصدار',
-    settings: 'إعدادات GitHub', token: 'رمز الوصول الشخصي (اختياري)', tokenSave: 'استخدم الرمز', tokenRemove: 'امسح الرمز',
+    settings: 'الإعدادات', token: 'رمز الوصول الشخصي (اختياري)', tokenSave: 'استخدم الرمز', tokenRemove: 'امسح الرمز',
     tokenHelp: 'استخدم رمز GitHub للقراءة فقط. يبقى الرمز في ذاكرة الصفحة حتى تغلقها أو تعيد تحميلها.',
     tokenSet: 'يُستخدم رمز وصول GitHub.', tokenUnset: 'يُستخدم GitHub بدون رمز وصول.',
     tokenHTTPS: 'استخدام رمز الوصول يتطلب اتصال HTTPS آمناً.',
@@ -87,11 +129,18 @@ const words = {
     stable: 'مستقر', beta: 'تجريبي', nightly: 'ليلي',
     imports: 'استيراد التطبيقات', bulk: 'مستودعات GitHub، مستودع في كل سطر', bulkAdd: 'استورد المستودعات',
     source: 'رابط مصدر AltStore أو SideStore', sourceAdd: 'استورد المصدر', json: 'استورد ملف JSON للمصدر',
+    addSource: '+ إضافة مصدر', addSourceTitle: 'إضافة مصدر', addSourceURL: 'رابط كتالوج المصدر',
+    addSourceFile: 'أو اختر ملف JSON للمصدر', previewSource: 'معاينة المصدر', saveSource: 'حفظ المصدر',
+    sourceName: 'اسم المصدر', sourceSaved: 'تم حفظ المصدر. تطبيقاته ظاهرة في «المصادر» وما أضيف أي منها إلى «تطبيقاتي».',
+    sourceOnly: 'تم حفظ المصدر، لكن ما قدرنا نقرأ تطبيقاته كروابط تحديث.',
+    sourceTooLarge: 'هذا المصدر كبير جدًا. يستطيع IPA Watch قراءة كتالوجات حتى 8 ميجابايت و500 تطبيق.',
+    sourceFormat: 'هذا الرابط ما رجّع ملف مصدر AltStore أو SideStore صالح.',
+    sourceConnection: 'تعذّر الوصول إلى هذا المصدر. تأكّد من الرابط أو اتصالك.',
     ipa: 'استورد ملفات IPA', shareFile: 'اختر ملف IPA منزّلاً للمشاركة', share: 'مشاركة',
     all: 'كل التطبيقات', updates: 'التحديثات', noUpdates: 'لا توجد تحديثات مكتشفة للتطبيقات التي لها إصدار مثبّت.',
     sourceInvalid: 'المصدر غير صالح أو حجمه كبير.', sourceUnavailable: 'تعذّرت قراءة الرابط. جرّب استيراد ملف JSON للمصدر.',
     ipaInvalid: 'تعذّرت قراءة معلومات ملف IPA.', imported: 'اكتمل الاستيراد', importFailed: 'تعذّر استيراد',
-    duplicateImport: 'لا توجد تطبيقات جديدة للاستيراد.', noSource: 'أضف مستودع GitHub لفحص تحديثات هذا التطبيق.',
+    duplicateImport: 'لا توجد تطبيقات جديدة للاستيراد.', noSource: 'أضف مصدرًا لفحص تحديثات هذا التطبيق.',
     bundleMismatch: 'هذا المستودع مرتبط بالفعل بمعرّف تطبيق مختلف.',
     sourceFile: 'نسخة من ملف المصدر. استورد رابط المصدر لفحص الإصدارات الجديدة.', importedVersion: 'إصدار ملف IPA',
     useInstalled: 'استخدمه كإصدار مثبّت', linkRepository: 'اربط المستودع', download: 'تنزيل',
@@ -117,13 +166,109 @@ const words = {
     websiteUnknown: 'تعذّر التحقق من آخر إصدار من هذا المصدر.',
     websiteNoDownload: 'لم يُعثر على رابط تنزيل IPA.', websiteOpen: 'افتح المصدر' }
 };
+const combinedErrors = {
+  en: { combinedAssetMissing: 'The official Nightly release has no combined IPA.', combinedIdentityMismatch: 'The IPA does not contain the expected LiveContainer and SideStore bundle IDs.', combinedMetadataMissing: 'The combined IPA is missing a version or build.', combinedBrowserBlocked: 'GitHub blocks reading the IPA in this browser. Download and import the official combined Nightly IPA, then validate again.' },
+  ar: { combinedAssetMissing: 'إصدار Nightly الرسمي ما فيه ملف IPA مدمج.', combinedIdentityMismatch: 'معرّفات LiveContainer وSideStore داخل الملف ما تطابق النسخة المطلوبة.', combinedMetadataMissing: 'الإصدار أو رقم البناء ناقص في الملف المدمج.', combinedBrowserBlocked: 'GitHub يمنع المتصفح من قراءة الملف. نزّل ملف Nightly المدمج الرسمي واستورده، ثم أعد التحقق.' }
+};
 
 const byId = id => document.getElementById(id);
 let language = 'en', items = [], notice = '', checkingAll = false;
 let batchStatus, lastSuccess = 0, tokenQuota, tokenError, testingToken = false;
 let originFilter = 'all';
 let page = 'home', searchName = '', installer = '', theme = 'aurora', preview = null, backupStatus = '';
+let sourceBulkReport = [];
 const openCatalogs = new Set();
+const expandedFolders = new Set();
+let folderRenameOnly = false;
+const folderStorage = 'ipa-watch-app-folders';
+const sourceStorage = 'ipa-watch-sources';
+let savedSources = [];
+let addingSource = false;
+let sourceLoading = false;
+let sourceDraft = null;
+let sourceError = '';
+const folderGroupNames = [
+  ['suggested-featured', ["Andarium", "TubeHaus"]],
+  ['suggested-tools', ['WQFiles', 'WQ Toolkit', 'Regitela', 'StikDebug', 'StikPair', 'GestaltX', 'iCTRL', 'rootshell', 'iPadn', 'Minis', 'iSH', 'iTorrent']],
+  ['suggested-signing', ['SideStore', 'Feather', 'SideInstaller', 'LiveContainer', 'ryP0', 'LCSign', 'Zeus', 'ESign Reborn', 'Husk']],
+  ['suggested-social', ['ASJTok', 'BHTikTok', 'BHInstagram', 'BHTwitter', 'RyukGram', 'RyukGram (Duplicate)']],
+  ['suggested-entertainment', ['Stremio', 'MovieBoxPro', 'CarCanvas', 'Carlizu', 'CastCar', 'CarScreen', 'APTV', 'Nuvio', 'VidGrab', 'Mori']]
+];
+const folderText = key => (folderWords[language] ?? folderWords.en)[key];
+const aboutText = key => (aboutWords[language] ?? aboutWords.en)[key];
+const suggestedReferences = new Map([
+  ['MovieBoxPro', ['Website', 'https://www.movieboxpro.app/ipa']],
+  ['Carlizu', ['App Store', 'https://apps.apple.com/app/id6818243651']],
+  ['CastCar', ['App Store', 'https://apps.apple.com/app/id6834363699']],
+  ['CarScreen', ['App Store', 'https://apps.apple.com/app/id6824029240']],
+  ['APTV', ['Website', 'https://aptv.app/']]
+]);
+function renderSuggestedReferences() {
+  const section = byId('suggested-references');
+  section.replaceChildren();
+  const labels = language === 'ar'
+    ? ['مميّزة', 'أدوات', 'الترفيه والسيارة']
+    : ['Featured', 'Tools', 'Entertainment & Car'];
+  for (const [index, key] of ['suggested-featured', 'suggested-tools', 'suggested-entertainment'].entries()) {
+    const apps = folderGroupNames.find(([group]) => group === key)?.[1] ?? [];
+    const details = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = labels[index];
+    const list = document.createElement('ul');
+    for (const name of apps) {
+      const row = document.createElement('li');
+      row.textContent = name === 'WQFiles' ? 'WQ Files' : name;
+      const reference = suggestedReferences.get(name);
+      const betaReference = name === 'CarScreen' ? ['TestFlight', 'https://testflight.apple.com/join/qhSC25jc'] : null;
+      for (const [label, href] of [reference, betaReference].filter(Boolean)) {
+        const link = document.createElement('a');
+        link.href = href;
+        link.textContent = label;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append(' · ', link);
+      }
+      list.append(row);
+    }
+    details.append(title, list);
+    section.append(details);
+  }
+}
+
+// One root-owned Lighthouse backdrop. The still frame stays visible until the
+// video can actually play, and under Reduce Motion the video is never started.
+const lighthouseScene = document.querySelector('.lighthouse-scene');
+const lighthouseVideo = document.querySelector('.lighthouse-video');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+if (lighthouseScene && lighthouseVideo) {
+  lighthouseVideo.addEventListener('playing', () => lighthouseScene.classList.add('playing'));
+  lighthouseVideo.addEventListener('pause', () => lighthouseScene.classList.remove('playing'));
+}
+function syncLighthouse() {
+  if (!lighthouseScene || !lighthouseVideo) return;
+  const active = theme === 'lighthouse' && !reducedMotion.matches && !document.hidden;
+  if (!active) {
+    lighthouseVideo.pause();
+    lighthouseScene.classList.remove('playing');
+    return;
+  }
+  if (!lighthouseVideo.getAttribute('src')) lighthouseVideo.src = './lighthouse-loop.mp4';
+  if (!lighthouseVideo.paused) return;
+  const started = lighthouseVideo.play();
+  if (started?.catch) started.catch(() => lighthouseScene.classList.remove('playing'));
+}
+let appFolders = [];
+let editingFolder = null;
+try {
+  const saved = JSON.parse(localStorage.getItem(folderStorage) ?? '[]');
+  if (Array.isArray(saved)) appFolders = saved.filter(folder => typeof folder?.id === 'string' &&
+    typeof folder.name === 'string' && Array.isArray(folder.appKeys));
+} catch { /* Use the ungrouped list when there is no readable folder state. */ }
+try {
+  const saved = JSON.parse(localStorage.getItem(sourceStorage) ?? '[]');
+  if (Array.isArray(saved)) savedSources = saved.filter(source => typeof source?.id === 'string' &&
+    typeof source.name === 'string' && Number.isFinite(source.count));
+} catch { /* Keep the sources that were readable. */ }
 let catalogNotice = '';
 let importResult, importing = false, appList = 'installed', automatic = true, lastAutomatic = 0, websiteMode = false;
 let shareFile;
@@ -133,15 +278,18 @@ const sourceClient = new SourceClient();
 const websiteClient = new WebsiteClient();
 const discovery = new SourceDiscovery({ catalogs: sourceClient, websites: websiteClient, releases: client, storage: localStorage });
 const discoveryState = new Map();
-let discoveryApp = null;
+let discoveryApp = null, manualSourceDraft = null, inventoryDraft = [];
 let discoveryQueue = Promise.resolve();
 const tokenAllowed = window.isSecureContext && window.location.protocol === 'https:';
 let anonymousReset = 0;
 let resetTimer;
 try {
   installer = localStorage.getItem('ipa-watch-signer') ?? '';
-  theme = localStorage.getItem('ipa-watch-palette') ?? 'aurora';
-  language = localStorage.getItem('ipa-watch-language') === 'ar' ? 'ar' : 'en';
+  const savedTheme = localStorage.getItem('ipa-watch-palette') ?? 'aurora';
+  theme = normalizeTheme(savedTheme);
+  if (savedTheme && savedTheme !== theme) localStorage.setItem('ipa-watch-palette', theme);
+  const savedLanguage = localStorage.getItem('ipa-watch-language');
+  language = languages.has(savedLanguage) ? savedLanguage : 'en';
   items = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]');
   if (!Array.isArray(items)) items = [];
   let normalized = false;
@@ -153,7 +301,7 @@ try {
     const legacy = !channels.includes(item.channel);
     if (legacy) item.channel = 'stable';
     if (item.provider === 'github' && item.latest?.channel !== item.channel &&
-        !matchesChannel(item.latest?.tag, item.channel)) item.latest = null;
+        !matchesChannel(item.latest?.tag, item.channel, undefined, '', item.repo)) item.latest = null;
     if (item.provider === 'github' && item.feed?.channel !== item.channel) item.feed = null;
     if (legacy && !item.latest) item.retry = true;
   }
@@ -168,14 +316,18 @@ try {
 } catch { notice = 'storage'; }
 
 const inventoryWords = {
-  en: { installedApps: 'Installed Apps', availableApps: 'Available Apps', inventoryFile: 'Import installed inventory (JSON)',
+  en: { installedApps: 'Installed Apps', availableApps: 'Available Apps', inventoryFile: 'Scan Installed Apps',
+    inventoryHelp: 'Choose an installed-app list from a trusted USB scan. iOS and the browser cannot scan the phone directly.',
+    trackInventory: 'Track Selected Apps',
     inventoryInvalid: 'Choose a JSON file with a valid installedApps list.', installedUnknown: 'Installed version unknown',
     build: 'Installed build number', confirmUnknown: 'Confirm installed (version unknown)' },
   ar: {
     nightlyUnverified: 'تعذّر التحقق من مقارنة Nightly', installedCommit: 'رمز الكومِت المثبّت (اختياري)',
     buildUnverified: 'الإصدار مطابق — رقم البناء غير مؤكّد', baseInstalled: 'إصدار التطبيق الأساسي المثبّت',
     tweakInstalled: 'إصدار التعديل المثبّت', tweakBuild: 'رقم بناء التعديل المثبّت',
-    latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', installedApps: 'التطبيقات المثبّتة', availableApps: 'التطبيقات المتاحة', inventoryFile: 'استيراد قائمة التطبيقات المثبّتة (JSON)',
+    latestBase: 'أحدث إصدار أساسي', latestTweak: 'أحدث إصدار للتعديل', versionUnknown: 'غير معروف', installedApps: 'التطبيقات المثبّتة', availableApps: 'التطبيقات المتاحة', inventoryFile: 'افحص التطبيقات المثبّتة',
+    inventoryHelp: 'اختر ملف التطبيقات الناتج من فحص USB لجهاز موثوق. الآيفون والمتصفح ما يتيحون الفحص المباشر من داخل IPA Watch.',
+    trackInventory: 'تابع التطبيقات المحددة',
     inventoryInvalid: 'اختر ملف JSON يحتوي على قائمة installedApps صالحة.', installedUnknown: 'الإصدار المثبّت غير معروف',
     build: 'رقم البناء المثبّت', confirmUnknown: 'تأكيد التثبيت (الإصدار غير معروف)' }
 };
@@ -192,9 +344,13 @@ const originLabels = {
     empty: 'ما فيه تطبيقات من هذا المصدر.' }
 };
 const libraryWords = {
-  en: { findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
-    noReliableSource: 'No reliable update source found.', manualSource: 'Enter a source URL or GitHub repository',
+  en: { bulkSourceURLs: 'Catalog URLs, one per line', bulkSourceAdd: 'Import catalogs', bulkSourceResult: 'Catalog import results',
+    bulkSourceSaved: 'Saved catalogs', bulkSourceFailed: 'Failed catalogs', bulkSourceNone: 'No valid catalog URLs.',
+    findSource: 'Find Update Source', findingSource: 'Looking for an update source…',
+    noReliableSource: 'No source could be verified. Try the app’s official website, catalog, App Store link, or direct IPA link.', manualSource: 'Enter a source URL or GitHub repository',
     reviewSource: 'Identity needs review', catalogMatch: 'Matches the app name and publisher metadata',
+    manualEntry: 'Enter Source Manually', sourceHeading: 'Update Source', githubReleaseChannel: 'GitHub release channel', validateSource: 'Validate Source', validatingSource: 'Validating source…',
+    manualSourceFailed: 'This link did not return a matching release. Check the URL and app variant.', saveSource: 'Save',
     changeSource: 'Change Update Source', unlinkSource: 'Unlink update source', unlinkConfirm: 'Unlink this source and keep the app?',
     sourceConflict: 'Could not replace the source. Confirm the app identity and try again.',
     useSource: 'Use this source', confirmSource: 'Confirm this source publishes updates for this exact app.',
@@ -202,13 +358,21 @@ const libraryWords = {
     trackedApp: 'Tracked', removeCatalog: 'Remove source', keepTracked: 'Apps in My Apps will be kept.',
     missingSource: 'Update source is no longer available.', alreadyTracked: 'This app is already tracked.',
     noSources: 'No sources or imported files here.', addCatalog: 'Add entire catalog', search: 'Search apps', details: 'App details', sign: 'Preferred installer',
-    ask: 'Ask each time', palette: 'Theme color', aurora: 'Aurora', orange: 'Orange', cyan: 'Cyan', black: 'Black',
+    ask: 'Ask each time', palette: 'Theme', aurora: 'Aurora', snow: 'Snow', orange: 'Orange', cyan: 'Cyan', black: 'Black', lighthouse: 'Lighthouse',
+    resetMyApps: 'Clear My Apps', resetMyAppsConfirm: 'Remove every app from My Apps? Your installed apps and imported catalogs will stay.',
     export: 'Export backup', restore: 'Restore backup', restored: 'Apps and sources restored.',
     invalidBackup: 'This backup could not be read.', advanced: 'Advanced settings', select: 'Choose apps to import',
-    selected: 'Import selected', cancel: 'Cancel', smart: 'GitHub, source, website or IPA link' },
-  ar: { findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
-    noReliableSource: 'ما حصلنا مصدر تحديث موثوق.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
+    selected: 'Import selected', cancel: 'Cancel', smart: 'GitHub, source, website or IPA link',
+    addSource: '+ Add Source', addSourceTitle: 'Add a source', addSourceURL: 'Source catalog URL',
+    addSourceFile: 'Or choose a source JSON file', previewSource: 'Preview source', saveSource: 'Save source',
+    sourceName: 'Source name' },
+  ar: { bulkSourceURLs: 'روابط الكتالوجات، رابط في كل سطر', bulkSourceAdd: 'استيراد الكتالوجات', bulkSourceResult: 'نتائج استيراد الكتالوجات',
+    bulkSourceSaved: 'الكتالوجات المحفوظة', bulkSourceFailed: 'الكتالوجات الفاشلة', bulkSourceNone: 'لا توجد روابط كتالوج صالحة.',
+    findSource: 'ابحث عن مصدر تحديث', findingSource: 'جاري البحث عن مصدر تحديث…',
+    noReliableSource: 'ما قدرنا نتحقق من المصدر. جرّب رابط الموقع الرسمي أو الكتالوج أو App Store أو رابط IPA مباشر.', manualSource: 'أدخل رابط المصدر أو مستودع GitHub',
     reviewSource: 'تأكّد من هوية التطبيق', catalogMatch: 'مطابق لاسم التطبيق وبيانات الناشر',
+    manualEntry: 'أدخل المصدر يدويًا', sourceHeading: 'مصدر التحديث', githubReleaseChannel: 'قناة إصدار GitHub', validateSource: 'تحقّق من المصدر', validatingSource: 'جاري التحقق من المصدر…',
+    manualSourceFailed: 'الرابط ما رجّع إصدار يطابق التطبيق. تأكّد من الرابط ونسخة التطبيق.', saveSource: 'حفظ',
     changeSource: 'غيّر مصدر التحديث', unlinkSource: 'فك ربط مصدر التحديث', unlinkConfirm: 'تفك الربط وتحتفظ بالتطبيق؟',
     sourceConflict: 'تعذّر تغيير المصدر. تأكّد من هوية التطبيق وحاول مرة ثانية.',
     useSource: 'استخدم هذا المصدر', confirmSource: 'أكّد أن هذا المصدر ينشر تحديثات لنفس التطبيق.',
@@ -216,13 +380,22 @@ const libraryWords = {
     trackedApp: 'متابَع', removeCatalog: 'إزالة المصدر', keepTracked: 'التطبيقات في «تطبيقاتي» راح تبقى.',
     missingSource: 'مصدر التحديث غير متاح.', alreadyTracked: 'هذا التطبيق متابَع بالفعل.',
     noSources: 'ما فيه مصادر أو ملفات مستوردة هنا.', addCatalog: 'إضافة الكتالوج بالكامل', search: 'ابحث عن تطبيق', details: 'تفاصيل التطبيق', sign: 'أداة التثبيت المفضّلة',
-    ask: 'اسألني كل مرة', palette: 'لون الثيم', aurora: 'أورورا', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود',
+    ask: 'اسألني كل مرة', palette: 'الثيم', aurora: 'أورورا', snow: 'ثلج', orange: 'برتقالي', cyan: 'سماوي', black: 'أسود', lighthouse: 'المنارة',
+    resetMyApps: 'امسح قائمة تطبيقاتي', resetMyAppsConfirm: 'تشيل كل التطبيقات من «تطبيقاتي»؟ تطبيقات الآيفون والكتالوجات اللي استوردتها راح تبقى.',
     export: 'تصدير نسخة احتياطية', restore: 'استعادة نسخة احتياطية', restored: 'تمت استعادة التطبيقات والمصادر.',
     invalidBackup: 'تعذّرت قراءة النسخة الاحتياطية.', advanced: 'إعدادات متقدمة', select: 'اختر التطبيقات للاستيراد',
-    selected: 'استيراد المحدّد', cancel: 'إلغاء', smart: 'رابط GitHub أو مصدر أو موقع أو ملف IPA' }
+    selected: 'استيراد المحدّد', cancel: 'إلغاء', smart: 'رابط GitHub أو مصدر أو موقع أو ملف IPA',
+    addSource: '+ إضافة مصدر', addSourceTitle: 'إضافة مصدر', addSourceURL: 'رابط كتالوج المصدر',
+    addSourceFile: 'أو اختر ملف JSON للمصدر', previewSource: 'معاينة المصدر', saveSource: 'حفظ المصدر',
+    sourceName: 'اسم المصدر' }
 };
-const w = key => libraryWords[language][key];
-const t = key => inventoryWords[language][key] ?? words[language][key];
+const localized = (table, entries, key) => translations[language]?.[table]?.[key] ?? entries[language]?.[key] ?? entries.en[key];
+const w = key => localized('libraryWords', libraryWords, key) ?? localized('words', words, key) ?? localized('extras', extras, key);
+const t = key => localized('inventoryWords', inventoryWords, key) ?? localized('words', words, key) ??
+  localized('combinedErrors', combinedErrors, key) ?? localized('extras', extras, key);
+const origin = key => localized('originLabels', originLabels, key);
+const message = (key, values = {}) => localized('extras', extras, key)
+  .replace(/\{(\w+)\}/g, (_, field) => values[field] ?? '');
 
 function appOrigin(item) {
   switch (item.provider) {
@@ -232,9 +405,228 @@ function appOrigin(item) {
     default: return 'github';
   }
 }
+function saveAppFolders(folders) {
+  try {
+    localStorage.setItem(folderStorage, JSON.stringify(folders));
+    appFolders = folders;
+    return true;
+  } catch {
+    notice = 'storage';
+    render();
+    return false;
+  }
+}
+
+function moveAppToFolder(key, folderID) {
+  if (folderID) expandedFolders.add(folderID);
+  saveAppFolders(appFolders.map(folder => ({
+    ...folder,
+    appKeys: [...folder.appKeys.filter(id => id !== key), ...(folder.id === folderID ? [key] : [])]
+  })));
+  render();
+}
+
+const folderSectionIcons = {
+  'suggested-featured': '★', 'suggested-tools': '🛠', 'suggested-signing': '✍',
+  'suggested-social': '💬', 'suggested-entertainment': '🚗', 'my-apps': '📱'
+};
+let folderSearchName = '';
+let folderDraftKeys = new Set();
+let folderOpenInitialized = false;
+const openFolderSections = new Set(['suggested-featured']);
+
+function folderOtherNames(key) {
+  return folderDuplicateNames(appFolders, key, editingFolder);
+}
+
+function renderFolderPicker() {
+  const picker = byId('folder-picker');
+  picker.replaceChildren();
+  if (folderRenameOnly) return;
+  const query = folderSearchName.trim().toLowerCase();
+  const candidates = folderPickerApps(appFolders, items.filter(inMyApps), editingFolder, appKey);
+  const matching = query ? candidates.filter(item => appName(item).toLowerCase().includes(query)) : candidates;
+  const groups = groupFolderApps(matching, folderGroupNames, item => appName(item), 'my-apps');
+  if (!folderOpenInitialized && groups.length) {
+    openFolderSections.clear();
+    openFolderSections.add(groups[0][0]);
+    for (const [key, entries] of groups) {
+      if (entries.some(item => folderDraftKeys.has(appKey(item)))) openFolderSections.add(key);
+    }
+    folderOpenInitialized = true;
+  }
+  if (!groups.length) {
+    picker.append(element('p', folderText(query ? 'searchEmpty' : 'empty')));
+    return;
+  }
+  for (const [key, entries] of groups) {
+    const title = key === 'my-apps' ? folderText('back') : folderText(key);
+    const expanded = Boolean(query) || openFolderSections.has(key);
+    const section = element('details');
+    section.className = 'folder-picker-section';
+    section.dataset.section = key;
+    section.open = expanded;
+    section.ontoggle = () => {
+      if (folderSearchName.trim()) return;
+      if (section.open) openFolderSections.add(key); else openFolderSections.delete(key);
+    };
+    const heading = element('summary');
+    heading.className = 'folder-picker-heading';
+    const icon = element('span', folderSectionIcons[key] ?? '📁');
+    icon.className = 'folder-picker-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const name = element('span', title);
+    name.className = 'folder-picker-name';
+    const count = element('span', new Intl.NumberFormat(language).format(entries.length));
+    count.className = 'folder-picker-count';
+    const chevron = element('span', '›');
+    chevron.className = 'folder-picker-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    heading.append(icon, name, count, chevron);
+    section.append(heading);
+    const rows = element('div');
+    rows.className = 'folder-picker-rows';
+    for (const item of entries) {
+      const keyOfApp = appKey(item);
+      const row = element('label');
+      row.className = 'folder-picker-row';
+      const text = element('div');
+      text.className = 'folder-picker-row-text';
+      text.append(appHeader(item));
+      const others = folderOtherNames(keyOfApp);
+      if (others.length) {
+        const hint = element('small', folderText('alsoIn').replace('{names}', others.join(', ')));
+        hint.className = 'folder-also-in';
+        text.append(hint);
+      }
+      const select = element('input');
+      select.type = 'checkbox';
+      select.value = keyOfApp;
+      select.checked = folderDraftKeys.has(keyOfApp);
+      select.onchange = () => {
+        if (select.checked) folderDraftKeys.add(keyOfApp); else folderDraftKeys.delete(keyOfApp);
+      };
+      row.append(text, select);
+      rows.append(row);
+    }
+    section.append(rows);
+    picker.append(section);
+  }
+}
+
+function showFolderEditor(folder = null, renameOnly = false) {
+  editingFolder = folder?.id ?? null;
+  folderRenameOnly = renameOnly;
+  folderSearchName = '';
+  folderDraftKeys = new Set(folder?.appKeys ?? []);
+  folderOpenInitialized = false;
+  openFolderSections.clear();
+  openFolderSections.add('suggested-featured');
+  byId('folder-dialog-title').textContent = folderText(!folder ? 'new' : renameOnly ? 'rename' : 'edit');
+  byId('folder-name-label').textContent = folderText('name');
+  byId('folder-name').value = folder?.name ?? '';
+  byId('folder-save').textContent = folderText('save');
+  byId('folder-cancel').textContent = folderText('cancel');
+  byId('folder-search').value = '';
+  byId('folder-search').placeholder = folderText('search');
+  byId('folder-search').setAttribute('aria-label', folderText('search'));
+  byId('folder-search-wrap').hidden = renameOnly;
+  renderFolderPicker();
+  byId('folder-dialog').showModal();
+  byId('folder-name').focus();
+}
+
+function folderRow(folder, count, members) {
+  const row = element('li');
+  row.className = 'my-app-folder';
+  row.dataset.folderID = folder.id;
+  const expanded = Boolean(searchName) || expandedFolders.has(folder.id);
+
+  const header = element('div');
+  header.className = 'my-app-folder-header';
+  const toggle = element('button');
+  toggle.type = 'button';
+  toggle.className = 'my-app-folder-toggle';
+  toggle.setAttribute('aria-expanded', String(expanded));
+  const icon = element('span', '📁');
+  icon.setAttribute('aria-hidden', 'true');
+  const name = element('bdi', folder.name);
+  name.className = 'my-app-folder-name';
+  const total = element('small', new Intl.NumberFormat(language).format(count));
+  total.className = 'my-app-folder-count';
+  const chevron = element('span', '›');
+  chevron.className = 'my-app-folder-chevron';
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(icon, name, total, chevron);
+  toggle.onclick = () => {
+    if (expandedFolders.has(folder.id)) expandedFolders.delete(folder.id);
+    else expandedFolders.add(folder.id);
+    render();
+  };
+
+  const options = element('details');
+  options.className = 'my-app-folder-options';
+  const summary = element('summary', '⋯');
+  summary.setAttribute('role', 'button');
+  summary.setAttribute('aria-label', folderText('options'));
+  const menu = element('div');
+  menu.className = 'folder-menu-actions';
+  const action = (key, run) => {
+    const item = element('button', folderText(key));
+    item.type = 'button';
+    item.onclick = run;
+    return item;
+  };
+  menu.append(
+    action('rename', () => showFolderEditor(folder, true)),
+    action('edit', () => showFolderEditor(folder)),
+    action('delete', () => {
+      if (saveAppFolders(removeFolder(appFolders, folder.id))) expandedFolders.delete(folder.id);
+      options.open = false;
+      render();
+    })
+  );
+  options.append(summary, menu);
+  header.append(toggle, options);
+  row.append(header);
+
+  if (expanded) {
+    const apps = element('ul');
+    apps.className = 'my-app-folder-apps';
+    apps.append(...members);
+    row.append(apps);
+  }
+  return row;
+}
+
+byId('folder-new').onclick = () => showFolderEditor();
+byId('folder-cancel').onclick = () => byId('folder-dialog').close();
+byId('folder-search').oninput = event => {
+  folderSearchName = event.target.value;
+  renderFolderPicker();
+};
+byId('folder-form').onsubmit = event => {
+  event.preventDefault();
+  const input = byId('folder-name');
+  const name = input.value.trim();
+  if (!name) { input.value = ''; input.reportValidity(); return; }
+  const available = new Set(items.filter(inMyApps).map(appKey));
+  const appKeys = [...folderDraftKeys].filter(key => available.has(key));
+  const id = editingFolder ?? crypto.randomUUID();
+  const folders = applyFolderEdit(appFolders, { id }, { name, appKeys, renameOnly: folderRenameOnly });
+  if (saveAppFolders(folders)) byId('folder-dialog').close();
+  render();
+};
+
 function save() {
   try {
     localStorage.setItem('ipa-watch-v1', JSON.stringify(items));
+    if (appFolders.length) {
+      const tracked = items.filter(inMyApps).map(appKey);
+      const folders = pruneFolderApps(appFolders, tracked);
+      if (folders.some((folder, index) => folder.appKeys.length !== appFolders[index].appKeys.length)) saveAppFolders(folders);
+    }
+    localStorage.setItem(sourceStorage, JSON.stringify(savedSources));
     localStorage.setItem('ipa-watch-language', language);
     localStorage.setItem('ipa-watch-anonymous-reset', String(anonymousReset));
     localStorage.setItem('ipa-watch-periodic', automatic ? 'on' : 'off');
@@ -311,16 +703,23 @@ function appHeader(item) {
   header.className = 'app-title';
   const name = appName(item);
   const iconURL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon : publicURL(item.iconURL);
+  // Publisher catalog entry com.xitrix.iTorrent2 (XITRIX/iTorrent).
+  const hasITorrentIcon = item.bundleId?.toLowerCase() === 'com.xitrix.itorrent2' ||
+    (!item.bundleId && isITorrentRepository(item.repo));
+  const bundledIcon = hasITorrentIcon ? './icons/itorrent.png' : null;
   const image = element('span', name.slice(0, 2).toUpperCase());
   image.className = 'app-icon';
   image.setAttribute('aria-hidden', 'true');
-  if (iconURL) {
+  if (iconURL || bundledIcon) {
     const icon = element('img');
-    icon.src = iconURL;
+    icon.src = iconURL ?? bundledIcon;
     icon.alt = '';
     icon.referrerPolicy = 'no-referrer';
     icon.loading = 'lazy';
-    icon.addEventListener('error', () => icon.remove(), { once: true });
+    icon.addEventListener('error', () => {
+      if (bundledIcon && icon.getAttribute('src') !== bundledIcon) icon.src = bundledIcon;
+      else icon.remove();
+    });
     image.append(icon);
   }
   const text = element('div');
@@ -393,26 +792,32 @@ function render() {
   const selection = editing ? [active.selectionStart, active.selectionEnd] : null;
   let editor;
   document.documentElement.lang = language;
-  document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
-  byId('language').textContent = language === 'en' ? 'العربية' : 'English';
-  byId('language').lang = language === 'en' ? 'ar' : 'en';
+  document.documentElement.dir = rtlLanguages.has(language) ? 'rtl' : 'ltr';
+  byId('language-label').textContent = message('language');
+  byId('language').value = language;
+  byId('about-heading').textContent = aboutText('heading');
+  byId('app-version-label').textContent = aboutText('version');
+  byId('app-version-value').textContent = appVersionDisplay;
   for (const [id, key] of Object.entries({
     intro: 'intro', 'repo-label': 'repo', 'version-label': 'installed', 'add-label': 'add', 'channel-label': 'channel',
     tracked: 'list', refresh: 'refresh', settings: 'settings', 'token-label': 'token',
     'token-save': 'tokenSave', 'token-remove': 'tokenRemove', 'test-token': 'tokenTest', 'imports-label': 'imports',
     'bulk-label': 'bulk', 'bulk-add': 'bulkAdd', 'source-label': 'source', 'source-add': 'sourceAdd',
+    'bulk-source-label': 'bulkSourceURLs', 'bulk-source-add': 'bulkSourceAdd',
     'add-github': 'githubType', 'add-website': 'websiteType', 'website-label': 'website',
     'website-version-label': 'installed', 'website-direct-label': 'websiteDirect', 'website-add': 'websiteAdd',
     'json-label': 'json', 'ipa-label': 'ipa', 'share-file-text': 'shareFile', 'share-file-action': 'share',
     'automatic-label': 'automatic', notifications: 'notifications', 'test-notification': 'testNotification',
     'bottom-add': 'navAdd', 'bottom-apps': 'navApps', 'bottom-settings': 'navSettings',
-    'updates-title': 'updates', 'all-tab': 'installedApps', 'available-tab': 'availableApps', 'inventory-label': 'inventoryFile'
-  })) byId(id).textContent = t(key);
+    'all-tab': 'installedApps', 'available-tab': 'availableApps', 'scan-installed': 'inventoryFile', 'scan-installed-help': 'inventoryHelp'
+  })) byId(id).textContent = t(key) ?? w(key);
   byId('add').hidden = websiteMode;
   byId('website-form').hidden = !websiteMode;
   byId('add-github').setAttribute('aria-pressed', String(!websiteMode));
   byId('add-website').setAttribute('aria-pressed', String(websiteMode));
+  if (byId("suggested-references").dataset.language !== language) { renderSuggestedReferences(); byId("suggested-references").dataset.language = language; }
   document.documentElement.dataset.palette = theme;
+  syncLighthouse();
   byId('add-panel').hidden = page !== 'add';
   byId('settings-panel').hidden = page !== 'settings';
   byId('apps-section').hidden = page !== 'home' && page !== 'updates';
@@ -421,8 +826,12 @@ function render() {
   byId('updates-tab').hidden = page !== 'updates';
   for (const [id, key] of Object.entries({
      'bottom-apps': 'home', 'all-tab': 'tracked', 'available-tab': 'sources', 'search-label': 'search', 'signer-label': 'sign',
-    'palette-label': 'palette', 'backup-export': 'export', 'backup-label': 'restore', 'advanced-label': 'advanced',
-     'preview-title': 'select', 'preview-import': 'selected', 'preview-cancel': 'cancel', 'preview-all': 'addCatalog', 'repo-label': 'smart'
+    'reset-my-apps': 'resetMyApps', 'palette-label': 'palette', 'backup-export': 'export', 'backup-label': 'restore', 'advanced-label': 'advanced',
+     'preview-title': 'select', 'preview-import': 'selected', 'preview-cancel': 'cancel', 'preview-all': 'addCatalog', 'repo-label': 'smart',
+     'add-source': 'addSource', 'add-source-title': 'addSourceTitle', 'add-source-fetch': 'previewSource',
+     'add-source-url-label': 'addSourceURL', 'add-source-file-label': 'addSourceFile',
+     'add-source-name-label': 'sourceName', 'add-source-save': 'saveSource', 'add-source-cancel': 'cancel',
+     'add-source-close': 'cancel'
   })) byId(id).textContent = w(key);
   byId('bottom-updates').textContent = t('updates');
   byId('installed-title').textContent = t('installedApps');
@@ -433,15 +842,37 @@ function render() {
   byId('signer').value = installer;
   for (const option of byId('palette').options) option.textContent = w(option.value);
   byId('palette').value = theme;
+  byId('reset-my-apps').disabled = checkingAll || pending.size > 0 || importing || !items.some(inMyApps);
   byId('backup-status').textContent = backupStatus ? w(backupStatus) : '';
   byId('source-preview').hidden = !preview;
+  byId('add-source').hidden = !(page === 'home' && appList === 'available');
+  byId('add-source-error').textContent = sourceError ? w(sourceError) : '';
+  byId('add-source-preview').hidden = !sourceDraft;
+  byId('add-source-fetch').disabled = sourceLoading;
+  byId('add-source-save').disabled = !sourceDraft;
+  if (sourceDraft) {
+    byId('add-source-name').textContent = sourceDraft.summary.name;
+    byId('add-source-count').textContent = message('sourceProgramCount', { count: sourceDraft.summary.count });
+  }
+  if (sourceBulkReport.length) {
+    const saved = sourceBulkReport.filter(entry => entry.ok).length;
+    const failed = sourceBulkReport.length - saved;
+    byId('bulk-source-result').textContent = w('bulkSourceResult') + ': ' + saved + ' ' +
+      w('bulkSourceSaved') + (failed ? ' · ' + failed + ' ' + w('bulkSourceFailed') : '') + ' — ' +
+      sourceBulkReport.map(entry => `${entry.url} — ${entry.ok ? w('bulkSourceSaved') : (w(entry.error) || entry.error)}`).join(' | ');
+  } else {
+    byId('bulk-source-result').textContent = '';
+  }
   syncUpdateBadges();
+  const showFolders = page === 'home' && appList === 'installed';
+  byId('folder-new').hidden = !showFolders;
+  byId('folder-new').textContent = '📁 ' + folderText('new');
   byId('all-tab').setAttribute('aria-pressed', String(appList === 'installed'));
   byId('available-tab').setAttribute('aria-pressed', String(appList === 'available'));
   byId('updates-tab').setAttribute('aria-pressed', String(appList === 'updates'));
   byId('tracked').textContent = appList === 'updates' ? t('updates') : w(appList === 'installed' ? 'tracked' : 'sources');
-  byId('source-filter-label').textContent = originLabels[language].filter;
-  for (const option of byId('source-filter').options) option.textContent = originLabels[language][option.value];
+  byId('source-filter-label').textContent = origin('filter');
+  for (const option of byId('source-filter').options) option.textContent = origin(option.value);
   byId('source-filter').value = originFilter;
   byId('automatic').checked = automatic;
   const available = supportsNotifications();
@@ -453,7 +884,7 @@ function render() {
   byId('test-notification-state').textContent = testNotificationStatus ? t(testNotificationStatus) : '';
   byId('share-file-label').hidden = !navigator.share || !navigator.canShare;
   byId('share-file-action').hidden = !shareFile;
-  for (const id of ['bulk-add', 'source-add', 'source-file', 'inventory-file', 'ipa-file']) byId(id).disabled = importing;
+  for (const id of ['bulk-add', 'source-add', 'source-file', 'inventory-file', 'ipa-file', 'bulk-source-add']) byId(id).disabled = importing;
   for (const option of byId('channel').options) option.textContent = t(option.value);
   byId('token-help').textContent = t(tokenAllowed ? 'tokenHelp' : 'tokenHTTPS');
   byId('token-state').textContent = t(client.hasToken ? 'tokenSet' : 'tokenUnset');
@@ -462,8 +893,7 @@ function render() {
   byId('token-save').disabled ||= testingToken;
   byId('test-token').disabled = !client.hasToken || testingToken;
   byId('token-test-state').textContent = testingToken ? t('checking') : tokenError ? t(tokenError) : tokenQuota ?
-    (language === 'ar' ? 'تم التحقق من GitHub · ' + tokenQuota.remaining + ' من ' + tokenQuota.limit + ' طلب متبقي' :
-      'GitHub authenticated · ' + tokenQuota.remaining + ' of ' + tokenQuota.limit + ' requests remaining') +
+    (message('githubAuthenticated') + ' · ' + tokenQuota.remaining + '/' + tokenQuota.limit + ' ' + message('requestsRemaining')) +
       ' · ' + t('tokenReset') + ' ' + new Date(tokenQuota.reset * 1000).toLocaleString(language) : '';
   const remaining = client.blockedUntil - Date.now();
   byId('rate').textContent = remaining > 0
@@ -478,8 +908,10 @@ function render() {
   const matching = items.filter(item => appName(item).toLocaleLowerCase(language).includes(searchName.toLocaleLowerCase(language)));
   renderCatalogs(matching);
   const shown = (appList === 'available' ? [] : matching.filter(item =>
-    appList === 'updates' ? hasUpdate(item) : inMyApps(item))).sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
-  byId('empty').textContent = shown.length || appList === 'available' ? '' : originFilter !== 'all' ? originLabels[language].empty :
+    appList === 'updates' ? hasUpdate(item) : inMyApps(item) || item.provider === 'ipa' && !canCheck(item)))
+    .sort((a, b) => Number(Boolean(hasUpdate(b))) - Number(Boolean(hasUpdate(a))));
+  byId('empty').textContent = shown.length || appList === 'available' ||
+    (showFolders && !searchName && appFolders.length) ? '' : originFilter !== 'all' ? origin('empty') :
     t(appList === 'updates' ? 'noUpdates' : 'empty');
   byId('refresh').disabled = checkingAll;
   const progress = byId('check-progress');
@@ -488,16 +920,13 @@ function render() {
     progress.max = batchStatus.total;
     progress.value = batchStatus.completed;
   }
-  const arabic = language === 'ar';
-  const updateCount = items.filter(hasUpdate).length;
+  const checkedUpdates = batchStatus?.checked.filter(item => items.includes(item) && !errors.has(item) && hasUpdate(item)).length ?? 0;
   byId('check-summary').textContent = !batchStatus ? '' : !batchStatus.total ? t('noMonitored') : checkingAll
-    ? (arabic ? 'جاري فحص ' : 'Checking ') + Math.min(batchStatus.completed + 1, batchStatus.total)
-      + (arabic ? ' من ' : ' of ') + batchStatus.total + (arabic ? ' تطبيق' : ' apps')
-    : (arabic ? 'تم فحص ' : 'Checked ') + batchStatus.completed + (arabic ? ' تطبيق · ' : ' apps · ')
-      + updateCount + (arabic ? ' تحديث' : ' updates');
-  renderCheckResults(arabic, updateCount);
+    ? message('checkingProgress', { current: Math.min(batchStatus.completed + 1, batchStatus.total), total: batchStatus.total })
+    : message('checkedProgress', { current: batchStatus.completed, total: checkedUpdates });
+  renderCheckResults();
   byId('check-last').textContent = lastSuccess ? t('lastSuccess') + ' · ' + new Date(lastSuccess).toLocaleString(language) : '';
-  byId('list').replaceChildren(...shown.map(item => {
+  const cards = shown.map(item => {
     const row = element('li');
     row.dataset.appKey = appKey(item);
     row.tabIndex = -1;
@@ -505,7 +934,7 @@ function render() {
     const title = appHeader(item);
     const details = element('details');
     details.append(element('summary', w('details')));
-    const type = element('small', originLabels[language][appOrigin(item)]);
+    const type = element('small', origin(appOrigin(item)));
     const identity = appOrigin(item) === 'github' ? item.repo : item.bundleId;
     details.append(type);
     if (identity) details.append(element('p', identity));
@@ -664,7 +1093,7 @@ function render() {
       }));
       details.append(imported);
     }
-    details.append(discoveryButton(item));
+    details.append(updateSourceActions(item));
     if (canCheck(item)) {
       const unlink = element('button', w('unlinkSource'));
       unlink.onclick = () => {
@@ -763,20 +1192,94 @@ function render() {
     const check = button('check', () => checkItem(item));
     check.disabled = pending.has(item);
     if (canCheck(item)) actions.append(check);
-    actions.append(button('remove', () => {
+    const remove = () => {
       items = items.filter(other => other !== item);
       errors.delete(item);
       save();
       render();
-    }));
+    };
+    actions.append(button('remove', remove));
+    if (showFolders && appFolders.length && inMyApps(item)) {
+      const label = element('label', folderText('move'));
+      const picker = element('select');
+      picker.className = 'app-folder-picker';
+      const main = element('option', folderText('main'));
+      main.value = '';
+      picker.append(main);
+      for (const folder of appFolders) {
+        const option = element('option', folder.name);
+        option.value = folder.id;
+        picker.append(option);
+      }
+      picker.value = appFolders.find(folder => folder.appKeys.includes(appKey(item)))?.id ?? '';
+      picker.onchange = () => moveAppToFolder(appKey(item), picker.value);
+      label.append(picker);
+      actions.append(label);
+    }
     details.append(actions);
     row.append(details);
+    if (showFolders) addRemoveSwipe(row, remove);
     return row;
-  }));
+  });
+  const grouped = new Set();
+  const folderRows = showFolders ? appFolders.flatMap(folder => {
+    const members = cards.filter(card => folder.appKeys.includes(card.dataset.appKey));
+    if (searchName && !members.length) return [];
+    members.forEach(card => grouped.add(card));
+    const count = items.filter(item => inMyApps(item) && folder.appKeys.includes(appKey(item))).length;
+    return [folderRow(folder, count, members)];
+  }) : [];
+  const ungrouped = cards.filter(card => !grouped.has(card));
+  const needsSetup = appList === 'installed' ? cards.filter((card, index) => !grouped.has(card) && !canCheck(shown[index])) : [];
+  if (needsSetup.length) {
+    const group = element('li');
+    const disclosure = element('details');
+    disclosure.append(element('summary', message('needsSetup') + ' (' + needsSetup.length + ')'));
+    const entries = element('ul');
+    entries.append(...needsSetup);
+    disclosure.append(entries);
+    disclosure.open = openCatalogs.has('needs-update-source') || !!searchName;
+    disclosure.ontoggle = () => {
+      if (disclosure.open) openCatalogs.add('needs-update-source');
+      else openCatalogs.delete('needs-update-source');
+    };
+    group.append(disclosure);
+    const pendingCards = new Set(needsSetup);
+    byId('list').replaceChildren(...folderRows, group, ...ungrouped.filter(card => !pendingCards.has(card)));
+  } else {
+    byId('list').replaceChildren(...folderRows, ...ungrouped);
+  }
   if (editor && selection) {
     editor.focus({ preventScroll: true });
     editor.setSelectionRange(...selection);
   }
+}
+
+function addRemoveSwipe(row, remove) {
+  const action = button('remove', remove);
+  action.className = 'swipe-remove';
+  action.hidden = true;
+  const content = element('div');
+  content.className = 'swipe-row-content';
+  content.append(...row.childNodes);
+  row.append(content, action);
+  row.classList.add('swipe-row');
+  let start;
+  row.addEventListener('touchstart', event => {
+    start = event.touches.length === 1 && !event.target.closest('button, input, select, a, summary, label')
+      ? event.touches[0] : null;
+  }, { passive: true });
+  row.addEventListener('touchcancel', () => { start = null; });
+  row.addEventListener('touchend', event => {
+    if (!start) return;
+    const end = event.changedTouches[0];
+    const dx = end.clientX - start.clientX;
+    const dy = end.clientY - start.clientY;
+    start = null;
+    if (Math.abs(dx) < 48 || Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
+    for (const revealed of byId('list').querySelectorAll('.swipe-remove')) revealed.hidden = true;
+    if (dx < 0) action.hidden = false;
+  }, { passive: true });
 }
 
 async function checkItem(item, alert = true, refresh = false, catalogRequests = new Map()) {
@@ -810,7 +1313,9 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       }
       result = {};
       if (!site.version) errors.set(item, 'websiteUnknown');
-      else lastSuccess = Math.max(lastSuccess, Date.parse(site.checked) || 0);
+      else if (['current', 'ahead', 'update'].includes(installationStatus(item, item.latest))) {
+        lastSuccess = Math.max(lastSuccess, Date.parse(site.checked) || 0);
+      }
     } else if (item.provider === 'source') {
       if (!catalogRequests.has(item.sourceURL)) catalogRequests.set(item.sourceURL, sourceClient.read(item.sourceURL, refresh));
       const imported = (await catalogRequests.get(item.sourceURL)).find(entry =>
@@ -821,9 +1326,34 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
         item.iconURL ??= imported.iconURL;
       }
       result = { release: imported.latest };
+      const release = imported.latest;
+      if (item.sourceURL === 'https://dl.strem.io/apple/altstore/source.json' &&
+          imported.bundleId === 'com.stremio.pal' && release.manifestURL && !release.assets?.length &&
+          /^\d+(\.\d+)+$/.test(release.tag) && /^\d+$/.test(release.build ?? '')) {
+        const url = `https://dl.strem.io/apple/${release.tag}b${release.build}/ios/stremio_iOS.ipa`;
+        const site = await websiteClient.check(url, true).catch(() => null);
+        if (site?.asset && site.bundleId === imported.bundleId && site.version === release.tag && site.build === release.build) {
+          result.release = { ...release, assets: [site.asset] };
+        }
+      }
     } else {
       result = await client.check(item.repo, item.latest, item.feed, item.channel, refresh);
+      if (isITorrentRepository(item.repo) && result.release && result.release.channel !== 'nightly') {
+        const catalogURL = 'https://xitrix.github.io/iTorrent/AltStore.json';
+        if (!catalogRequests.has(catalogURL)) catalogRequests.set(catalogURL, fetch(catalogURL, {
+          credentials: 'omit', signal: AbortSignal.timeout(8000)
+        }).then(response => {
+          if (!response.ok) throw new Error('websiteUnavailable');
+          return response.json();
+        }));
+        const verified = verifyITorrentRelease(item, result.release, await catalogRequests.get(catalogURL));
+        if (!verified) throw new Error('iTorrentUnverified');
+        result.release = verified;
+      }
       if (result.release?.rolling) {
+        if (isCombinedLiveContainer(item)) {
+          result.release = await verifyCombinedNightly(result.release, url => websiteClient.readPackage(url), item.combinedPackage);
+        }
         result.release = await client.verifyRolling(item.repo, result.release, item.installedCommit);
       }
     }
@@ -834,7 +1364,9 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
       }
       if (result.feed) item.feed = result.feed;
       const found = result.release ?? result.feed;
-      if (found) lastSuccess = Math.max(lastSuccess, Date.parse(found.checked) || 0);
+      if (found && !result.warning && ['current', 'ahead', 'update'].includes(installationStatus(item, found))) {
+        lastSuccess = Math.max(lastSuccess, Date.parse(found.checked) || 0);
+      }
       if (!item.name && found && item.provider === 'github' && githubURL(found.url)) {
         item.name = new URL(found.url).pathname.split('/')[2]?.replace(/[-_]+/g, ' ');
       }
@@ -845,7 +1377,8 @@ async function checkItem(item, alert = true, refresh = false, catalogRequests = 
     }
   } catch (error) {
     if (isCurrent()) {
-      errors.set(item, Object.hasOwn(words[language], error.message) ? error.message : 'failed');
+      const fallback = item.provider === 'github' ? 'failed' : item.provider === 'website' ? (isAppStoreURL(item.sourceURL) ? 'appStoreUnavailable' : 'websiteUnavailable') : 'missing';
+      errors.set(item, t(error.message) ? error.message : fallback);
       item.retry = error.message === 'limited';
     }
   } finally {
@@ -866,21 +1399,32 @@ function changeReleaseChannel(item, value) {
   void checkItem(item, true, true);
 }
 
-function renderCheckResults(arabic, updateCount) {
+function renderCheckResults() {
   const checked = batchStatus?.checked.filter(item => items.includes(item) && canCheck(item)) ?? [];
-  const failures = checked.filter(item => errors.has(item));
+  const outcomes = new Map(checked.map(item => {
+    const release = visibleRelease(item);
+    const status = release && installationStatus(item, release);
+    return [item, { status, reason: errors.get(item) ?? (!isInstalled(item) ? 'versionUnknown' :
+      ['current', 'ahead', 'update'].includes(status) ? null : status || 'missing') }];
+  }));
+  const failures = checked.filter(item => outcomes.get(item).reason);
   const counts = byId('check-counts');
   counts.hidden = checkingAll || !checked.length;
-  byId('checks-success').textContent = (arabic ? 'عمليات الفحص الناجحة: ' : 'Successful checks: ') + (checked.length - failures.length);
+  byId('checks-success').textContent = message('checkSuccessCount', { count: checked.length - failures.length });
+  byId('checks-current').textContent = t('current') + ' · ' +
+    checked.filter(item => !outcomes.get(item).reason && outcomes.get(item).status === 'current').length;
   const updates = byId('checks-updates');
-  updates.textContent = (arabic ? 'التحديثات المتاحة: ' : 'Available updates: ') + updateCount;
+  updates.textContent = message('checkAvailableCount', {
+    count: checked.filter(item => !outcomes.get(item).reason && outcomes.get(item).status === 'update').length
+  });
   updates.onclick = () => { page = 'updates'; appList = 'updates'; render(); };
   byId('check-errors').hidden = checkingAll || !failures.length;
-  byId('check-errors-title').textContent = failures.length + (arabic ? ' فحص يحتاج مراجعة' : ' checks need attention');
+  byId('check-errors-title').textContent = message('checkFailedCount', { count: failures.length });
   byId('check-errors-list').replaceChildren(...failures.map(item => {
     const row = element('li');
     const source = item.sourceURL || (item.provider === 'github' ? 'https://github.com/' + item.repo : '');
-    row.append(appHeader(item), element('p', t(errors.get(item))));
+    const reason = outcomes.get(item).reason;
+    row.append(appHeader(item), element('p', t(reason) ?? t('unknown')));
     if (source) row.append(element('p', source));
     const label = element('label', t('channel') + ' ');
     if (item.provider === 'github') {
@@ -894,13 +1438,32 @@ function renderCheckResults(arabic, updateCount) {
       select.disabled = pending.has(item);
       select.onchange = () => changeReleaseChannel(item, select.value);
       label.append(select);
-    } else label.append(arabic ? 'يحددها المصدر' : 'Provided by source');
-    const retry = element('button', arabic ? 'أعد الفحص' : 'Retry');
+    } else label.append(message('sourceChannel'));
+    const retry = element('button', message('retryCheck'));
     retry.disabled = pending.has(item);
     retry.onclick = () => checkItem(item, true, true);
-    const edit = discoveryButton(item);
-    edit.textContent = arabic ? 'عدّل المصدر' : 'Edit Source';
+    const edit = element('button');
+    edit.onclick = () => openManualSource(item, true);
+    edit.textContent = message('editSource');
     row.append(label, retry, edit);
+    if (['versionUnknown', 'unknown', 'buildUnverified', 'nightlyUnverified'].includes(reason)) {
+      const editVersion = element('button', t('edit'));
+      editVersion.onclick = () => {
+        page = 'home';
+        appList = 'installed';
+        searchName = '';
+        render();
+        const input = [...byId('list').querySelectorAll('[data-installed-repo]')]
+          .find(field => field.dataset.installedRepo === appKey(item));
+        if (input) {
+          for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+            if (parent.tagName === 'DETAILS') parent.open = true;
+          }
+          input.focus();
+        }
+      };
+      row.append(editVersion);
+    }
     return row;
   }));
 }
@@ -943,7 +1506,7 @@ async function notifyUpdates(candidates = items) {
       .filter(Boolean).join('\n');
   };
   for (const item of candidates) {
-    if (!items.includes(item) || !monitors(item) || !hasUpdate(item)) continue;
+    if (!items.includes(item) || errors.has(item) || !monitors(item) || !hasUpdate(item)) continue;
     const key = appKey(item);
     const version = releaseKey(item);
     if (sendingNotifications.has(key) || item.lastNotified === version ||
@@ -958,7 +1521,7 @@ async function notifyUpdates(candidates = items) {
       const icon = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon :
         publicURL(item.iconURL) ?? new URL('./icon-192.png', location.href).href;
       const submit = async () => {
-        if (!items.includes(item) || !hasUpdate(item) || releaseKey(item) !== version) return;
+        if (!items.includes(item) || errors.has(item) || !hasUpdate(item) || releaseKey(item) !== version) return;
         const persisted = JSON.parse(localStorage.getItem('ipa-watch-v1') ?? '[]').find(app => appKey(app) === key);
         if (persisted?.lastNotified === version || persisted?.notifiedReleases?.includes(version)) return;
         await registration.showNotification(appName(item), {
@@ -1012,7 +1575,7 @@ byId('test-notification').onclick = async () => {
 function showPage(target) {
   page = target;
   searchName = '';
-  if (target === 'home') appList = 'installed';
+  if (target === 'home') { appList = 'installed'; expandedFolders.clear(); }
   if (target === 'updates') appList = 'updates';
   render();
   window.scrollTo(0, 0);
@@ -1023,7 +1586,7 @@ for (const [id, target] of [['bottom-apps', 'home'], ['bottom-updates-link', 'up
 }
 byId('app-search').oninput = event => { searchName = event.target.value; render(); };
 byId('signer').onchange = event => { installer = event.target.value; localStorage.setItem('ipa-watch-signer', installer); };
-byId('palette').onchange = event => { theme = event.target.value; localStorage.setItem('ipa-watch-palette', theme); render(); };
+byId('palette').onchange = event => { theme = normalizeTheme(event.target.value); localStorage.setItem('ipa-watch-palette', theme); render(); syncLighthouse(); };
 byId('preview-cancel').onclick = () => { preview = null; render(); };
 byId('preview-all').onclick = () => {
   const entries = preview ?? [];
@@ -1033,6 +1596,23 @@ byId('preview-all').onclick = () => {
 byId('preview-import').onclick = () => {
   const selected = [...byId('preview-apps').querySelectorAll('input:checked')].map(input => preview[Number(input.value)]);
   if (selected.length) { preview = null; finishImport(mergeSource(selected)); }
+};
+byId('reset-my-apps').onclick = () => {
+  if (checkingAll || pending.size || importing || !items.some(inMyApps) || !window.confirm(w('resetMyAppsConfirm'))) return;
+  items = items.flatMap(item => {
+    if (!inMyApps(item)) return [item];
+    errors.delete(item);
+    discoveryState.delete(appKey(item));
+    if (!catalogGroup(item)) return [];
+    const { key, name, bundleId, developerName, developerURL, icon, iconURL, sourceURL, catalogID, catalogLabel,
+      sourceEntryName, latest, versionLayout } = item;
+    return [{ key, name, bundleId, developerName, developerURL, icon, iconURL, sourceURL, catalogID, catalogLabel,
+      sourceEntryName, latest, versionLayout, provider: 'source', repo: '', installed: '', channel: 'stable' }];
+  });
+  batchStatus = null;
+  appList = 'installed';
+  save();
+  render();
 };
 byId('backup-export').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(items)], { type: 'application/json' }));
@@ -1074,8 +1654,24 @@ byId('share-file-action').onclick = async () => {
   catch (error) { if (error.name !== 'AbortError') { notice = 'shareUnavailable'; importResult = null; render(); } }
 };
 
+function updateSourceActions(item) {
+  const actions = element('div');
+  actions.className = 'source-actions';
+  actions.append(element('strong', w('sourceHeading')));
+  if (canCheck(item)) {
+    actions.append(element('span', item.provider === 'github' ? origin('github') : item.sourceURL));
+    const edit = element('button', message('editSource'));
+    edit.onclick = () => openManualSource(item, true);
+    actions.append(edit);
+  }
+  const manual = element('button', w('manualEntry'));
+  manual.onclick = () => openManualSource(item);
+  actions.append(discoveryButton(item), manual);
+  return actions;
+}
+
 function discoveryButton(item) {
-  const control = element('button', w(canCheck(item) ? 'changeSource' : 'findSource'));
+  const control = element('button', w('findSource'));
   control.onclick = () => {
     discoveryApp = item;
     renderDiscovery();
@@ -1091,11 +1687,9 @@ function renderDiscovery() {
   const state = discoveryState.get(appKey(discoveryApp));
   byId('discovery-title').textContent = w(canCheck(discoveryApp) ? 'changeSource' : 'findSource') + ' · ' + appName(discoveryApp);
   byId('discovery-close').textContent = w('cancel');
-  byId('discovery-url').placeholder = w('manualSource');
-  byId('discovery-submit').textContent = w('findSource');
+  byId('discovery-manual').textContent = w('manualEntry');
   byId('discovery-status').textContent = state?.conflict ? w('sourceConflict') : state?.loading ? w('findingSource') :
     state && !state.results.length ? w('noReliableSource') : '';
-  byId('discovery-submit').disabled = state?.loading === true;
   byId('discovery-results').replaceChildren(...(state?.results ?? []).map(candidate => {
     const row = element('li');
     row.append(appHeader({ name: candidate.name, iconURL: candidate.iconURL, icon: discoveryApp.icon }));
@@ -1125,23 +1719,130 @@ function renderDiscovery() {
   }));
 }
 
-function discover(item, manual = '') {
+function discover(item, autoLink = false) {
   const key = appKey(item);
   if (discoveryState.get(key)?.loading) return;
   discoveryState.set(key, { loading: true, results: [] });
   renderDiscovery();
   discoveryQueue = discoveryQueue.catch(() => {}).then(async () => {
     let results = [];
-    try { results = await discovery.find(item, items, manual); } catch {}
+    try { results = await discovery.find(item, items); } catch {}
     discoveryState.set(key, { loading: false, results });
+    if (autoLink && items.includes(item) && !canCheck(item) && !item.sourceMissing && item.monitorUpdates !== false) {
+      const source = verifiedAutomaticSource(item, results);
+      const sourceAlreadyTracked = source && items.some(other => other !== item && inMyApps(other) &&
+        (source.repo ? other.repo === source.repo : other.sourceURL === source.url &&
+          sourceVariant(other.bundleId, other.name) === sourceVariant(item.bundleId, item.name)));
+      if (source && !sourceAlreadyTracked && replaceUpdateSource(items, item, source)) {
+        save();
+        render();
+        await checkItem(item, true, true);
+      }
+    }
     if (discoveryApp === item) renderDiscovery();
   });
 }
 
 byId('discovery-close').onclick = () => byId('discovery-dialog').close();
-byId('discovery-form').onsubmit = event => {
+byId('discovery-manual').onclick = () => {
+  if (!discoveryApp) return;
+  const item = discoveryApp;
+  byId('discovery-dialog').close();
+  openManualSource(item);
+};
+
+function openManualSource(item, prefill = false) {
+  manualSourceDraft = { item, request: 0, results: null, channel: item.channel ?? 'stable' };
+  byId('manual-source-url').value = prefill ? item.sourceURL || item.repo || '' : '';
+  renderManualSource();
+  byId('manual-source-dialog').showModal();
+}
+
+function renderManualSource() {
+  const draft = manualSourceDraft;
+  if (!draft) return;
+  byId('manual-source-title').textContent = w('manualEntry') + ' · ' + appName(draft.item);
+  byId('manual-source-label').textContent = w('manualSource');
+  byId('manual-source-channel-label').textContent = w('githubReleaseChannel');
+  const channel = byId('manual-source-channel');
+  channel.replaceChildren(...channels.map(value => {
+    const option = element('option', t(value));
+    option.value = value;
+    return option;
+  }));
+  channel.value = draft.channel;
+  byId('manual-source-validate').textContent = w('validateSource');
+  byId('manual-source-validate').disabled = draft.loading || !byId('manual-source-url').value.trim();
+  byId('manual-source-save').textContent = w('saveSource');
+  byId('manual-source-save').disabled = draft.loading || !draft.selected;
+  byId('manual-source-cancel').textContent = w('cancel');
+  byId('manual-source-status').textContent = draft.conflict ? w('sourceConflict') : draft.loading ? w('validatingSource') :
+    (localized('combinedErrors', combinedErrors, draft.error) ?? (draft.results?.length === 0 ? w('manualSourceFailed') : ''));
+  byId('manual-source-results').replaceChildren(...(draft.results ?? []).map(candidate => {
+    const row = element('li');
+    const radio = element('input');
+    radio.type = 'radio';
+    radio.name = 'validated-source';
+    radio.checked = draft.selected === candidate;
+    radio.onchange = () => { draft.selected = candidate; byId('manual-source-save').disabled = false; };
+    const label = element('label');
+    label.append(radio, candidate.name + ' · ' + (candidate.release?.rolling?.version ?? candidate.release?.tag ?? w('unknownVersion')));
+    row.append(label, element('p', candidate.url));
+    if (!candidate.reliable) row.append(element('p', w('reviewSource')));
+    return row;
+  }));
+}
+
+function resetManualSourceValidation() {
+  const draft = manualSourceDraft;
+  if (!draft) return;
+  draft.request++;
+  Object.assign(draft, { loading: false, results: null, selected: null, conflict: false, error: null });
+  renderManualSource();
+}
+byId('manual-source-url').oninput = resetManualSourceValidation;
+byId('manual-source-channel').onchange = event => {
+  if (!manualSourceDraft) return;
+  manualSourceDraft.channel = event.target.value;
+  resetManualSourceValidation();
+};
+byId('manual-source-form').onsubmit = async event => {
   event.preventDefault();
-  if (discoveryApp) void discover(discoveryApp, byId('discovery-url').value);
+  const draft = manualSourceDraft;
+  const input = byId('manual-source-url').value.trim();
+  if (!draft || !input || draft.loading) return;
+  const request = ++draft.request;
+  Object.assign(draft, { loading: true, results: null, selected: null, conflict: false, error: null });
+  renderManualSource();
+  let results = [];
+  let error;
+  try { results = await discovery.find({ ...draft.item, channel: draft.channel }, items, input); } catch (failure) { error = failure.message; }
+  if (draft !== manualSourceDraft || request !== draft.request) return;
+  Object.assign(draft, { loading: false, results, error, selected: results.length === 1 ? results[0] : null });
+  renderManualSource();
+};
+byId('manual-source-save').onclick = () => {
+  const draft = manualSourceDraft;
+  if (!draft?.selected || draft.loading) return;
+  if (!replaceUpdateSource(items, draft.item, draft.selected)) {
+    draft.conflict = true;
+    renderManualSource();
+    return;
+  }
+  if (draft.selected.kind === 'github') draft.item.channel = draft.selected.release?.channel ?? draft.channel;
+  errors.delete(draft.item);
+  byId('manual-source-dialog').close();
+  page = 'home';
+  appList = 'installed';
+  save();
+  render();
+};
+byId('manual-source-cancel').onclick = () => {
+  manualSourceDraft = null;
+  byId('manual-source-dialog').close();
+};
+byId('manual-source-dialog').onclose = event => {
+  if (!event.currentTarget.open) manualSourceDraft = null;
 };
 
 function renderCatalogs(matching) {
@@ -1188,7 +1889,7 @@ function renderCatalogs(matching) {
         if (canCheck(app)) void checkItem(app);
       };
       entry.append(control);
-      if (app.provider === 'ipa' || app.sourceMissing) entry.append(discoveryButton(app));
+      if (app.provider === 'ipa' || app.sourceMissing) entry.append(updateSourceActions(app));
       cards.append(entry);
     }
     section.append(cards);
@@ -1196,6 +1897,10 @@ function renderCatalogs(matching) {
       const remove = element('button', w('removeCatalog'));
       remove.onclick = () => {
         if (!window.confirm(w('keepTracked'))) return;
+        if (savedSources.some(source => source.id === key)) {
+          removeSavedSource(key);
+          return;
+        }
         items = removeCatalog(items, key);
         openCatalogs.delete(key);
         save();
@@ -1203,6 +1908,23 @@ function renderCatalogs(matching) {
       };
       section.append(remove);
     }
+    container.append(section);
+  }
+  for (const source of savedSources) {
+    if (groups.has(source.id)) continue;
+    const section = element('details');
+    section.open = openCatalogs.has(source.id) || !!searchName;
+    section.ontoggle = () => {
+      if (section.open) openCatalogs.add(source.id); else openCatalogs.delete(source.id);
+    };
+    const heading = element('summary', source.name + ' (' + source.count + ')');
+    section.append(heading, element('p', w('sourceOnly')));
+    const remove = element('button', w('removeCatalog'));
+    remove.onclick = () => {
+      if (!window.confirm(w('keepTracked'))) return;
+      removeSavedSource(source.id);
+    };
+    section.append(remove);
     container.append(section);
   }
 }
@@ -1227,6 +1949,114 @@ function mergeSource(entries) {
     if (incoming.latest) existing.latest = incoming.latest;
   }
   return entries.length;
+}
+
+function saveCatalogRecord(summary, entries) {
+  const id = summary.url ?? ('file:' + summary.filename.toLowerCase());
+  const record = {
+    id, url: summary.url ?? null, filename: summary.filename ?? null, name: summary.name,
+    count: summary.count, addedAt: Date.now()
+  };
+  const index = savedSources.findIndex(source => source.id === id);
+  if (index >= 0) savedSources[index] = record; else savedSources.push(record);
+  mergeSource(entries);
+  openCatalogs.add(id);
+  return id;
+}
+
+function saveCatalogSource(summary, entries) {
+  saveCatalogRecord(summary, entries);
+  catalogNotice = '';
+  sourceDraft = null;
+  sourceError = '';
+  addingSource = false;
+  sourceLoading = false;
+  notice = 'sourceSaved';
+  page = 'home';
+  appList = 'available';
+  searchName = '';
+  save();
+  render();
+  byId('add-source-dialog').close();
+}
+
+// Paste-many sources is a separate workflow: each catalog is validated and
+// saved on its own, duplicates are skipped, failures are reported per URL, and
+// none of the imported apps are tracked automatically.
+async function importBulkSources(text) {
+  const urls = bulkSourceURLs(text);
+  const invalid = [...new Set(text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !publicURL(line)))];
+  if (!urls.length && !invalid.length) { sourceBulkReport = []; notice = 'sourceInvalid'; render(); return; }
+  if (importing) return;
+  importing = true;
+  sourceBulkReport = invalid.map(url => ({ url, ok: false, error: "sourceInvalid" }));
+  render();
+  for (const url of urls) {
+    if (savedSources.some(source => source.id === url)) {
+      sourceBulkReport.push({ url, ok: true });
+      continue;
+    }
+    try {
+      const { summary, entries } = await readCatalog(url);
+      if (!entries.length) throw new CatalogError('format');
+      saveCatalogRecord(summary, entries);
+      sourceBulkReport.push({ url, ok: true });
+    } catch (error) {
+      const kind = error instanceof CatalogError ? error.kind : 'connection';
+      sourceBulkReport.push({
+        url, ok: false,
+        error: kind === 'size' ? 'sourceTooLarge' : kind === 'format' ? 'sourceFormat' : 'sourceConnection'
+      });
+    }
+  }
+  importing = false;
+  page = 'home';
+  appList = 'available';
+  originFilter = 'all';
+  notice = '';
+  save();
+  render();
+}
+
+function removeSavedSource(id) {
+  savedSources = savedSources.filter(source => source.id !== id);
+  items = removeCatalog(items, id);
+  openCatalogs.delete(id);
+  save();
+  render();
+}
+
+function openAddSource() {
+  addingSource = true;
+  sourceDraft = null;
+  sourceError = '';
+  render();
+  byId('add-source-dialog').showModal();
+  byId('add-source-url').focus();
+}
+
+function closeAddSource() {
+  addingSource = false;
+  sourceLoading = false;
+  sourceDraft = null;
+  sourceError = '';
+  if (byId('add-source-dialog').open) byId('add-source-dialog').close();
+  render();
+}
+
+async function previewSource(load) {
+  sourceError = '';
+  sourceDraft = null;
+  sourceLoading = true;
+  render();
+  try {
+    sourceDraft = await load();
+  } catch (error) {
+    const kind = error instanceof CatalogError ? error.kind : 'connection';
+    sourceError = kind === 'size' ? 'sourceTooLarge' : kind === 'format' ? 'sourceFormat' : 'sourceConnection';
+  }
+  sourceLoading = false;
+  render();
 }
 
 function finishImport(total, failed = 0, list = 'available') {
@@ -1277,7 +2107,8 @@ async function importSource(load, quiet = false) {
     return true;
   }
   catch (error) {
-    if (!quiet) notice = error.message === 'sourceInvalid' ? 'sourceInvalid' : 'sourceUnavailable';
+    if (!quiet) notice = ['sourceInvalid', 'sourceTooLarge', 'sourceFormat', 'sourceUnavailable'].includes(error.message)
+      ? error.message : 'sourceUnavailable';
     importing = false;
     render();
   }
@@ -1289,6 +2120,14 @@ byId('source-form').onsubmit = event => {
   if (!url) { importResult = null; notice = 'sourceInvalid'; render(); return; }
   document.activeElement?.blur();
   void importSource(() => sourceClient.read(url));
+};
+byId('bulk-source-form').onsubmit = event => {
+  event.preventDefault();
+  const input = byId('bulk-source-urls');
+  const text = input.value;
+  document.activeElement?.blur();
+  if (bulkSourceURLs(text).length) input.value = '';
+  void importBulkSources(text);
 };
 function addWebsite(input, installed, direct) {
   importResult = null;
@@ -1320,6 +2159,53 @@ byId('website-form').onsubmit = event => {
 };
 byId('add-github').onclick = () => { websiteMode = false; render(); };
 byId('add-website').onclick = () => { websiteMode = true; render(); };
+byId('scan-installed').onclick = () => byId('inventory-file').click();
+
+function openInventoryPreview() {
+  byId('inventory-title').textContent = t('inventoryFile');
+  byId('inventory-confirm').textContent = t('trackInventory');
+  byId('inventory-confirm').disabled = true;
+  byId('inventory-cancel').textContent = w('cancel');
+  byId('inventory-results').replaceChildren(...inventoryDraft.map((entry, index) => {
+    const row = element('li');
+    const label = element('label');
+    const select = element('input');
+    select.type = 'checkbox';
+    select.value = String(index);
+    select.onchange = () => {
+      byId('inventory-confirm').disabled = !byId('inventory-results').querySelector('input:checked');
+    };
+    const version = entry.installedVersion ? entry.installedVersion + (entry.installedBuildVersion ? ' (' + entry.installedBuildVersion + ')' : '') :
+      t('installedUnknown');
+    const known = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null);
+    const icon = appHeader(known ?? { name: entry.name || entry.bundleId }).firstElementChild;
+    const details = element('span');
+    details.append(element('strong', entry.name || entry.bundleId), element('small', entry.bundleId + ' · ' + version));
+    label.className = 'inventory-app-row';
+    label.append(icon, details, select);
+    row.append(label);
+    return row;
+  }));
+  byId('inventory-dialog').showModal();
+}
+byId('inventory-cancel').onclick = () => byId('inventory-dialog').close();
+byId('inventory-confirm').onclick = () => {
+  const selected = [...byId('inventory-results').querySelectorAll('input:checked')]
+    .map(input => inventoryDraft[Number(input.value)]);
+  if (!selected.length) return;
+  const count = mergeInventory(items, { installedApps: selected });
+  byId('inventory-dialog').close();
+  finishImport(count, 0, 'installed');
+  const checked = new Set();
+  for (const entry of selected) {
+    const app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null);
+    if (!app || app.monitorUpdates === false) continue;
+    if (canCheck(app)) checked.add(app);
+    else if (!app.sourceMissing) discover(app, true);
+  }
+  if (checked.size) void checkBatch([...checked], true);
+};
+
 byId('inventory-file').onchange = async event => {
   const file = event.target.files[0];
   event.target.value = '';
@@ -1329,7 +2215,10 @@ byId('inventory-file').onchange = async event => {
   render();
   try {
     if (file.size > 8 * 1024 * 1024) throw new Error('inventoryInvalid');
-    finishImport(mergeInventory(items, JSON.parse(await file.text())), 0, 'installed');
+    inventoryDraft = readInventory(JSON.parse(await file.text()));
+    importing = false;
+    render();
+    openInventoryPreview();
   } catch {
     notice = 'inventoryInvalid';
     importing = false;
@@ -1347,6 +2236,30 @@ byId('source-file').onchange = () => {
     catch { throw new Error('sourceInvalid'); }
   });
 };
+byId('add-source').onclick = openAddSource;
+byId('add-source-form').onsubmit = event => {
+  event.preventDefault();
+  const url = publicURL(byId('add-source-url').value.trim());
+  if (!url) { sourceError = 'sourceFormat'; render(); return; }
+  void previewSource(() => readCatalog(url));
+};
+byId('add-source-file').onchange = () => {
+  const file = byId('add-source-file').files[0];
+  byId('add-source-file').value = '';
+  if (!file) return;
+  void previewSource(() => readCatalogFile(file));
+};
+byId('add-source-save').onclick = () => {
+  if (sourceDraft) saveCatalogSource(sourceDraft.summary, sourceDraft.entries);
+};
+byId('add-source-cancel').onclick = closeAddSource;
+byId('add-source-close').onclick = closeAddSource;
+byId('add-source-dialog').addEventListener('close', () => {
+  sourceDraft = null;
+  sourceError = '';
+  addingSource = false;
+  render();
+});
 byId('ipa-file').onchange = async () => {
   const files = [...byId('ipa-file').files];
   byId('ipa-file').value = '';
@@ -1358,7 +2271,18 @@ byId('ipa-file').onchange = async () => {
   for (const file of files) {
     try {
       const metadata = await inspectIPA(file);
-      const existing = installationMatch(items, metadata.bundleId, metadata.name);
+      if (metadata.preferredIPAName === 'LiveContainer+SideStore.ipa' && file.size <= 64 * 1024 * 1024) {
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+        metadata.combinedPackage = {
+          bundleId: metadata.bundleId, preferredIPAName: metadata.preferredIPAName,
+          importedVersion: metadata.importedVersion, importedBuild: metadata.importedBuild, importedCommit: metadata.importedCommit,
+          digest: 'sha256:' + Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+        };
+      }
+      const existing = metadata.bundleId === 'com.kdt.livecontainer'
+        ? items.find(item => item.bundleId === metadata.bundleId &&
+            Boolean(isCombinedLiveContainer(item)) === Boolean(metadata.preferredIPAName))
+        : installationMatch(items, metadata.bundleId, metadata.name);
       if (existing) {
         delete existing.officialStoreInstallation;
         existing.importedName = metadata.name;
@@ -1367,12 +2291,17 @@ byId('ipa-file').onchange = async () => {
         existing.importedVersion = metadata.importedVersion;
         existing.importedBuild = metadata.importedBuild;
         existing.importedCommit = metadata.importedCommit;
+        if (metadata.combinedPackage) {
+          existing.combinedPackage = metadata.combinedPackage;
+          existing.preferredIPAName = metadata.preferredIPAName;
+        }
         existing.developerName ??= metadata.developerName;
         existing.developerURL ??= metadata.developerURL;
         existing.icon ??= metadata.icon;
         if (existing.provider === 'ipa' || existing.sourceMissing) imported.push(existing);
       } else {
-        const item = { ...metadata, provider: 'ipa', key: 'ipa:' + sourceVariant(metadata.bundleId, metadata.name), installed: '', channel: 'stable' };
+        const name = metadata.preferredIPAName === 'LiveContainer+SideStore.ipa' ? 'LiveContainer + SideStore' : metadata.name;
+        const item = { ...metadata, name, provider: 'ipa', key: 'ipa:' + sourceVariant(metadata.bundleId, name), installed: '', channel: 'stable' };
         items.push(item);
         imported.push(item);
       }
@@ -1381,7 +2310,7 @@ byId('ipa-file').onchange = async () => {
   }
   if (imported.length) openCatalogs.add('local-ipa');
   finishImport(added, failed);
-  for (const item of imported) void discover(item);
+  for (const item of new Set(imported)) void discover(item, true);
 };
 
 function onCooldownTimer() {
@@ -1417,8 +2346,18 @@ byId('token-remove').onclick = () => {
   errors.clear();
   render();
 };
-byId('language').onclick = () => { language = language === 'en' ? 'ar' : 'en'; save(); render(); };
-byId('refresh').onclick = () => checkBatch(items.filter(monitors), true);
+byId('language').onchange = event => {
+  if (!languages.has(event.target.value)) return;
+  language = event.target.value;
+  save();
+  render();
+};
+byId('refresh').onclick = () => {
+  void checkBatch(items.filter(monitors), true);
+  for (const app of items) {
+    if (app.inventoryOnly && !canCheck(app) && !app.sourceMissing && app.monitorUpdates !== false) discover(app, true);
+  }
+};
 byId('test-token').onclick = async () => {
   if (!client.hasToken || testingToken) return;
   testingToken = true;
@@ -1487,7 +2426,9 @@ window.addEventListener('pageshow', () => {
   promptReturnedInstaller();
   void periodicCheck(true);
 });
+reducedMotion.addEventListener?.('change', syncLighthouse);
 document.addEventListener('visibilitychange', () => {
+  syncLighthouse();
   if (!document.hidden) {
     lastBadge = undefined;
     render();

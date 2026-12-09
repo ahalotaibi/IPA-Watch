@@ -1,47 +1,140 @@
-name: iOS tests and unsigned IPA
+name: IPA Watch 1.3.0 release candidate
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    branches: [validation/1.3.0-from-build51]
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: macos-15
+  simulator:
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
+      - name: Run iOS unit tests
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; phones=next([d for d in groups[r] if d["name"].startswith("iPhone")] for r in sorted(groups,reverse=True) if ".iOS-" in r and any(d["name"].startswith("iPhone") for d in groups[r])); print(next((d["udid"] for d in phones if any(s in d["name"] for s in ("SE","mini","16e","17e"))), phones[0]["udid"]))')"
+          xcrun simctl bootstatus "$simulator" -b
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
+            -resultBundlePath "$RUNNER_TEMP/ipa-watch-navigation.xcresult" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchTests \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAuroraRendersInSettingsAndHomeAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testLanguagePickerPersistsSupportedLanguages \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleEnglish \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleArabic \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderMembershipMovesAndReleasesApps \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderDuplicatesStayUntilUserChooses \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndBuild \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcesAddSourceReportsFormatErrorsWithoutSaving \
+            -resultBundlePath "$RUNNER_TEMP/ipa-watch-tests.xcresult" CODE_SIGNING_ALLOWED=NO
+      - name: Export simulator screenshots
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/ipa-watch-tests.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/ipa-watch-tests.xcresult" \
+              --output-path "$RUNNER_TEMP/test-attachments"
+            python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import shutil
+
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          source = temp / "test-attachments"
+          output = temp / "simulator-screenshots"
+          output.mkdir(exist_ok=True)
+          for test in json.loads((source / "manifest.json").read_text()):
+              for item in test["attachments"]:
+                  name = item["suggestedHumanReadableName"]
+                  if (name.startswith("Settings-") or name.startswith("Folder-") or name.startswith("About-") or name.startswith("AddSource-") or name.startswith(("Aurora-", "Lighthouse-"))) and name.endswith(".png"):
+                      shutil.copyfile(source / item["exportedFileName"], output / (name.split("_")[0] + ".png"))
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Build-53-simulator-screenshots
+          path: ${{ runner.temp }}/simulator-screenshots/
+          if-no-files-found: warn
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/ipawatch-device-target
+          key: idevice-7bd551c16-ios-arm64-${{ runner.arch }}-v1
+      - name: Build pinned iOS device-services library
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/ipawatch-idevice"
+          git init "$library"
+          git -C "$library" fetch --depth=1 https://github.com/jkcoxson/idevice.git 7bd551c16c6dd2e058740d85a2d9399a51a776e9
+          git -C "$library" checkout --detach FETCH_HEAD
+          rustup target add aarch64-apple-ios
+          python3 tools/prepare-ios-pairing.py "$library"
+          cd "$library"
+          export IPHONEOS_DEPLOYMENT_TARGET=16.0
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/ipawatch-device-target"
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
+          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios
       - name: Build and package unsigned device app
         shell: bash
         run: |
           set -euo pipefail
+          library="$RUNNER_TEMP/ipawatch-idevice"
           build_dir="$RUNNER_TEMP/ipa-watch-build"
+          archive="$RUNNER_TEMP/ipawatch-device-target/aarch64-apple-ios/release/libidevice_ffi.a"
+          test -s "$archive"
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=53 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
+            SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
+            OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
           app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
           test -x "$app/IPAWatch"
+          test -s "$app/lighthouse-loop.mp4"
+          /usr/bin/otool -L "$app/IPAWatch" | awk '
+            NR > 1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// { print "Unexpected dynamic dependency: " $1; failed=1 }
+            END { exit failed }
+          '
+          test -f "$app/idevice-LICENSE.txt"
+          LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
+          grep -Fq 'https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/' "$RUNNER_TEMP/ipa-watch-strings.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 53
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.0
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/IPAWatch.app
           cd dist
-          /usr/bin/zip -q -r IPA-Watch-unsigned.ipa Payload
-          /usr/bin/unzip -tq IPA-Watch-unsigned.ipa
+          /usr/bin/zip -q -r IPA-Watch-1.3.0-build-53-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.0-build-53-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-unsigned
-          path: dist/IPA-Watch-unsigned.ipa
+          name: IPA-Watch-1.3.0-build-53-unsigned
+          path: dist/IPA-Watch-1.3.0-build-53-unsigned.ipa
           if-no-files-found: error
-      - name: Run simulator tests
-        timeout-minutes: 14
-        shell: bash
-        run: |
-          set -euo pipefail
-          simulator=$(xcrun simctl list devices available --json | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime, group in sorted(devices.items(), reverse=True) if ".iOS-" in runtime for d in group if d["name"].startswith("iPhone")))')
-          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
-            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO

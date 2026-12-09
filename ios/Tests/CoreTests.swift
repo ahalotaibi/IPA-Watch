@@ -1,18 +1,265 @@
 import XCTest
+import SwiftUI
+import UIKit
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testWatchThemeIncludesLighthouse() {
+        let themes = WatchTheme.allCases
+        XCTAssertTrue(themes.contains(.lighthouse), "WatchTheme should include lighthouse case")
+        XCTAssertEqual(themes, [.system, .aurora, .snow, .lighthouse])
+        XCTAssertEqual(WatchTheme.lighthouse.rawValue, "lighthouse")
+    }
+
+    func testLighthousePaletteColors() {
+        let palette = AuroraPalette.lighthouse
+        func colorComponents(_ color: Color) -> (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
+            let uiColor = UIColor(color)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return (r, g, b, a)
+        }
+        let accent = colorComponents(palette.accent)
+        XCTAssertEqual(accent.r, 1.0, accuracy: 0.01)
+        XCTAssertEqual(accent.g, 0.85, accuracy: 0.01)
+        XCTAssertEqual(accent.b, 0.35, accuracy: 0.01)
+        let secondary = colorComponents(palette.secondary)
+        XCTAssertEqual(secondary.r, 0.45, accuracy: 0.01)
+        XCTAssertEqual(secondary.g, 0.65, accuracy: 0.01)
+        XCTAssertEqual(secondary.b, 0.85, accuracy: 0.01)
+        let base = colorComponents(palette.base)
+        XCTAssertEqual(base.r, 0.02, accuracy: 0.01)
+        XCTAssertEqual(base.g, 0.035, accuracy: 0.01)
+        XCTAssertEqual(base.b, 0.06, accuracy: 0.01)
+        let card = colorComponents(palette.card)
+        XCTAssertEqual(card.r, 0.04, accuracy: 0.01)
+        XCTAssertEqual(card.g, 0.07, accuracy: 0.01)
+        XCTAssertEqual(card.b, 0.11, accuracy: 0.01)
+        let bar = colorComponents(palette.bar)
+        XCTAssertEqual(bar.r, 0.03, accuracy: 0.01)
+        XCTAssertEqual(bar.g, 0.055, accuracy: 0.01)
+        XCTAssertEqual(bar.b, 0.09, accuracy: 0.01)
+    }
+
+    func testRetiredThemesMigrateToAuroraButKeepSnowAndAuroraDistinct() {
+        XCTAssertEqual(WatchView.resolveTheme(selection: "cyberpunk", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "midnightHalo", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "neonNightRoad", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "neonPulse", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "neonHorizon", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "aurora", legacyAuroraEnabled: false), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "snow", legacyAuroraEnabled: false), .snow)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "lighthouse", legacyAuroraEnabled: false), .lighthouse)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "system", legacyAuroraEnabled: true), .system)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "unknown", legacyAuroraEnabled: true), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "unknown", legacyAuroraEnabled: false), .system)
+        XCTAssertNotEqual(WatchTheme.aurora.rawValue, WatchTheme.snow.rawValue)
+    }
+
+    func testLanguageSelectionAndWritingDirection() {
+        let codes = ["en", "ar", "es", "fr", "de", "ja", "ko", "hi", "ur"]
+        XCTAssertEqual(WatchLanguage.allCases.map(\.rawValue), codes)
+        XCTAssertEqual(WatchLanguage.allCases.filter(\.rightToLeft).map(\.rawValue), ["ar", "ur"])
+        XCTAssertEqual(WatchLanguage.resolve("ja", preferred: ["ar-KW"]), .ja)
+        XCTAssertEqual(WatchLanguage.resolve("", preferred: ["ur-PK"]), .ur)
+        XCTAssertEqual(WatchLanguage.resolve("invalid", preferred: ["fr-FR"]), .fr)
+        XCTAssertEqual(WatchLanguage.resolve("invalid", preferred: ["tr-TR"]), .en)
+    }
+
+    func testDirectInventoryKeepsSideloadedVersionsAndBuilds() {
+        let records = DirectInventory.records(from: [
+            ["CFBundleIdentifier": "com.animecloud.rm", "CFBundleDisplayName": "Anime Cloud",
+             "CFBundleShortVersionString": "6.5", "CFBundleVersion": "1", "ProfileValidated": true],
+            ["CFBundleIdentifier": "com.example.store", "CFBundleShortVersionString": "9.0"],
+            ["CFBundleIdentifier": "com.example.beta", "ProfileValidated": true,
+             "Entitlements": ["beta-reports-active": true]],
+            ["CFBundleIdentifier": "com.husk.app", "ProfileValidated": true]
+        ])
+        XCTAssertEqual(Set(records.map(\.bundleId)), ["com.animecloud.rm", "com.husk.app"])
+        XCTAssertEqual(records.first(where: { $0.bundleId == "com.animecloud.rm" })?.installedVersion, "6.5")
+        XCTAssertEqual(records.first(where: { $0.bundleId == "com.animecloud.rm" })?.installedBuildVersion, "1")
+        XCTAssertNil(records.first(where: { $0.bundleId == "com.husk.app" })?.installedVersion)
+    }
+
+    func testDirectInventoryRecoversOriginalBundleOnlyWithMatchingSigningEvidence() {
+        let team = "S3B62JTQJN"
+        let signedHusk = "\(team).com.husk.app.\(team)"
+        let signedNuvio = "com.nuvio.media.\(team)"
+        func entry(_ bundle: String, applicationID: String) -> [String: Any] {
+            ["CFBundleIdentifier": bundle, "ProfileValidated": true, "Entitlements": [
+                "com.apple.developer.team-identifier": team, "application-identifier": applicationID
+            ]]
+        }
+        let husk = entry(signedHusk, applicationID: "\(team).\(signedHusk)")
+        let records = DirectInventory.records(from: [
+            husk, entry(signedNuvio, applicationID: "OTHER.\(signedNuvio)")
+        ])
+        XCTAssertEqual(records.first { $0.bundleIdentifier == signedHusk }?.bundleId, "com.husk.app")
+        XCTAssertEqual(records.first { $0.bundleIdentifier == signedNuvio }?.bundleId, signedNuvio)
+        let duplicate = "com.husk.app.\(team)"
+        XCTAssertEqual(Set(DirectInventory.records(from: [
+            husk, entry(duplicate, applicationID: "\(team).\(duplicate)")
+        ]).map(\.bundleId)), [signedHusk, duplicate])
+    }
+
+    func testSideInstallerShortcutPreservesSignedIdentifiersAndUnknownMetadata() throws {
+        let entries = try InventoryShortcut.read("""
+        Husk | TEAM.com.husk.app.TEAM | 3.4
+        LiveContainer | TEAM.com.kdt.livecontainer.TEAM |
+        LiveContainer2 | TEAM.com.kdt.livecontainer2.TEAM | 3.8.14-Release
+        """)
+        XCTAssertEqual(entries.map(\.bundleId), [
+            "TEAM.com.husk.app.TEAM", "TEAM.com.kdt.livecontainer.TEAM", "TEAM.com.kdt.livecontainer2.TEAM"
+        ])
+        XCTAssertEqual(entries.map(\.installedVersion), ["3.4", nil, "3.8.14"])
+        XCTAssertTrue(entries.allSatisfy { $0.originalBundleIdentifier == nil && $0.installedBuildVersion == nil })
+        XCTAssertThrowsError(try InventoryShortcut.read("Invalid | not a bundle ID | 3.4"))
+        XCTAssertThrowsError(try InventoryShortcut.read("One|com.test.app|1\nTwo|COM.test.app|2"))
+    }
+
+    @MainActor
+    func testInstalledVersionSaveValidatesBeforeWritingAndPersistsVersionAndBuildTogether() throws {
+        let suite = "ipa-watch-version-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let original = TrackedApp(repo: "example/app", installed: "1.3.5", latest: nil,
+                                  channel: .beta, bundleId: "com.example.app", installedBuild: "7")
+        defaults.set(try JSONEncoder().encode([original]), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults)
+        XCTAssertEqual(store.saveInstalledVersion(original.id, version: "1.3.6c", build: "invalid",
+                                                  tweak: "", tweakBuild: ""), "version-save-invalid-build")
+        XCTAssertEqual(store.apps.first?.installed, "1.3.5")
+        XCTAssertEqual(WatchStore(defaults: defaults).apps.first?.installedBuild, "7")
+        XCTAssertNil(store.saveInstalledVersion(original.id, version: "1.3.6c", build: "149",
+                                               tweak: "", tweakBuild: ""))
+        let reopened = try XCTUnwrap(WatchStore(defaults: defaults).apps.first)
+        XCTAssertEqual(reopened.id, original.id)
+        XCTAssertEqual(reopened.installed, "1.3.6c")
+        XCTAssertEqual(reopened.installedBuild, "149")
+        XCTAssertEqual(reopened.repo, original.repo)
+        XCTAssertEqual(reopened.bundleId, original.bundleId)
+        XCTAssertEqual(reopened.selectedChannel, .beta)
+    }
+
+    func testVerifiedIPAVersionIsIndependentOfGitHubTag() {
+        let url = URL(string: "https://example.com/iCTRL.ipa")!
+        let app = TrackedApp(repo: "openminis/ictrl", installed: "1.0.0", latest: nil, installedBuild: "1")
+        var release = Release(tag: "v1.98.16", url: url, assets: [])
+        release.verifiedPackage = VerifiedPackage(bundleID: "com.openminis.ictrl", version: "1.0.0",
+                                                  build: "1", assetURL: url)
+        XCTAssertEqual(app.comparison(with: release), .current)
+        XCTAssertEqual(app.releaseVersions(release).base?.version, "1.0.0")
+        XCTAssertEqual(release.tag, "v1.98.16")
+    }
+
+    func testITorrentStableTagIncludesBuildNumber() {
+        let tag = "v2.3.0-1"
+        let repo = "xitrix/itorrent"
+        XCTAssertTrue(ReleaseChannel.stable.matches(tag, repo: repo))
+        XCTAssertFalse(ReleaseChannel.stable.matches(tag, prerelease: true, repo: repo))
+        XCTAssertFalse(ReleaseChannel.stable.matches(tag, prerelease: false, repo: "other/project"))
+        let parts = iTorrentReleaseVersion(tag, repo: repo)
+        XCTAssertEqual(parts?.version, "2.3.0")
+        XCTAssertEqual(parts?.build, "1")
+    }
+
+    @MainActor
+    func testLiveESignRebornSourceDiscovery() async throws {
+        let app = TrackedApp(repo: "", installed: "6.0", provider: .ipa,
+                             name: "ESign Reborn", bundleId: "dev.esignreborn.app")
+        let candidates = await SourceDiscovery().find(app, items: [], catalogs: SourceClient(),
+                                                       websites: WebsiteClient(), releases: ReleaseClient())
+        let match = try XCTUnwrap(verifiedAutomaticSource(app, candidates: candidates))
+        XCTAssertEqual(match.url.absoluteString, "https://esignreborn.com/source.json")
+        XCTAssertEqual(match.bundleID, "dev.esignreborn.app")
+        XCTAssertNotNil(match.release)
+        XCTAssertFalse(app.canCheck)
+    }
+
+    func testDLiPAFileVersionRequiresInstallationEvidence() throws {
+        let url = try XCTUnwrap(URL(string: "https://dlipa.example/source.json"))
+        let release = Release(tag: "1.4", url: url, assets: [], build: "14")
+        var app = TrackedApp(repo: "", installed: "", latest: release, provider: .source,
+                             name: "DLiPA", bundleId: "com.example.dlipa", sourceURL: url,
+                             importedVersion: "1.2", importedBuild: "12")
+        let source = DiscoveryCandidate(kind: .source, url: url, name: "DLiPA",
+            developer: "DLiPA Labs", iconURL: nil, release: release,
+            reliable: true, bundleID: "com.example.dlipa")
+        XCTAssertEqual(verifiedAutomaticSource(app, candidates: [source])?.url, url)
+        XCTAssertFalse(app.isInstalled)
+        XCTAssertFalse(app.hasUpdate)
+        app.installed = "1.2"
+        app.installedBuild = "12"
+        XCTAssertTrue(app.hasUpdate)
+        app.name = "DLiPA Plus"
+        app.bundleId = "com.example.dlipa.plus"
+        XCTAssertNil(verifiedAutomaticSource(app, candidates: [source]))
+    }
+
     func testSigningDestinationsPreserveTheExactIPAURL() throws {
         let ipa = try XCTUnwrap(URL(string: "https://example.com/My+App.ipa?token=a%2Bb&data=1"))
-        let sideStore = try XCTUnwrap(SigningInstaller.sideStore.link(for: ipa))
-        XCTAssertEqual(sideStore.scheme, "sidestore")
-        XCTAssertEqual(sideStore.host, "install")
-        XCTAssertEqual(URLComponents(url: sideStore, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
-                       ipa.absoluteString)
+        for (installer, scheme) in [(SigningInstaller.sideStore, "sidestore"), (.altStore, "altstore")] {
+            let handoff = try XCTUnwrap(installer.link(for: ipa))
+            let target = try XCTUnwrap(URLComponents(url: handoff, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(target.scheme, scheme)
+            XCTAssertEqual(target.host, "install")
+            XCTAssertEqual(target.queryItems, [URLQueryItem(name: "url", value: ipa.absoluteString)])
+            XCTAssertNil(installer.link(for: URL(fileURLWithPath: "/tmp/Husk.ipa")))
+        }
+        let asset = Release.Asset(name: "Husk.ipa", url: ipa)
+        let package = VerifiedPackage(bundleID: "com.husk.app", version: "3.4", build: "149", assetURL: ipa)
+        XCTAssertNil(SigningInstaller.sideStore.handoff(for: asset, verified: package))
+        XCTAssertNil(SigningInstaller.altStore.handoff(for: asset, verified: package))
+        XCTAssertNil(SigningInstaller.lcSign.handoff(for: asset, verified: package))
+        XCTAssertEqual(SigningInstaller.feather.handoff(for: asset, verified: package)?.absoluteString,
+                       "feather://install/" + ipa.absoluteString)
         XCTAssertEqual(SigningInstaller.feather.link(for: ipa)?.absoluteString, "feather://install/" + ipa.absoluteString)
         XCTAssertNil(SigningInstaller.lcSign.link(for: ipa))
         XCTAssertNil(SigningInstaller.sideStore.link(for: URL(fileURLWithPath: "/tmp/a.ipa")))
     }
+    func testStoreHandoffCanOpenCatalogWhenRemoteFilenameDiffersFromBundleIdentifier() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/releases/Husk.ipa"))
+        let asset = Release.Asset(name: "Husk.ipa", url: url)
+        let matchingURL = try XCTUnwrap(URL(string: "https://example.com/releases/com.husk.app.ipa?download=1"))
+        let matchingAsset = Release.Asset(name: "Husk.ipa", url: matchingURL)
+        let catalog = try XCTUnwrap(URL(string: "https://itslevii.dev/repo.json"))
+        for installer in [SigningInstaller.sideStore, .altStore] {
+            XCTAssertTrue(installer.needsLocalIPA(for: asset, bundleID: "com.husk.app"))
+            XCTAssertFalse(installer.needsLocalIPA(for: matchingAsset, bundleID: "com.husk.app"))
+            XCTAssertFalse(installer.needsLocalIPA(for: asset, bundleID: nil))
+            let link = try XCTUnwrap(installer.sourceLink(for: catalog))
+            let components = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false))
+            XCTAssertEqual(components.scheme, installer == .sideStore ? "sidestore" : "altstore")
+            XCTAssertEqual(components.host, "source")
+            XCTAssertEqual(components.queryItems, [URLQueryItem(name: "url", value: catalog.absoluteString)])
+        }
+        XCTAssertFalse(SigningInstaller.feather.needsLocalIPA(for: asset, bundleID: "com.husk.app"))
+    }
+
+    func testPackageVariantSeparatesASJTokAndRejectsStandaloneSideStore() throws {
+        let url = try XCTUnwrap(URL(string: "https://github.com/asjrx/ASJTok/releases/download/v1.4.1/ASJTok-1.4.1_47.6.0-plugins.ipa"))
+        let asset = Release.Asset(name: "ASJTok-1.4.1_47.6.0-plugins.ipa", url: url)
+        var release = Release(tag: "v1.4.1", url: url, assets: [asset])
+        release.verifiedPackage = VerifiedPackage(bundleID: "com.zhiliaoapp.musically", version: "47.6.0",
+                                                  build: "476038", assetURL: url)
+        var app = TrackedApp(repo: "asjrx/asjtok", installed: "1.4.1", latest: release)
+        XCTAssertEqual(app.packageVariantReview(release), "ipa-package-selection-needed")
+        app.preferredIPAName = "ASJTok-1.4_47.6.0-plugins.ipa"
+        XCTAssertEqual(app.selectedPackage(release)?.url, url)
+        XCTAssertEqual(app.packageVariantReview(release), "asjtok-versions-unverified")
+        XCTAssertFalse(app.hasUpdate)
+        app.installed = "47.6"
+        app.installedBuild = "476038"
+        app.installedTweak = "1.4.1"
+        XCTAssertNil(app.packageVariantReview(release))
+        XCTAssertFalse(app.hasUpdate)
+
+        let combined = TrackedApp(repo: "sidestore/sidestore", installed: "3.8.14", latest: release,
+                                  name: "LiveContainer + SideStore", bundleId: "com.kdt.livecontainer")
+        XCTAssertEqual(combined.packageVariantReview(release), "combined-source-required")
+        XCTAssertEqual(combined.comparison(with: release), .unknown)
+    }
+
     func testAppStoreDoesNotCompareImportedAPTVVersion() throws {
         let url = try XCTUnwrap(URL(string: "https://apps.apple.com/kw/app/aptv/id1630403500"))
         let release = Release(tag: "1.5.14", url: url, assets: [])
@@ -342,8 +589,16 @@ extension CoreTests {
         XCTAssertEqual(versionStatus("1.3.6b2", "1.3.6b10"), .update)
         XCTAssertEqual(versionStatus("1.3.6b10", "1.3.6"), .update)
         XCTAssertTrue(ReleaseChannel.stable.matches("1.3.6c"))
-        let latest = Release(tag: "1.3.6c", url: url, assets: [], channel: .stable)
-        let app = TrackedApp(repo: "iamjhe08/vidgrab", installed: "1.3.5", latest: latest)
+        let asset = Release.Asset(name: "VidGrab.ipa", url: try XCTUnwrap(URL(
+            string: "https://github.com/iamjhe08/VidGrab/releases/download/1.3.6c/VidGrab.ipa"
+        )))
+        var latest = Release(tag: "1.3.6c", url: url, assets: [asset], channel: .stable)
+        var app = TrackedApp(repo: "iamjhe08/vidgrab", installed: "1.3.5", latest: latest,
+                             bundleId: "com.t4mag0.vidgrab")
+        XCTAssertFalse(app.hasUpdate)
+        latest.verifiedPackage = VerifiedPackage(bundleID: "com.t4mag0.vidgrab", version: "1.3.6c",
+                                                  build: "1", assetURL: asset.url)
+        app.latest = latest
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "ipawatch.vidgrab." + UUID().uuidString))
         defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
         let store = WatchStore(defaults: defaults)
@@ -352,7 +607,7 @@ extension CoreTests {
         XCTAssertEqual(store.apps.first?.installed, "1.3.5")
         let prompt = try XCTUnwrap(store.takePendingInstall())
         XCTAssertNil(store.takePendingInstall())
-        XCTAssertEqual(prompt.label, "1.3.6c")
+        XCTAssertEqual(prompt.label, "1.3.6c (1)")
         store.markInstalled(prompt.appID, version: prompt.version)
         XCTAssertEqual(store.apps.first?.installed, "1.3.6c")
         XCTAssertEqual(store.apps.first?.comparison(with: latest), .current)

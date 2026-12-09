@@ -1,10 +1,17 @@
 import { githubURL, repository } from './core.mjs';
-import { publicURL } from './imports.mjs';
+import { isAppIPA, publicURL } from './imports.mjs';
 
 const verified = new Map([
   ['com.t4mag0.vidgrab', { name: 'vidgrab', repo: 'iamjhe08/vidgrab',
     catalog: 'https://iamjhe08.github.io/repo/vidgrab-source.json' }],
+  ['com.husk.app', { name: 'husk', catalog: 'https://itslevii.dev/repo.json' }],
+  ['com.mori.downloader', { name: 'mori', repo: 'coflyn/mori' }],
+  ['app.stremioorigin.ios', { name: 'stremioorigin', repo: 'stremio-origin/ios' }],
+  ['com.carcanvas.wq', { name: 'carcanvas', catalog: 'https://linkpass888.github.io/Sideload/source.json' }],
+  ['com.ry0.ryp0', { name: 'ryp0', repo: 'sami-wali/ryp0' }],
+  ['com.kuschqin.madeira.steamui', { name: 'ideck', repo: 'kuscholar/ideck' }],
   ['app.ish.ish', { name: 'ish', repo: 'ish-app/ish' }],
+  ['app.reiko.zeus', { name: 'zeus', catalog: 'https://repo.getzeus.app/' }],
   ['com.stremio.pal', { name: 'stremio', catalog: 'https://dl.strem.io/apple/altstore/source.json' }]
 ]);
 const identity = name => typeof name === 'string' ? name.normalize('NFC').toLowerCase().replace(/[\s_.-]+/g, '') : '';
@@ -29,6 +36,14 @@ export function supportedRepository(app, candidate) {
   const description = (candidate.description ?? '').toLowerCase().split(/[^a-z0-9_.-]+/);
   return description.includes(app.bundleId?.toLowerCase()) ||
     !!owner && (owner === developer || vendor.length >= 4 && owner === vendor);
+}
+
+export function verifiedAutomaticSource(app, candidates) {
+  const id = app.bundleId?.toLowerCase();
+  if (!id) return null;
+  const verified = candidates.filter(candidate => candidate.reliable && candidate.release &&
+    candidate.bundleId?.toLowerCase() === id && new URL(candidate.url).hostname !== 'apps.apple.com');
+  return verified.length === 1 ? verified[0] : null;
 }
 
 export class SourceDiscovery {
@@ -135,14 +150,34 @@ export class SourceDiscovery {
     const known = verified.get(app.bundleId?.toLowerCase()) ??
       (!app.bundleId && identity(appName) === 'stremio' ? verified.get('com.stremio.pal') : null);
     const authoritative = known?.name === identity(appName) ? known : null;
-    const manualRepo = manual && repository(manual.trim());
+    const manualRepo = manual && (repository(manual.trim()) ?? repository(publicURL(manual.trim())?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases(?:\/tag\/[^/?#]+)?\/?(?:[?#].*)?$/i)?.[1] ?? ''));
+    const developerRepo = !manual && /^https:\/\/(?:www\.)?github\.com\//i.test(app.developerURL ?? '') && repository(app.developerURL);
     const manualURL = manual && publicURL(manual.trim());
-    if (manual && !manualRepo) return manualURL ? this.#inspectURL(app, manualURL) : [];
+    if (isCombinedLiveContainer(app) && manualRepo === 'sidestore/sidestore') {
+      throw new Error('combinedIdentityMismatch');
+    }
+    if (isCombinedNightlyIPA(manualURL) || isCombinedLiveContainer(app) &&
+        (manualRepo === 'livecontainer/livecontainer' || !manual && app.channel === 'nightly')) {
+      if (app.bundleId !== 'com.kdt.livecontainer' && !(isCombinedLiveContainer(app) && !app.bundleId)) {
+        throw new Error('combinedIdentityMismatch');
+      }
+      const repo = 'livecontainer/livecontainer';
+      const checked = await this.releases.check(repo, null, null, 'nightly');
+      const release = await verifyCombinedNightly(checked.release, url => this.websites.readPackage(url), app.combinedPackage);
+      return [{ kind: 'github', url: 'https://github.com/LiveContainer/LiveContainer', repo,
+        name: 'LiveContainer + SideStore', bundleId: 'com.kdt.livecontainer', release, reliable: true }];
+    }
+    if (manual && !manualRepo) {
+      if (!manualURL) return [];
+      const found = await this.#inspectURL(app, manualURL);
+      return new URL(manualURL).hostname === 'repo.getzeus.app'
+        ? found.filter(candidate => candidate.bundleId?.toLowerCase() === 'app.reiko.zeus') : found;
+    }
     if (!manual) {
       result.push(...items.map(item => this.#catalogCandidate(app, item))
         .filter(candidate => candidate && candidate.url !== verified.get('com.stremio.pal').catalog));
-      const urls = new Set([authoritative?.catalog, publicURL(app.developerURL)].filter(Boolean));
-      for (const url of urls) result.push(...await this.#inspectURL(app, url));
+      const urls = new Set([authoritative?.catalog, authoritative?.website, publicURL(app.developerURL)].filter(Boolean));
+      for (const url of urls) if (!developerRepo || repository(url) !== developerRepo) result.push(...await this.#inspectURL(app, url));
     }
     let repositories = [];
     if (authoritative?.repo && (!manualRepo || manualRepo === authoritative.repo)) {
@@ -150,25 +185,45 @@ export class SourceDiscovery {
         name: app.name, owner: { login: authoritative.repo.split('/')[0] } }];
     } else {
       const term = String(app.name ?? '').replace(/[^\p{L}\p{N} -]/gu, '').trim().slice(0, 60);
-      if (manualRepo) repositories = await this.#github('repos/' + manualRepo);
+      if (manualRepo || developerRepo) repositories = await this.#github('repos/' + (manualRepo || developerRepo));
       else if (!result.length && term.length >= 2) {
         repositories = await this.#github('search/repositories?' + new URLSearchParams({ q: '"' + term + '" in:name', per_page: '12' }));
       }
     }
-    for (const repo of repositories.filter(candidate => supportedRepository(app, candidate)).slice(0, 2)) {
+    const eligible = candidate => {
+      const canonical = repository(candidate.full_name ?? '');
+      return canonical && !candidate.private && !candidate.archived && githubURL(candidate.html_url) &&
+        repository(candidate.html_url) === canonical && (supportedRepository(app, candidate) ||
+          !!app.bundleId && (canonical === manualRepo || canonical === developerRepo || identity(candidate.name) === identity(appName)));
+    };
+    for (const repo of repositories.filter(eligible).sort((a, b) =>
+      Number(supportedRepository(app, b)) - Number(supportedRepository(app, a))).slice(0, 2)) {
       const canonical = repository(repo.full_name);
       let release;
       try {
-        const cached = this.#releaseCache.get(canonical);
-        const update = await this.releases.check(canonical, cached?.release, cached?.feed);
-        this.#releaseCache.set(canonical, update);
+        const channel = app.channel ?? 'stable';
+        const key = canonical + ':' + channel;
+        const cached = this.#releaseCache.get(key);
+        const update = await this.releases.check(canonical, cached?.release, cached?.feed, channel);
+        this.#releaseCache.set(key, update);
         release = update.release ?? update.feed;
       } catch {}
-      if (release || authoritative) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
+      let packageMatched = false;
+      if (release && (!supportedRepository(app, repo) || canonical === developerRepo)) {
+        for (const asset of (release.assets ?? []).filter(asset => isAppIPA(asset.name) && publicURL(asset.url)).slice(0, 2)) {
+          try {
+            const metadata = await this.websites.check(asset.url, true);
+            if (sameDiscoveryApp({ ...app, name: appName }, metadata)) { packageMatched = true; break; }
+          } catch {}
+        }
+      }
+      if (supportedRepository(app, repo) && (release || !manual && authoritative?.repo === canonical) || packageMatched) result.push({ kind: 'github', url: repo.html_url, repo: canonical, name: app.name,
         developer: repo.owner?.login, iconURL: publicURL(repo.owner?.avatar_url), release,
-        reliable: authoritative?.repo === canonical });
+        reliable: authoritative?.repo === canonical || (packageMatched && canonical === developerRepo && repo.fork !== true),
+        bundleId: authoritative?.repo === canonical || packageMatched ? app.bundleId : undefined });
       if (!manual && publicURL(repo.homepage)) result.push(...await this.#inspectURL(app, repo.homepage));
     }
     return [...new Map(result.map(candidate => [candidate.url, candidate])).values()];
   }
 }
+import { isCombinedLiveContainer, isCombinedNightlyIPA, verifyCombinedNightly } from './nightly.mjs';

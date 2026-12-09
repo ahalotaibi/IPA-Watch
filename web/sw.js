@@ -1,6 +1,7 @@
-const cacheName = 'ipa-watch-shell-v28';
-const files = ['./', './index.html', './style.css', './core.mjs', './app.mjs',
-  './releases.mjs', './inventory.mjs', './imports.mjs', './discovery.mjs', './nightly.mjs', './ipa.mjs', './website.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const cacheName = 'ipa-watch-shell-v55';
+const files = ['./', './index.html', './style.css', './core.mjs', './app.mjs', './folders.mjs', './string-tables.mjs', './version.mjs',
+  './releases.mjs', './inventory.mjs', './imports.mjs', './catalogs.mjs', './discovery.mjs', './nightly.mjs', './ipa.mjs', './website.mjs', './translations.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icons/itorrent.png',
+  './landing.html', './landing.css', './lighthouse-loop.mp4', './lighthouse-background.jpg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
 });
@@ -29,7 +30,7 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
   event.respondWith(caches.open(cacheName).then(async cache => {
     if (event.request.mode === 'navigate') {
-      return cache.match('./index.html');
+      return await cache.match(event.request) ?? cache.match('./index.html');
     }
     return await cache.match(event.request) ?? fetch(event.request);
   }));

@@ -19,7 +19,14 @@
 "limited" = "GitHub rate limit reached. Affected checks will retry after the reset.";
 "failed" = "Could not reach GitHub. Try again.";
 "storage" = "Local data could not be read or saved.";
-"settings" = "GitHub settings";
+"version-save" = "Save";
+"version-cancel" = "Cancel";
+"version-saved" = "Saved";
+"version-clear-field" = "Clear field";
+"version-save-missing" = "This app is no longer in your list.";
+"version-save-invalid" = "Enter a valid version, such as 1.3.6c.";
+"version-save-invalid-build" = "Enter a version and a numeric build, such as 149.";
+"settings" = "Settings";
 "token" = "Personal access token (optional)";
 "token-help" = "Use a read-only GitHub token. It is stored in this device’s Keychain.";
 "token-save" = "Use token";
@@ -82,6 +89,9 @@
 "about-settings" = "About";
 "app-version" = "App version";
 "aurora-theme" = "Aurora theme";
+"theme-selection" = "Theme";
+"theme-system" = "System";
+"theme-midnight-halo" = "Midnight Halo";
 "github-settings" = "GitHub";
 "notification-settings" = "Notifications and updates";
 "notifications-not-requested" = "Notification permission has not been requested.";
@@ -109,7 +119,6 @@
 "choose-installer" = "Choose a signing app or share the IPA.";
 "installer-sidestore" = "Open in SideStore";
 "installer-feather" = "Open in Feather";
-"installer-lcsign" = "Share IPA to LCSign";
 "installer-share" = "Share or save IPA";
 "edit" = "Edit installed version";
 
@@ -190,7 +199,7 @@
 
 "find-source" = "Find Update Source";
 "finding-source" = "Looking for an update source…";
-"no-discovery-match" = "No reliable update source found.";
+
 "manual-source-url" = "Source URL or GitHub repository";
 "discovery-identity-match" = "Matches the app name and publisher metadata";
 "review-discovery" = "Identity needs review";
@@ -220,3 +229,220 @@
 "app-store-installation" = "I installed this app from the App Store";
 "app-store-unavailable" = "Could not retrieve the App Store listing for this region.";
 "no-release-assets" = "This release has no downloadable app IPA.";
+
+"update-source-heading" = "Update Source";
+"edit-source" = "Edit Source";
+"enter-source-manually" = "Enter Source Manually";
+"validate-source" = "Validate Source";
+"validating-source" = "Validating source…";
+"manual-source-failed" = "This source did not provide a version and matching app identity. Check the bundle ID and app variant.";
+"save-source" = "Save";
+"cancel-source" = "Cancel";
+
+"github-release-channel" = "GitHub release channel";
+
+"scan-installed" = "Scan Installed Apps";
+"import-inventory-file" = "Import installed-app list from file";
+"track-selected-inventory" = "Track Selected Apps";
+
+"reset-my-apps" = "Clear My Apps";
+"reset-my-apps-confirm" = "Remove every app from My Apps? Your installed apps and imported catalogs will stay.";
+
+"manual-source-mismatch" = "This source identifies a different app. Your current source was kept.";
+
+"%lld checks skipped" = "%lld checks skipped";
+"Up to date: %lld" = "Up to date: %lld";
+"monitor-paused" = "Monitoring is turned off.";
+"no-check-source" = "No update source.";
+"comparison-unavailable" = "Version comparison unavailable. Check the installed version and release metadata.";
+
+"source-ready-to-check" = "A source is available. Retry to check it.";
+
+"ai-source-label" = "AI source suggestions";
+"ai-endpoint-label" = "AI discovery endpoint (HTTPS)";
+"ai-source-help" = "Optional. Sends the app name, bundle ID and developer to your endpoint when regular discovery cannot verify a source.";
+
+"review-update-sources" = "Review update sources";
+
+"search-with-ai" = "Search with AI";
+
+"ai-no-identity" = "AI search requires an app bundle ID.";
+"ai-bundle-id" = "App bundle ID";
+"ai-bundle-id-help" = "Enter the bundle ID from your IPA or installer. It is used for this search and saved only if you confirm a verified source.";
+"refresh-sideloaded-apps" = "Refresh";
+"inventory-auto-source-help" = "Tracking selected apps links and checks a single verified update source when available.";
+"scan-shortcut-open-failed" = "Could not open Shortcuts. Check that Shortcuts and IPA Watch Load Apps are available.";
+
+"catalog-search-empty" = "No apps found";
+
+"home-screen-badge" = "Home Screen Badge";
+
+"unchecked-card" = "Not checked yet";
+
+"retry-source" = "Try again";
+
+"add-update-source" = "Add Source";
+
+"no-discovery-match" = "No reliable source found";
+
+"ai-not-configured" = "AI search is unavailable until the publisher configures it.";
+
+"find-source-card" = "Find Source";
+
+"publisher-install-page" = "Open publisher site";
+"catalog-no-install-link" = "This source has no direct install link.";
+
+"source-options-expanded" = "Expanded";
+"source-options-collapsed" = "Collapsed";
+
+"suggested-apps" = "Suggested apps";
+
+"suggested-tracked" = "Tracked";
+
+"suggested-unavailable" = "Could not verify the app from its source. Try again.";
+
+"suggested-tools" = "Tools";
+
+"suggested-signing" = "Sideload & Signing";
+
+"suggested-social" = "Social Media";
+
+"suggested-entertainment" = "Entertainment & Car";
+
+"suggested-archived" = "Archived";
+
+"suggested-open-app-store" = "Open App Store";
+
+"suggested-featured" = "Featured apps";
+
+"installed-version-help" = "IPA Watch cannot read installed app versions from your iPhone automatically. Enter the version you have installed or import it from a device scan so we can alert you when a newer version is available.";
+
+"card-needs-installed-version" = "Setup needed · Enter installed version";
+"card-installed" = "Installed";
+
+"suggested-installed-title" = "What version is installed?";
+"suggested-track-without-version" = "Track without version";
+
+"install-card" = "Install";
+
+"features-bhtiktok-001" = "Ad blocking • Video downloads";
+
+"features-bhtwitter-44" = "4K uploads • Voice in posts and replies";
+
+"features-asjtok-141" = "Comment sending fixed • For You opens on launch";
+
+"suggested-all" = "All";
+
+"ipa-package-mismatch" = "IPA bundle identifier does not match this app.";
+
+"ipa-package-selection-needed" = "Choose an IPA in App details to verify its version.";
+
+"ipa-package-unverified" = "Could not verify the version and build inside the IPA.";
+
+"installer-altstore" = "Open in AltStore";
+
+"ipa-verified-version" = "Verified IPA version and build";
+"ipa-verified-bundle" = "Verified IPA bundle identifier";
+"installer-lcsign" = "Share IPA to LCSign";
+"installer-sidestore-file" = "Save IPA for SideStore";
+"installer-altstore-file" = "Save IPA for AltStore";
+"downloading-ipa" = "Downloading IPA…";
+"download-invalid-file" = "This link did not return an IPA file.";
+"lcsign-official-download" = "Download from the official site";
+"lcsign-in-app" = "Updates in the app · Official site";
+"lcsign-manual" = "Download and install manually from the official site.";
+"choose-ipa-variant" = "Choose a variant to track";
+"asjtok-versions-unverified" = "Confirm the ASJTok tweak and TikTok base versions separately in App details.";
+"combined-source-required" = "Choose the official LiveContainer + SideStore source for this package.";
+"combined-package-unverified" = "Could not verify the combined LiveContainer + SideStore IPA for this channel.";
+"ipa-package-server-range" = "The download host does not allow reading the IPA metadata in sections.";
+"ipa-package-metadata-missing" = "Could not read a valid bundle ID, version and build from the IPA.";
+"ignore-ipa-review" = "Ignore this review";
+"ai-no-results" = "Search finished. No suggestion matched this app and a verifiable version.";
+"ai-unavailable" = "Could not reach the search service. Try again later.";
+"ai-limited" = "The search service reached its request limit. Try again later.";
+"scan-shortcut-setup" = "Set up app scanning";
+"scan-shortcut-setup-intro" = "IPA Watch uses a shortcut to receive the app list from SideInstaller. Set it up once on this iPhone.";
+"scan-shortcut-step-one" = "1. Create a shortcut and give it this exact name:";
+"scan-shortcut-step-two" = "2. Add SideInstaller’s Get Sideloaded Apps and Repeat with Each.";
+"scan-shortcut-step-three" = "3. Inside the repeat, add a Text action with these three properties. Keep the last separator if Version is unavailable.";
+"scan-shortcut-step-four" = "4. After the repeat, combine Repeat Results with New Lines. Pass the combined text to Review Scanned Apps in IPA Watch.";
+"scan-shortcut-open-app" = "Open Shortcuts";
+"scan-shortcut-try" = "Run the shortcut I set up";
+"direct-scan-vpn" = "Turn on LocalDevVPN before scanning.";
+"direct-scan-cellular-hint" = "On 5G or mobile data? Turn on Airplane Mode temporarily. Keep Wi-Fi off and LocalDevVPN connected. Return and scan, then turn off Airplane Mode before tracking apps so IPA Watch can find their update sources.";
+"direct-scan-setup-title" = "Set up scanning";
+"direct-scan-setup-message" = "Export this iPhone’s Remote Pairing file from SideInstaller and save it to Files. Choose the file once, then scan directly from IPA Watch.";
+"direct-scan-pairing" = "Choose pairing file";
+"direct-scan-pairing-help" = "First time only, import the Remote Pairing file for this iPhone from SideInstaller.";
+"direct-scan-loading" = "Scanning this iPhone…";
+"direct-scan-invalid-pairing" = "Could not read this pairing file. Choose a Remote Pairing file for this iPhone.";
+"direct-scan-connection" = "Could not connect to this iPhone. Check that LocalDevVPN and Wi-Fi are on, then retry.";
+"direct-scan-inventory" = "Connected, but could not read the installed apps.";
+"direct-scan-empty" = "No sideloaded apps were found.";
+"direct-scan-mobile-title" = "Try Mobile Data Mode";
+"direct-scan-mobile-continue" = "Continue";
+"direct-scan-mobile-help" = "Turn on Airplane Mode in Control Center. Leave Wi-Fi off and LocalDevVPN connected, then return to IPA Watch.";
+"direct-scan-mobile-wait" = "Waiting for the local connection…";
+"direct-scan-mobile-retry" = "Scan now";
+"direct-scan-mobile-online" = "Turn off Airplane Mode to look up update sources for the apps you select.";
+"pairing-device" = "Pair this iPhone";
+"pairing-device-first" = "Pair this iPhone from Developer Mode. Keep LocalDevVPN on before scanning.";
+"pairing-settings-steps" = "Open Settings → Privacy & Security → Developer Mode and select IPA Watch under Other Devices. Return here to see the code.";
+"pairing-enter-code" = "Enter this code in the iPhone’s Developer Mode pairing prompt.";
+"pairing-complete" = "Pairing confirmed. You can now scan installed apps.";
+"inventory-select-all" = "Select All";
+"inventory-deselect-all" = "Deselect All";
+"pairing-incomplete" = "Pairing didn’t finish. Check Local Network permission, then try again.";
+"apps-needing-source %lld" = "Needs setup (%lld)";
+"combined-nightly-asset-missing" = "The official Nightly release has no LiveContainer + SideStore IPA.";
+"settings-language" = "Language";
+"%lld checks could not be verified"= "%lld checks could not be verified";
+
+"folder-new" = "Make a Folder";
+"folder-rename" = "Rename folder";
+"folder-name" = "Folder name";
+"folder-options" = "Folder options";
+"folder-delete" = "Delete folder";
+"folder-move" = "Move to folder";
+"folder-main-list" = "Main list";
+"folder-edit" = "Edit apps";
+"folder-empty" = "No apps in this folder";
+
+"folder-also-in" = "Also in {names}";
+
+"source-too-large" = "This source is too large. IPA Watch can read catalogs up to 8 MB and 500 apps.";
+"source-invalid-format" = "This link did not return a readable AltStore or SideStore source.";
+"source-saved" = "Source saved. Its apps are in Sources; none were added to My Apps.";
+"source-catalog-url" = "Source catalog URL";
+"preview-source" = "Preview Source";
+"add-source-file" = "Choose a Source JSON File";
+"source-preview" = "Source Preview";
+"source-name" = "Source Name";
+"source-program-count" = "Apps in Catalog";
+"add-source-save" = "Save Source";
+"paste-sources" = "Paste multiple sources";
+"paste-sources-help" = "One catalog URL per line. Each is checked separately, duplicates are skipped, and nothing is tracked automatically.";
+"import-sources" = "Validate and save sources";
+"sources-saved-count" = "%lld sources saved";
+"sources-skipped-count" = "%lld duplicates skipped";
+"sources-failed-count" = "%lld sources failed";
+"sources-saved" = "Sources saved. Their apps are listed under Sources; none were added to My Apps.";
+"sources-none" = "No source could be saved.";
+"theme-neon-pulse" = "Neon Night Road";
+"theme-neon-horizon" = "Cyberpunk Horizon";
+"theme-snow" = "Snow";
+"theme-lighthouse" = "Lighthouse";
+
+"lighthouse-accent" = "Lighthouse accent";
+"lighthouse-accent-gold" = "Gold";
+"lighthouse-accent-blue" = "Light blue";
+"catalog-app-not-found" = "This source does not list the matching app or version.";
+
+"self-update-title" = "IPA Watch update available";
+"self-update-view" = "Update";
+"self-update-dismiss" = "Later";
+"self-update-compare %@ %@" = "Current version: %1$@\nUpdate available: %2$@\n\nUse the same signing app and certificate to update in place.";
+"self-update-check" = "Check for Update";
+"self-update-none" = "No newer public version found.";
+"self-update-error" = "Could not check for an update. Try again.";

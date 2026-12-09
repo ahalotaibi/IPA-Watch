@@ -91,6 +91,7 @@ export function replaceUpdateSource(items, item, candidate) {
   item.catalogLabel = candidate.entry?.catalogLabel;
   item.sourceEntryName = candidate.entry?.name;
   item.latest = candidate.release ?? null;
+  if (candidate.release?.rolling?.combinedVerified) item.preferredIPAName = 'LiveContainer+SideStore.ipa';
   item.feed = null;
   item.retry = false;
   item.iconURL ??= candidate.iconURL;
@@ -142,6 +143,22 @@ export function tracksTweak(app, release = app.feed ?? app.latest) {
       /^RyukGram(?:$|\s*\()/i.test(app.name ?? ''));
 }
 
+export const isITorrentRepository = repo => repo?.toLowerCase() === 'xitrix/itorrent';
+
+export function verifyITorrentRelease(app, release, catalog) {
+  const tag = /^v?(\d+(?:\.\d+)+)-(\d+)$/.exec(release.tag);
+  const bundle = 'com.xitrix.itorrent2';
+  if (!tag || !isITorrentRepository(app.repo) ||
+      app.bundleId && app.bundleId.toLowerCase() !== bundle) return null;
+  const expected = 'https://github.com/XITRIX/iTorrent/releases/download/';
+  const asset = release.assets?.find(candidate => candidate.url === expected + 'v' + tag[1] + '-' + tag[2] + '/iTorrent.ipa');
+  const record = catalog.apps?.find(item => item.bundleIdentifier?.toLowerCase() === bundle);
+  const version = record?.versions?.find(entry => entry.downloadURL === asset?.url &&
+    entry.version === tag[1] && buildNumber(entry.buildVersion) === tag[2]);
+  if (!asset || !version) return null;
+  return { ...release, baseVersion: tag[1], build: tag[2], verifiedITorrent: true };
+}
+
 export function releaseVersions(app, release) {
   return {
     base: versionParts(release.rolling?.version ?? release.baseVersion ?? (isRyukGramRepository(app.repo) ? null : release.tag)),
@@ -169,6 +186,8 @@ export function recordConfirmedInstallation(item, release) {
 }
 
 export function installationStatus(app, release) {
+  if (isITorrentRepository(app.repo) && release.channel !== 'nightly' &&
+      (!release.verifiedITorrent || app.bundleId && app.bundleId.toLowerCase() !== 'com.xitrix.itorrent2')) return 'unknown';
   if (isAppStoreURL(app.sourceURL)) {
     if (app.officialStoreInstallation !== true || app.importedVersion || app.importedBundleId || app.installedTweak || app.versionLayout === 'split') {
       return 'appStoreReference';
@@ -177,6 +196,8 @@ export function installationStatus(app, release) {
   }
   if (release.channel === 'nightly') {
     const rolling = release.rolling;
+    if ((app.preferredIPAName === 'LiveContainer+SideStore.ipa' || /livecontainer.*sidestore/i.test(app.name ?? '') ||
+        app.sourceURL?.endsWith('/apps_ss_lc.json')) && !rolling?.combinedVerified) return 'nightlyUnverified';
     if (!rolling) return 'nightlyUnverified';
     if (sameCommit(app.installedCommit, rolling.commit) ||
         (app.installedRollingFingerprint && app.installedRollingFingerprint === rolling.fingerprint)) return 'current';
@@ -213,7 +234,7 @@ export function installationStatus(app, release) {
   return ['update', 'unknown', 'ahead', 'buildUnverified', 'current'].find(value => comparisons.includes(value)) ?? 'unknown';
 }
 
-export function mergeInventory(items, document) {
+export function readInventory(document) {
   const entries = document?.installedApps;
   if (!Array.isArray(entries) || !entries.length || entries.length > 500) throw new Error('inventoryInvalid');
   const records = new Map();
@@ -223,7 +244,13 @@ export function mergeInventory(items, document) {
         typeof entry.bundleIdentifier !== 'string' || records.has(bundleId.toLowerCase())) throw new Error('inventoryInvalid');
     records.set(bundleId.toLowerCase(), { ...entry, bundleId });
   }
-  for (const [identity, entry] of records) {
+  return [...records.values()];
+}
+
+export function mergeInventory(items, document) {
+  const entries = readInventory(document);
+  for (const entry of entries) {
+    const identity = entry.bundleId.toLowerCase();
     let app = installationMatch(items, entry.bundleId, typeof entry.name === 'string' ? entry.name : null) ??
       items.find(item => item.key === 'ipa:' + identity);
     if (!app) {
@@ -233,8 +260,10 @@ export function mergeInventory(items, document) {
     }
     app.installationConfirmed = true;
     if (typeof entry.installedVersion === 'string' && entry.installedVersion.trim()) {
-      app.installed = entry.installedVersion.trim();
-      app.installedBuild = buildNumber(entry.installedBuildVersion);
+      const version = entry.installedVersion.trim();
+      const previousBuild = app.installed === version ? app.installedBuild : null;
+      app.installed = version;
+      app.installedBuild = buildNumber(entry.installedBuildVersion) ?? previousBuild;
     }
     if (typeof entry.installedTweakVersion === 'string' && entry.installedTweakVersion.trim()) {
       app.installedTweak = entry.installedTweakVersion.trim();
@@ -242,5 +271,5 @@ export function mergeInventory(items, document) {
     }
     normalizeInstalled(app);
   }
-  return records.size;
+  return entries.length;
 }
