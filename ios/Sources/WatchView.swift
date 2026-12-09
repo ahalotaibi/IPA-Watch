@@ -1285,7 +1285,7 @@ struct WatchView: View {
 
     private var navigationBarBackground: Color {
         if isSystemDark { return systemCharcoal }
-        if isSnowDay { return Color(red: 0.89, green: 0.95, blue: 0.99) }
+        if isSnowDay { return Color(red: 0.77, green: 0.84, blue: 0.90) }
         return usesCustomTheme ? palette.base : Color(uiColor: .systemBackground)
     }
 
@@ -1305,7 +1305,9 @@ struct WatchView: View {
     private var cardBackground: Color? {
         if isSystemDark { return Color(red: 0.18, green: 0.19, blue: 0.21) }
         guard usesCustomTheme else { return nil }
-        if isSnowDay { return Color.white.opacity(reduceTransparency ? 1 : 0.68) }
+        if isSnowDay {
+            return Color(red: 0.90, green: 0.94, blue: 0.97).opacity(reduceTransparency ? 1 : 0.76)
+        }
         if reduceTransparency { return palette.card }
         if theme == .lighthouse { return lighthouseAccentChoice.glass.opacity(0.55) }
         return palette.card.opacity(0.56)
@@ -3437,9 +3439,9 @@ private struct SnowBackground: View {
 
     private var sky: [Color] {
         if lighting == .day {
-            return [Color(red: 0.75, green: 0.89, blue: 0.98),
-                    Color(red: 0.87, green: 0.95, blue: 1),
-                    Color(red: 0.97, green: 0.99, blue: 1)]
+            return [Color(red: 0.60, green: 0.71, blue: 0.81),
+                    Color(red: 0.77, green: 0.85, blue: 0.91),
+                    Color(red: 0.83, green: 0.89, blue: 0.94)]
         }
         return [Color(red: 0.016, green: 0.063, blue: 0.122),
                 Color(red: 0.035, green: 0.145, blue: 0.271),
@@ -3452,7 +3454,7 @@ private struct SnowBackground: View {
     }
 
     private var flakes: Color {
-        lighting == .day ? Color(red: 0.25, green: 0.52, blue: 0.70).opacity(0.36) : .white.opacity(0.55)
+        lighting == .day ? Color(red: 0.97, green: 0.99, blue: 1).opacity(0.82) : .white.opacity(0.55)
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -3479,6 +3481,24 @@ private struct SnowBackground: View {
                             .position(x: width * 0.77, y: height * 0.13)
                     }
                     Canvas { context, size in
+                        if lighting == .day {
+                            let cloudColor = Color(red: 0.89, green: 0.93, blue: 0.96)
+                            let drift = sin(phase * 2 * Double.pi) * size.width * 0.025
+                            for index in 0..<3 {
+                                let cloudWidth = size.width * (index == 1 ? 0.56 : 0.48)
+                                let cloudHeight = min(size.height * 0.065, size.width * 0.14)
+                                let x = size.width * (-0.15 + Double(index) * 0.38) + (index == 1 ? -drift : drift)
+                                let y = size.height * (index == 1 ? 0.065 : 0.105)
+                                var cloud = Path()
+                                cloud.addEllipse(in: CGRect(x: x, y: y + cloudHeight * 0.32,
+                                                            width: cloudWidth, height: cloudHeight * 0.68))
+                                cloud.addEllipse(in: CGRect(x: x + cloudWidth * 0.17, y: y + cloudHeight * 0.15,
+                                                            width: cloudWidth * 0.39, height: cloudHeight * 0.74))
+                                cloud.addEllipse(in: CGRect(x: x + cloudWidth * 0.39, y: y,
+                                                            width: cloudWidth * 0.42, height: cloudHeight * 0.88))
+                                context.fill(cloud, with: .color(cloudColor.opacity(index == 1 ? 0.74 : 0.58)))
+                            }
+                        }
                         let ground = size.height * 0.86
                         var groundPath = Path()
                         groundPath.addRect(CGRect(x: 0, y: ground, width: size.width, height: size.height - ground))
@@ -3493,11 +3513,12 @@ private struct SnowBackground: View {
                             tree.closeSubpath()
                             context.fill(tree, with: .color(terrain))
                         }
-                        for index in 0..<38 {
+                        for index in 0..<(lighting == .day ? 54 : 38) {
                             let seed = Double(index)
                             let x = size.width * (seed * 0.6180339887).truncatingRemainder(dividingBy: 1)
                             let y = size.height * ((phase + seed * 0.137).truncatingRemainder(dividingBy: 1))
-                            let radius = 0.8 + (seed * 0.37).truncatingRemainder(dividingBy: 1.4)
+                            let radius = (lighting == .day ? 1.05 : 0.8)
+                                + (seed * 0.37).truncatingRemainder(dividingBy: 1.4)
                             let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
                             context.fill(Path(ellipseIn: dot), with: .color(flakes))
                         }
