@@ -63,11 +63,13 @@ struct WatchView: View {
     @AppStorage("ipa-watch-palette") private var auroraPalette = AuroraPalette.aurora
     @AppStorage("ipa-watch-aurora") private var legacyAuroraEnabled = true
     @AppStorage("ipa-watch-theme") private var themeSelection = ""
+    @AppStorage("ipa-watch-snow-lighting") private var snowLighting = SnowLighting.night
     @AppStorage("ipa-watch-lighthouse-accent") private var lighthouseAccentChoice = LighthouseAccent.gold
     @AppStorage(WatchLanguage.preference) private var languageChoice = ""
 
     private var theme: WatchTheme { Self.resolveTheme(selection: themeSelection, legacyAuroraEnabled: legacyAuroraEnabled) }
     private var usesCustomTheme: Bool { theme != .system }
+    private var isSnowDay: Bool { theme == .snow && snowLighting == .day }
     private var palette: AuroraPalette {
         switch theme {
         case .snow: .snow
@@ -93,6 +95,7 @@ struct WatchView: View {
 
     private var themeAccent: Color {
         if theme == .lighthouse { return lighthouseAccentChoice.color }
+        if isSnowDay { return Color(red: 0.06, green: 0.28, blue: 0.47) }
         return usesCustomTheme ? palette.accent : .accentColor
     }
 
@@ -112,7 +115,7 @@ struct WatchView: View {
         switch theme {
         case .system: EmptyView()
         case .aurora: AuroraBackground(palette: palette)
-        case .snow: SnowBackground()
+        case .snow: SnowBackground(lighting: snowLighting)
         // A UIKit-backed navigation screen can cover its parent background.
         // Attach the picture inside the screen, but keep the same playing video.
         case .lighthouse: LighthouseBackground()
@@ -243,13 +246,15 @@ struct WatchView: View {
                     themeBarBackground.ignoresSafeArea(edges: .bottom)
                 }
                 .overlay(alignment: .top) {
-                    if usesCustomTheme { Rectangle().fill(palette.accent.opacity(0.14)).frame(height: 0.5) }
+                    if usesCustomTheme { Rectangle().fill(themeAccent.opacity(0.14)).frame(height: 0.5) }
                 }
             }
         }
         .background {
             if theme == .lighthouse {
                 LighthouseBackground(stillOnly: true)
+            } else if theme == .snow && reduceTransparency {
+                navigationBarBackground.ignoresSafeArea()
             } else {
                 themeBackground
             }
@@ -275,7 +280,7 @@ struct WatchView: View {
             }
         }
         .tint(themeAccent)
-        .preferredColorScheme(usesCustomTheme ? .dark : nil)
+        .preferredColorScheme(isSnowDay ? .light : (usesCustomTheme ? .dark : nil))
     }
 
     private var updateRoot: some View {
@@ -657,7 +662,9 @@ struct WatchView: View {
                 }
                 .modifier(IPAWatchSystemSearch(enabled: !usesFixedThemeHeader, text: $search))
                 .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
-                .background { themeBackground }
+                .background {
+                    if theme != .snow || reduceTransparency { themeBackground }
+                }
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle("IPA Watch")
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
@@ -760,7 +767,7 @@ struct WatchView: View {
         } else { visible = matches }
         return VStack(alignment: .leading, spacing: 7) {
             Text("suggested-apps").font(.subheadline.weight(.semibold))
-                .foregroundStyle(usesCustomTheme ? palette.accent : Color.accentColor)
+                .foregroundStyle(themeAccent)
             TextField("search-apps", text: $suggestedSearch)
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
@@ -1037,7 +1044,9 @@ struct WatchView: View {
                     .frame(maxWidth: 640)
                     .frame(maxWidth: .infinity)
                 }
-                .background { themeBackground }
+                .background {
+                    if theme != .snow || reduceTransparency { themeBackground }
+                }
                 .scrollDismissesKeyboard(.immediately)
                 .navigationTitle("add-tab")
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
@@ -1097,6 +1106,11 @@ struct WatchView: View {
                                     Label(LocalizedStringKey("palette-" + option.rawValue), systemImage: "circle.fill").tag(option)
                                 }
                             }.accessibilityIdentifier("ipa-watch-aurora-color-picker")
+                        } else if theme == .snow {
+                            Picker("snow-lighting", selection: $snowLighting) {
+                                Text("snow-lighting-day").tag(SnowLighting.day)
+                                Text("snow-lighting-night").tag(SnowLighting.night)
+                            }.accessibilityIdentifier("ipa-watch-snow-lighting-picker")
                         } else if theme == .lighthouse {
                             Picker("lighthouse-accent", selection: $lighthouseAccentChoice) {
                                 Text("lighthouse-accent-gold").tag(LighthouseAccent.gold)
@@ -1151,7 +1165,9 @@ struct WatchView: View {
                     aboutSection.listRowBackground(cardBackground)
                 }
                 .scrollContentBackground(usesCustomTheme ? .hidden : .visible)
-                .background { themeBackground }
+                .background {
+                    if theme != .snow || reduceTransparency { themeBackground }
+                }
                 .navigationTitle("settings")
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
                 .toolbarBackground(navigationBarBackground, for: .navigationBar)
@@ -1181,17 +1197,18 @@ struct WatchView: View {
     }
 
     private var navigationBarBackground: Color {
-        usesCustomTheme ? palette.base : Color(uiColor: .systemBackground)
+        if isSnowDay { return Color(red: 0.89, green: 0.95, blue: 0.99) }
+        return usesCustomTheme ? palette.base : Color(uiColor: .systemBackground)
     }
 
-    private var themedFieldForeground: Color { usesCustomTheme ? Color.white : Color.primary }
+    private var themedFieldForeground: Color { usesCustomTheme && !isSnowDay ? Color.white : Color.primary }
 
     @ViewBuilder
     private var themeBarBackground: some View {
         if !usesCustomTheme {
             Color(.systemGroupedBackground)
         } else if reduceTransparency {
-            palette.bar
+            isSnowDay ? navigationBarBackground : palette.bar
         } else {
             Color.clear
         }
@@ -1208,6 +1225,7 @@ struct WatchView: View {
 
     private var cardBackground: Color? {
         guard usesCustomTheme else { return nil }
+        if isSnowDay { return Color.white.opacity(reduceTransparency ? 1 : 0.68) }
         if reduceTransparency { return palette.card }
         if theme == .lighthouse { return lighthouseAccentChoice.glass.opacity(0.55) }
         return palette.card.opacity(0.56)
@@ -3257,7 +3275,33 @@ private struct MyAppFolder: Codable, Identifiable {
     var appIDs: Set<String> = []
 }
 
+private enum SnowLighting: String {
+    case day, night
+}
+
 private struct SnowBackground: View {
+    let lighting: SnowLighting
+
+    private var sky: [Color] {
+        if lighting == .day {
+            return [Color(red: 0.75, green: 0.89, blue: 0.98),
+                    Color(red: 0.87, green: 0.95, blue: 1),
+                    Color(red: 0.97, green: 0.99, blue: 1)]
+        }
+        return [Color(red: 0.016, green: 0.063, blue: 0.122),
+                Color(red: 0.035, green: 0.145, blue: 0.271),
+                Color(red: 0.051, green: 0.192, blue: 0.341)]
+    }
+
+    private var terrain: Color {
+        lighting == .day ? Color(red: 0.73, green: 0.85, blue: 0.94)
+                         : Color(red: 0.012, green: 0.059, blue: 0.118)
+    }
+
+    private var flakes: Color {
+        lighting == .day ? Color(red: 0.25, green: 0.52, blue: 0.70).opacity(0.36) : .white.opacity(0.55)
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -3269,25 +3313,23 @@ private struct SnowBackground: View {
                 let width = geometry.size.width
                 let height = geometry.size.height
                 ZStack {
-                    LinearGradient(colors: [Color(red: 0.016, green: 0.063, blue: 0.122),
-                                            Color(red: 0.035, green: 0.145, blue: 0.271),
-                                            Color(red: 0.051, green: 0.192, blue: 0.341)],
-                                   startPoint: .top, endPoint: .bottom)
-                    Circle()
-                        .fill(Color(red: 0.965, green: 0.984, blue: 1))
-                        .overlay {
-                            Circle().fill(Color(red: 0.843, green: 0.910, blue: 0.980).opacity(0.55))
-                                .frame(width: width * 0.035, height: width * 0.035)
-                                .offset(x: -width * 0.035, y: -width * 0.018)
-                        }
-                        .frame(width: width * 0.20, height: width * 0.20)
-                        .position(x: width * 0.77, y: height * 0.13)
-                        .accessibilityHidden(true)
+                    LinearGradient(colors: sky, startPoint: .top, endPoint: .bottom)
+                    if lighting == .night {
+                        Circle()
+                            .fill(Color(red: 0.965, green: 0.984, blue: 1))
+                            .overlay {
+                                Circle().fill(Color(red: 0.843, green: 0.910, blue: 0.980).opacity(0.55))
+                                    .frame(width: width * 0.035, height: width * 0.035)
+                                    .offset(x: -width * 0.035, y: -width * 0.018)
+                            }
+                            .frame(width: width * 0.20, height: width * 0.20)
+                            .position(x: width * 0.77, y: height * 0.13)
+                    }
                     Canvas { context, size in
                         let ground = size.height * 0.86
                         var groundPath = Path()
                         groundPath.addRect(CGRect(x: 0, y: ground, width: size.width, height: size.height - ground))
-                        context.fill(groundPath, with: .color(Color(red: 0.012, green: 0.059, blue: 0.118)))
+                        context.fill(groundPath, with: .color(terrain))
                         for index in 0..<6 {
                             let center = size.width * (0.08 + Double(index) * 0.17)
                             let treeHeight = size.height * (0.08 + Double(index % 3) * 0.03)
@@ -3296,7 +3338,7 @@ private struct SnowBackground: View {
                             tree.addLine(to: CGPoint(x: center - treeHeight * 0.34, y: ground))
                             tree.addLine(to: CGPoint(x: center + treeHeight * 0.34, y: ground))
                             tree.closeSubpath()
-                            context.fill(tree, with: .color(Color(red: 0.012, green: 0.059, blue: 0.118)))
+                            context.fill(tree, with: .color(terrain))
                         }
                         for index in 0..<38 {
                             let seed = Double(index)
@@ -3304,7 +3346,7 @@ private struct SnowBackground: View {
                             let y = size.height * ((phase + seed * 0.137).truncatingRemainder(dividingBy: 1))
                             let radius = 0.8 + (seed * 0.37).truncatingRemainder(dividingBy: 1.4)
                             let dot = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.55)))
+                            context.fill(Path(ellipseIn: dot), with: .color(flakes))
                         }
                     }
                 }

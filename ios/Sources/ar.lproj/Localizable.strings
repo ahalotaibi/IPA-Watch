@@ -451,3 +451,6 @@
 "self-update-error" = "تعذّر فحص التحديث. جرّب مرة ثانية.";
 
 "Download IPA (2.7.0)" = "تحميل IPA (2.7.0)";
+"snow-lighting" = "إضاءة ثيم الثلج";
+"snow-lighting-day" = "نهار";
+"snow-lighting-night" = "ليل";

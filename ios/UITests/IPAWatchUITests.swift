@@ -113,6 +113,55 @@ final class IPAWatchUITests: XCTestCase {
         add(snowSettings)
     }
 
+    func testSnowDayNightSettingPersistsAcrossTabsAndRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en"]
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        let theme = app.descendants(matching: .any)["ipa-watch-theme-picker"].firstMatch
+        let lighting = app.descendants(matching: .any)["ipa-watch-snow-lighting-picker"].firstMatch
+
+        func choose(_ name: String, in picker: XCUIElement) {
+            XCTAssertTrue(picker.waitForExistence(timeout: 8))
+            picker.tap()
+            let option = app.buttons[name].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            let value = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "value == %@ OR label CONTAINS %@", name, name),
+                object: picker)
+            XCTAssertEqual(XCTWaiter.wait(for: [value], timeout: 8), .completed)
+        }
+
+        func capture(_ name: String) {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        choose("Snow", in: theme)
+        choose("Day", in: lighting)
+        capture("Snow-Day-Settings")
+        app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch.tap()
+        capture("Snow-Day-Home")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(lighting.waitForExistence(timeout: 8))
+        XCTAssertEqual(lighting.value as? String, "Day")
+        choose("Night", in: lighting)
+        capture("Snow-Night-Settings")
+        choose("System", in: theme)
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: lighting)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
+    }
+
     func testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
