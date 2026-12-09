@@ -1,0 +1,18 @@
+appId: org.ipawatch.app
+---
+- launchApp
+- tapOn:
+    id: ipa-watch-add-tab
+- scrollUntilVisible:
+    element:
+      id: ipa-watch-suggested-group-suggested-car
+    direction: DOWN
+- tapOn:
+    id: ipa-watch-suggested-group-suggested-car
+- scrollUntilVisible:
+    element: Carlizu
+    direction: DOWN
+- assertVisible: Carlizu
+- assertVisible:
+    text: Open App Store
+- takeScreenshot: maestro-artifacts/car-category
