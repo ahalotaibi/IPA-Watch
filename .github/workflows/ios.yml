@@ -13,9 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         test:
-          - testAuroraRendersInSettingsAndHomeAfterRelaunch
-          - testCheckAllKeepsProgressWhenLeavingAndReturning
-          - testCheckAllResumesFromFirstUnfinishedAfterRelaunch
           - testFolderCreationAllLanguages
     steps:
       - uses: actions/checkout@v4

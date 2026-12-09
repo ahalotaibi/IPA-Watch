@@ -471,7 +471,15 @@ final class IPAWatchUITests: XCTestCase {
             XCTAssertEqual(cancel.label, language.cancel, language.code)
 
             field.tap()
-            field.typeText(name + "\n")
+            field.typeText(name)
+            XCTAssertEqual(field.value as? String, name, language.code)
+            // Use the folder editor's scroll-to-dismiss gesture rather than a
+            // synthesized Return key, which varies across simulator keyboards.
+            if app.keyboards.element.exists {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
             let keyboardGone = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "exists == false"), object: app.keyboards.element)
             XCTAssertEqual(XCTWaiter.wait(for: [keyboardGone], timeout: 5), .completed, language.code)
