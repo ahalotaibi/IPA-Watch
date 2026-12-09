@@ -232,6 +232,36 @@ final class IPAWatchUITests: XCTestCase {
         // In a real picker, the selected item would be marked; here we just verify it's present
     }
 
+    func testLighthouseMotionStartsAndResumesWithoutChangingTheme() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        // Use a test-only defaults override so picker layout cannot block the
+        // foreground check. The separate appearance test exercises the picker.
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "lighthouse",
+                               "-ipa-watch-notifications", "NO", "-ipa-watch-periodic", "NO"]
+        let home = app.buttons["ipa-watch-check-all"]
+        let addTab = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        app.launch()
+        XCTAssertTrue(home.waitForExistence(timeout: 15))
+        assertLighthouseBackground(app, name: "Lighthouse-Cold-Open")
+        assertLighthouseMoves(app, context: "on cold open")
+        addTab.tap()
+        let title = app.staticTexts["ipa-watch-fixed-page-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.label, "Add")
+        assertLighthouseMoves(app, context: "after opening Add")
+        for cycle in 1...2 {
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 8) || app.state == .runningBackgroundSuspended)
+            app.activate()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
+            assertLighthouseBackground(app, name: "Lighthouse-Resume-\(cycle)")
+            assertLighthouseMoves(app, context: "after returning from the Home Screen (cycle \(cycle))")
+        }
+    }
+
     private func assertLighthouseMoves(_ app: XCUIApplication, context label: String) {
         func sample() -> [Int] {
             guard let image = app.screenshot().image.cgImage else { return [] }

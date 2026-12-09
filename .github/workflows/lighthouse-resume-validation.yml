@@ -25,7 +25,7 @@ jobs:
           xcrun simctl bootstatus "$simulator" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseMotionStartsAndResumesWithoutChangingTheme \
             -resultBundlePath "$RUNNER_TEMP/lighthouse-resume.xcresult" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
       - name: Export screenshots for visual review
         if: always()
@@ -83,7 +83,7 @@ jobs:
           test -s "$archive"
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=54 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=55 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
             SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
             OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
           app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -96,15 +96,15 @@ jobs:
           test -f "$app/idevice-LICENSE.txt"
           LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
           grep -Fq 'https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/' "$RUNNER_TEMP/ipa-watch-strings.txt"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 54
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 55
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.0
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/IPAWatch.app
           cd dist
-          /usr/bin/zip -q -r IPA-Watch-1.3.0-build-54-unsigned.ipa Payload
-          /usr/bin/unzip -tq IPA-Watch-1.3.0-build-54-unsigned.ipa
+          /usr/bin/zip -q -r IPA-Watch-1.3.0-build-55-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.0-build-55-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-1.3.0-build-54-unsigned
-          path: dist/IPA-Watch-1.3.0-build-54-unsigned.ipa
+          name: IPA-Watch-1.3.0-build-55-unsigned
+          path: dist/IPA-Watch-1.3.0-build-55-unsigned.ipa
           if-no-files-found: error
