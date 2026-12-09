@@ -1,0 +1,132 @@
+appId: org.ipawatch.app
+name: Verify all 9 interface languages and relaunch persistence
+---
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^العربية$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^المظهر$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^المظهر$"
+- takeScreenshot: language-01-ar
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^Español$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Apariencia$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Apariencia$"
+- takeScreenshot: language-02-es
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^Français$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Apparence$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Apparence$"
+- takeScreenshot: language-03-fr
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^Deutsch$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Aussehen$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Aussehen$"
+- takeScreenshot: language-04-de
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^日本語$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^外観$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^外観$"
+- takeScreenshot: language-05-ja
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^한국어$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^모습$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^모습$"
+- takeScreenshot: language-06-ko
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^हिन्दी$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^उपस्थिति$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^उपस्थिति$"
+- takeScreenshot: language-07-hi
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^اردو$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^ظاہری شکل$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^ظاہری شکل$"
+- takeScreenshot: language-08-ur
+- tapOn:
+    id: ipa-watch-language-picker
+- tapOn:
+    text: "^English$"
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Appearance$"
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-appearance-heading
+    text: "^Appearance$"
+- takeScreenshot: language-09-en

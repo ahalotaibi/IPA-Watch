@@ -1,0 +1,53 @@
+appId: org.ipawatch.app
+name: Switch among Aurora, Snow and Lighthouse
+---
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- tapOn:
+    id: ipa-watch-theme-picker
+- tapOn:
+    text: '^Aurora$'
+- assertVisible:
+    id: ipa-watch-aurora-color-picker
+- takeScreenshot: theme-01-aurora-settings
+- tapOn:
+    id: ipa-watch-apps-tab
+- assertVisible:
+    id: ipa-watch-check-all
+- takeScreenshot: theme-02-aurora-home
+- tapOn:
+    id: ipa-watch-settings-tab
+- tapOn:
+    id: ipa-watch-theme-picker
+- tapOn:
+    text: '^Snow$'
+- assertNotVisible:
+    id: ipa-watch-aurora-color-picker
+- assertNotVisible:
+    id: ipa-watch-lighthouse-accent-picker
+- takeScreenshot: theme-03-snow-settings
+- tapOn:
+    id: ipa-watch-apps-tab
+- assertVisible:
+    id: ipa-watch-check-all
+- takeScreenshot: theme-04-snow-home
+- tapOn:
+    id: ipa-watch-settings-tab
+- tapOn:
+    id: ipa-watch-theme-picker
+- tapOn:
+    text: '^Lighthouse$'
+- assertVisible:
+    id: ipa-watch-lighthouse-accent-picker
+- takeScreenshot: theme-05-lighthouse-settings
+- tapOn:
+    id: ipa-watch-apps-tab
+- assertVisible:
+    id: ipa-watch-check-all
+- takeScreenshot: theme-06-lighthouse-home
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- assertVisible:
+    id: ipa-watch-lighthouse-accent-picker
