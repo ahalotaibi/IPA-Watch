@@ -17,12 +17,56 @@ private struct IPAWatchSystemSearch: ViewModifier {
 struct WatchView: View {
     private static let tubeHausDownloadURL = URL(string: "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa")!
 
+    @State private var tubeHausDownloadTask: Task<Void, Never>?
+    @State private var tubeHausDownloadFailed = false
+
     private var tubeHausDownloadLink: some View {
-        Link(destination: Self.tubeHausDownloadURL) {
-            Label("Download IPA (2.7.0)", systemImage: "arrow.down.circle")
+        VStack(alignment: .leading, spacing: 5) {
+            Button { downloadTubeHausForSharing() } label: {
+                Label("Download IPA (2.7.0)", systemImage: "arrow.down.circle")
+            }
+            .buttonStyle(.borderless)
+            .disabled(tubeHausDownloadTask != nil)
+            .accessibilityIdentifier("ipa-watch-tubehaus-download")
+
+            if tubeHausDownloadTask != nil {
+                ProgressView { Text("downloading-ipa") }
+                    .accessibilityIdentifier("ipa-watch-tubehaus-progress")
+                Button("version-cancel") { tubeHausDownloadTask?.cancel() }
+                    .buttonStyle(.borderless)
+            } else if tubeHausDownloadFailed {
+                Text("download-failed")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-tubehaus-download-error")
+            }
         }
-        .buttonStyle(.borderless)
-        .accessibilityIdentifier("ipa-watch-tubehaus-download")
+    }
+
+    @MainActor
+    private func downloadTubeHausForSharing() {
+        guard tubeHausDownloadTask == nil, presentation == nil else { return }
+        tubeHausDownloadFailed = false
+        let asset = Release.Asset(name: "TubeHaus-2.7.0-ipad.ipa", url: Self.tubeHausDownloadURL)
+        tubeHausDownloadTask = Task {
+            defer { tubeHausDownloadTask = nil }
+            do {
+                let file = try await downloadIPA(asset)
+                var handedOff = false
+                defer {
+                    if !handedOff { try? FileManager.default.removeItem(at: file) }
+                }
+                _ = try await Task.detached { try IPAMetadata.read(file) }.value
+                try Task.checkCancellation()
+                guard presentation == nil else {
+                    tubeHausDownloadFailed = true
+                    return
+                }
+                presentation = .shareIPA(file)
+                handedOff = true
+            } catch {
+                if !Task.isCancelled { tubeHausDownloadFailed = true }
+            }
+        }
     }
 
     private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }

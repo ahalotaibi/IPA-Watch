@@ -1229,3 +1229,16 @@ test('About and landing use only the official IPA Watch links and preserve the c
   assert.match(app, /const url = byId\('about-share'\)\.href;/);
   assert.match(app, /navigator\.share\(\{ title: 'IPA Watch', url \}\)/);
 });
+
+test('native TubeHaus button downloads a validated IPA and only opens sharing', async () => {
+  const source = await readFile(new URL('../ios/Sources/WatchView.swift', import.meta.url), 'utf8');
+  const from = source.indexOf('private var tubeHausDownloadLink');
+  const end = source.indexOf('    @Environment', from);
+  assert.ok(from >= 0 && end > from);
+  const flow = source.slice(from, end);
+  assert.match(flow, /Button \{ downloadTubeHausForSharing\(\) \}/);
+  assert.ok(flow.includes('try await downloadIPA(asset)'));
+  assert.ok(flow.includes('try IPAMetadata.read(file)'));
+  assert.ok(flow.includes('presentation = .shareIPA(file)'));
+  assert.doesNotMatch(flow, /Link\(destination:|openURL\(|recordVerifiedInstallation/);
+});
