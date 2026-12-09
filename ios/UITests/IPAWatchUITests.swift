@@ -422,7 +422,9 @@ final class IPAWatchUITests: XCTestCase {
     func testFolderCreationAllLanguages() { verifyFolderCreation() }
     func testFolderCreationSpanish() { verifyFolderCreation(["es"]) }
     func testFolderCreationEnglishAndArabic() { verifyFolderCreation(["en", "ar"]) }
-    func testFolderCreationFrenchGermanJapanese() { verifyFolderCreation(["fr", "de", "ja"]) }
+    func testFolderCreationFrench() { verifyFolderCreation(["fr"]) }
+    func testFolderCreationGerman() { verifyFolderCreation(["de"]) }
+    func testFolderCreationJapanese() { verifyFolderCreation(["ja"]) }
     func testFolderCreationKoreanHindiUrdu() { verifyFolderCreation(["ko", "hi", "ur"]) }
 
     private func verifyFolderCreation(_ codes: Set<String>? = nil) {
@@ -477,7 +479,15 @@ final class IPAWatchUITests: XCTestCase {
             XCTAssertEqual(cancel.label, language.cancel, language.code)
 
             field.tap()
+            XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 10), language.code)
             field.typeText(name)
+            // XCTest may stop synthesizing text after a prefix. Complete only
+            // that prefix, then still require the exact saved folder name.
+            for _ in 0..<3 {
+                guard let typed = field.value as? String, !typed.isEmpty,
+                      typed != name, name.hasPrefix(typed) else { break }
+                field.typeText(String(name.dropFirst(typed.count)))
+            }
             XCTAssertEqual(field.value as? String, name, language.code)
             // Use the folder editor's scroll-to-dismiss gesture rather than a
             // synthesized Return key, which varies across simulator keyboards.

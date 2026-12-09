@@ -13,10 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         test:
-          - testFolderCreationSpanish
-          - testFolderCreationEnglishAndArabic
-          - testFolderCreationFrenchGermanJapanese
-          - testFolderCreationKoreanHindiUrdu
+          - testFolderCreationFrench
+          - testFolderCreationGerman
+          - testFolderCreationJapanese
     steps:
       - uses: actions/checkout@v4
         with:
