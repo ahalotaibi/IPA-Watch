@@ -333,7 +333,8 @@ struct WatchView: View {
         .task(id: scenePhase) {
             guard scenePhase == .active, Date() >= nextSelfUpdateCheck else { return }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-AppleLanguages") { return }
+            if ProcessInfo.processInfo.arguments.contains("-AppleLanguages"),
+               ProcessInfo.processInfo.environment["IPA_WATCH_TEST_SELF_UPDATE_JSON"] == nil { return }
             #endif
             await checkForSelfUpdate(manual: false)
         }
@@ -1330,7 +1331,16 @@ struct WatchView: View {
         defer { checkingSelfUpdate = false }
         nextSelfUpdateCheck = .now.addingTimeInterval(900)
         do {
-            let result = try await SelfUpdate.check(installedVersion: version, installedBuild: build)
+            let result: SelfUpdate?
+            #if DEBUG
+            if let fixture = ProcessInfo.processInfo.environment["IPA_WATCH_TEST_SELF_UPDATE_JSON"] {
+                result = try SelfUpdate.available(in: Data(fixture.utf8), installedVersion: version, installedBuild: build)
+            } else {
+                result = try await SelfUpdate.check(installedVersion: version, installedBuild: build)
+            }
+            #else
+            result = try await SelfUpdate.check(installedVersion: version, installedBuild: build)
+            #endif
             try Task.checkCancellation()
             selfUpdate = result
             if let update = result {

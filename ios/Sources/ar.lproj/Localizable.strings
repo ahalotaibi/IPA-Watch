@@ -445,7 +445,7 @@
 "catalog-app-not-found" = "المصدر لا يحتوي على التطبيق المطابق أو إصداره.";
 
 "self-update-title" = "في تحديث جديد لـ IPA Watch";
-"self-update-view" = "ثبّت التحديث";
+"self-update-view" = "حدّث";
 "self-update-download" = "نزّل IPA غير موقّع";
 "self-update-release-notes" = "ملاحظات الإصدار";
 "self-update-dismiss" = "بعدين";

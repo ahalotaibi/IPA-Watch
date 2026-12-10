@@ -25,7 +25,7 @@ jobs:
           xcrun simctl bootstatus "$simulator" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
-            -only-testing:IPAWatchTests/SelfUpdateTests -only-testing:IPAWatchUITests/InventoryPreviewUITests \
+            -only-testing:IPAWatchTests/SelfUpdateTests -only-testing:IPAWatchUITests/InventoryPreviewUITests -only-testing:IPAWatchUITests/SelfUpdatePromptUITests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
   build:
     runs-on: macos-15-intel
