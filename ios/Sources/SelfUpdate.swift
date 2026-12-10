@@ -6,6 +6,7 @@ struct SelfUpdate: Equatable {
     let page: URL
     let assetURL: URL?
     let installURL: URL?
+    var isPrivateTest = false
     var id: String { "\(version)-\(build)" }
 
     static let endpoint = URL(string: "https://api.github.com/repos/ahalotaibi/IPA-Watch/releases/latest")!
@@ -69,7 +70,7 @@ struct SelfUpdate: Equatable {
         return SelfUpdate(version: version, build: highest, page: page, assetURL: assetURL, installURL: installURL)
     }
 
-    private static func systemInstallLink(httpsManifest: String) -> URL? {
+    static func systemInstallLink(httpsManifest: String) -> URL? {
         var components = URLComponents()
         components.scheme = "itms-services"
         components.host = ""

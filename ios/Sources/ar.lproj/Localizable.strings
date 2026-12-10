@@ -449,6 +449,9 @@
 "self-update-download" = "نزّل IPA غير موقّع";
 "self-update-release-notes" = "ملاحظات الإصدار";
 "self-update-dismiss" = "بعدين";
+"private-update-url" = "رابط التحديث التجريبي الخاص";
+"private-update-note" = "للتجربة فقط. الصق رابط HTTPS الخاص، وبعدها افحص التحديث أو أعد فتح التطبيق. امسح الرابط للرجوع إلى الإصدارات العامة.";
+"private-update-invalid" = "أدخل رابط HTTPS صالح لملف التحديث.";
 "self-update-compare %@ %@" = "نسختك الحالية: %1$@\nالتحديث المتوفر: %2$@\n\nاستخدم نفس برنامج التوقيع والشهادة عشان تحدّث فوق نسختك.";
 "self-update-check" = "تحقق من التحديث";
 "self-update-none" = "ما لقينا إصدار عام أحدث.";

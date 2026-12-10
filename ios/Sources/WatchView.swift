@@ -244,6 +244,9 @@ struct WatchView: View {
     @State private var selfUpdate: SelfUpdate?
     @State private var presentingSelfUpdate = false
     @State private var checkingSelfUpdate = false
+    #if IPA_WATCH_PRIVATE_UPDATE_QA
+    @AppStorage("ipa-watch-private-update-manifest") private var privateUpdateManifestURL = ""
+    #endif
     @State private var selfUpdateStatus: String?
     @AppStorage("ipa-watch-self-update-snooze-until") private var selfUpdateSnoozeUntil: Double = 0
     @State private var nextSelfUpdateCheck = Date.distantPast
@@ -350,7 +353,7 @@ struct WatchView: View {
                     }
                 }
             }
-            Button("self-update-release-notes") { openURL(update.page) }
+            if !update.isPrivateTest { Button("self-update-release-notes") { openURL(update.page) } }
             Button("self-update-dismiss", role: .cancel) {
                 dismissedSelfUpdate = update.id
                 selfUpdateSnoozeUntil = Date().addingTimeInterval(24 * 3600).timeIntervalSince1970
@@ -1332,7 +1335,20 @@ struct WatchView: View {
         nextSelfUpdateCheck = .now.addingTimeInterval(900)
         do {
             let result: SelfUpdate?
-            #if DEBUG
+            #if IPA_WATCH_PRIVATE_UPDATE_QA
+            let configured = privateUpdateManifestURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !configured.isEmpty {
+                guard let url = PrivateUpdateManifest.httpsURL(configured, fileType: "plist"),
+                      let bundle = Bundle.main.bundleIdentifier else {
+                    if manual { selfUpdateStatus = "private-update-invalid" }
+                    return
+                }
+                result = try await PrivateUpdateManifest.check(url: url, installedVersion: version,
+                                                               installedBuild: build, currentBundle: bundle)
+            } else {
+                result = try await SelfUpdate.check(installedVersion: version, installedBuild: build)
+            }
+            #elseif DEBUG
             if let fixture = ProcessInfo.processInfo.environment["IPA_WATCH_TEST_SELF_UPDATE_JSON"] {
                 result = try SelfUpdate.available(in: Data(fixture.utf8), installedVersion: version, installedBuild: build)
             } else {
@@ -1393,6 +1409,17 @@ struct WatchView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("ipa-watch-self-update-status")
             }
+            #if IPA_WATCH_PRIVATE_UPDATE_QA
+            TextField("private-update-url", text: $privateUpdateManifestURL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onChange(of: privateUpdateManifestURL) { _ in
+                    nextSelfUpdateCheck = .distantPast
+                }
+                .accessibilityIdentifier("ipa-watch-private-update-manifest")
+            Text("private-update-note").font(.footnote).foregroundStyle(.secondary)
+            #endif
             Link(destination: aboutRepositoryURL) {
                 aboutActionRow("GitHub", icon: "star.fill", color: .yellow, subtitle: "about-github-star")
             }

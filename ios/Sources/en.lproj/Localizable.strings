@@ -447,6 +447,9 @@
 "self-update-download" = "Download IPA (Unsigned)";
 "self-update-release-notes" = "Release Notes";
 "self-update-dismiss" = "Later";
+"private-update-url" = "Private test manifest URL";
+"private-update-note" = "Test build only. Paste your private HTTPS manifest, then use Check for Update or restart IPA Watch. Clear this field to return to the public release feed.";
+"private-update-invalid" = "Enter a valid private HTTPS manifest URL.";
 "self-update-compare %@ %@" = "Current version: %1$@\nUpdate available: %2$@\n\nUse the same signing app and certificate to update in place.";
 "self-update-check" = "Check for Update";
 "self-update-none" = "No newer public version found.";
