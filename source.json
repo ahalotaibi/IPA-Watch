@@ -14,8 +14,10 @@
       "iconURL": "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/v1.1.0/ios/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "category": "utilities",
       "screenshots": [
-        "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1-My-Apps.png",
-        "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.1.0/IPA-Watch-1.1-Folder-Picker-Arabic.png"
+        "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/web/landing/lighthouse-settings.jpg",
+        "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/web/landing/aurora-orange.jpg",
+        "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/web/landing/big-ben-night.jpg",
+        "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/web/landing/big-ben-day.jpg"
       ],
       "versions": [
         {
