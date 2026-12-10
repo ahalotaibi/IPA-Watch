@@ -943,7 +943,7 @@ test('the release page keeps bilingual calls to action and real screenshots', as
   assert.doesNotMatch(html, /\.release-screens\s*\{/);
   const css = await readFile(new URL('../web/landing.css', import.meta.url), 'utf8');
   assert.match(css, /\.screen-grid\s*\{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
-  assert.match(css, /\.screen-grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); max-width: 320px;/);
+  assert.match(css, /\.screen-grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); width: 100%; max-width: 400px;/);
   assert.match(html, /Big Ben · Snow Day/);
   assert.match(html, /بيغ بن · الثلج النهاري/);
   assert.match(latest.sha256, /^[0-9a-f]{64}$/);
