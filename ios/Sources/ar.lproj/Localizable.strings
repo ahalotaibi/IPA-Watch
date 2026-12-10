@@ -461,3 +461,6 @@
 "snow-lighting" = "إضاءة ثيم الثلج";
 "snow-lighting-day" = "نهار";
 "snow-lighting-night" = "ليل";
+
+"catalog-search-saved" = "من مصادرك";
+"catalog-search-github" = "ابحث في GitHub";
