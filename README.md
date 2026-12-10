@@ -49,6 +49,18 @@ node --test tests/web.test.mjs
 ## Publish from your GitHub account
 
 1. Create a public repository called `IPA-Watch`. If using the commands below, create it empty, with README and license initialization disabled.
+## iPhone screenshots
+
+<p align="center">
+  <a href="web/landing/lighthouse-settings.jpg"><img src="web/landing/lighthouse-settings.jpg" alt="Lighthouse" width="235"></a>
+  <a href="web/landing/aurora-orange.jpg"><img src="web/landing/aurora-orange.jpg" alt="Aurora · Orange" width="235"></a>
+</p>
+
+<p align="center">
+  <a href="web/landing/big-ben-night.jpg"><img src="web/landing/big-ben-night.jpg" alt="Big Ben · Snow Night (Arabic)" width="235"></a>
+  <a href="web/landing/big-ben-day.jpg"><img src="web/landing/big-ben-day.jpg" alt="Big Ben · Snow Day" width="235"></a>
+</p>
+
 2. Under **Settings → Pages → Build and deployment**, choose **GitHub Actions** as the source. If this setting becomes available after the first push, select it and rerun the **Web tests and GitHub Pages** workflow.
 3. Upload this project to the `main` branch using GitHub Desktop or Git. From the extracted project directory:
 
