@@ -117,8 +117,6 @@ final class ReleaseClient {
     private let session: URLSession
     private let clock: () -> Date
     private var pending: [String: Task<ReleaseResult, Never>] = [:]
-    private var lastRequest: Task<ReleaseResult, Never>?
-    private var lastRequestID: String?
     var blockedUntil: Date?
 
     init(session: URLSession = URLSession(configuration: .ephemeral), clock: @escaping () -> Date = Date.init) {
@@ -163,21 +161,10 @@ final class ReleaseClient {
         guard let repo = repository(repo) else { return ReleaseResult(warning: .missing) }
         let key = repo + ":" + channel.rawValue
         if let existing = pending[key] { return await existing.value }
-        let previous = lastRequest
-        let task = Task {
-            if let previous { _ = await previous.value }
-            return await resolve(repo, cached: cached, feed: feed, channel: channel, refresh: refresh)
-        }
+        let task = Task { await resolve(repo, cached: cached, feed: feed, channel: channel, refresh: refresh) }
         pending[key] = task
-        lastRequest = task
-        lastRequestID = key
-        let result = await task.value
-        pending[key] = nil
-        if lastRequestID == key {
-            lastRequest = nil
-            lastRequestID = nil
-        }
-        return result
+        defer { pending[key] = nil }
+        return await task.value
     }
 
     private func resolve(_ repo: String, cached: Release?, feed: Release?, channel: ReleaseChannel, refresh: Bool) async -> ReleaseResult {
@@ -244,7 +231,7 @@ final class ReleaseClient {
             if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
             if let (data, response) = try? await session.data(for: request, delegate: NoRedirects()),
                let http = response as? HTTPURLResponse {
-                if let rate = RateLimit(response: http, message: "", now: clock()) { blockedUntil = rate.retryAt }
+                if let rate = RateLimit(response: http, message: "", now: clock()) { blockedUntil = max(blockedUntil ?? rate.retryAt, rate.retryAt) }
                 if http.statusCode == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let found = json["status"] as? String, ["ahead", "behind", "diverged", "identical"].contains(found) {
                     comparisons[key] = found
@@ -272,7 +259,7 @@ final class ReleaseClient {
             ? ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["message"] as? String ?? "" : ""
         let now = clock()
         if let rate = RateLimit(response: http, message: message, now: now) {
-            blockedUntil = rate.retryAt
+            blockedUntil = max(blockedUntil ?? rate.retryAt, rate.retryAt)
             if rate.limited { throw WatchError.limited }
         }
         switch http.statusCode {

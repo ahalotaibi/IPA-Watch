@@ -12,6 +12,7 @@ struct DiscoveryCandidate: Identifiable {
     var direct = false
     var reliable = false
     var bundleID: String? = nil
+    var iconData: Data? = nil
     var id: URL { url }
 }
 
@@ -34,6 +35,26 @@ func matchesDiscoveryIdentity(_ app: TrackedApp, bundle: String?, name: String?,
     let left = discoveryIdentity(app.developerName)
     let right = discoveryIdentity(developer)
     return left.isEmpty || right.isEmpty || left == right
+}
+
+func matchesAppSearch(_ query: String, fields: [String?]) -> Bool {
+    let needle = discoveryIdentity(query.trimmingCharacters(in: .whitespacesAndNewlines))
+    return !needle.isEmpty && fields.contains { discoveryIdentity($0).contains(needle) }
+}
+
+func matchingCatalogApps(_ apps: [TrackedApp], query: String) -> [TrackedApp] {
+    Array(apps.filter { app in
+        app.catalogGroup != nil && app.latest != nil &&
+            matchesAppSearch(query, fields: [app.displayName, app.bundleId, app.developerName])
+    }.sorted { left, right in
+        let needle = discoveryIdentity(query)
+        let a = discoveryIdentity(left.displayName) == needle || discoveryIdentity(left.bundleId) == needle
+        let b = discoveryIdentity(right.displayName) == needle || discoveryIdentity(right.bundleId) == needle
+        if a != b { return a }
+        if (left.displayIconURL != nil) != (right.displayIconURL != nil) { return left.displayIconURL != nil }
+        if left.displayName != right.displayName { return left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending }
+        return left.id < right.id
+    }.prefix(20))
 }
 
 @MainActor
@@ -374,24 +395,25 @@ final class SourceDiscovery {
             let release = await releases.check(repo, cached: cached?.release, feed: cached?.feed, channel: app.selectedChannel)
             releaseCache[key] = release
             let supported = supports(candidate, for: app, known: known)
-            var packageMatched = false
+            var matched: WebsiteRelease?
             if let found = release.release ?? release.feed, !supported || manualRepo != nil || repo == developerRepo {
                 for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(6) {
-                    if let metadata = try? await websites.check(asset.url, direct: true),
+                    if let metadata = try? await websites.packagePresentation(asset),
                        metadata.version != nil, let bundle = metadata.bundleID,
                        (app.bundleId == nil || app.bundleId?.lowercased() == bundle.lowercased()),
                        discoveryIdentity(metadata.name) == name {
-                        packageMatched = true
+                        matched = metadata
                         break
                     }
                 }
             }
+            let packageMatched = matched != nil
             if packageMatched || (manual.isEmpty && supported && (release.release != nil || release.feed != nil || known?.repo == repo)) {
                 results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
-                    developer: candidate.owner?.login, iconURL: candidate.owner?.icon,
+                    developer: candidate.owner?.login, iconURL: TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL,
                     release: release.release ?? release.feed, repo: repo,
                     reliable: known?.repo == repo || (packageMatched && repo == developerRepo && candidate.fork != true),
-                    bundleID: known?.repo == repo || packageMatched ? app.bundleId : nil))
+                    bundleID: matched?.bundleID ?? (known?.repo == repo ? app.bundleId : nil), iconData: matched?.iconData))
             }
         }
         if manual.isEmpty, results.isEmpty, let bundleID = app.bundleId,

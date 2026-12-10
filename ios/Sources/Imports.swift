@@ -126,6 +126,24 @@ final class SourceClient {
     }
 }
 
+/// A batch shares the same catalog snapshot (including a failed fetch) for each URL.
+@MainActor
+final class CheckCatalogBatch {
+    private let load: @MainActor (URL) async throws -> [TrackedApp]
+    private var requests: [URL: Task<[TrackedApp], Error>] = [:]
+
+    init(load: @escaping @MainActor (URL) async throws -> [TrackedApp]) {
+        self.load = load
+    }
+
+    func read(_ url: URL) async throws -> [TrackedApp] {
+        if let request = requests[url] { return try await request.value }
+        let request = Task { try await load(url) }
+        requests[url] = request
+        return try await request.value
+    }
+}
+
 struct IPAMetadata {
     let name: String
     let bundleId: String

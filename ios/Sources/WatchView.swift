@@ -787,6 +787,10 @@ struct WatchView: View {
     @State private var suggestedDraft: (name: String, bundleID: String, url: URL, repo: String?)?
     @State private var suggestedPending: String?
     @State private var suggestedResult: String?
+    @State private var onlineAppResults: [DiscoveryCandidate] = []
+    @State private var onlineAppQuery: String?
+    @State private var searchingOnlineApps = false
+    @State private var onlineAppDraft: DiscoveryCandidate?
         private let suggestedApps = [
         ("WQFiles", "", "https://github.com/kolbicz/WQFiles"),
         ("WQ Toolkit", "", "https://github.com/MchinaMd57764/WQToolkit"),
@@ -841,7 +845,10 @@ struct WatchView: View {
 
     private var suggestedAppsSection: some View {
         let query = suggestedSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = suggestedApps.indices.filter { query.isEmpty || suggestedApps[$0].0.localizedCaseInsensitiveContains(query) }
+        let matches = suggestedApps.indices.filter { index in
+            let (name, bundle, _) = suggestedApps[index]
+            return query.isEmpty || matchesAppSearch(query, fields: [name, bundle])
+        }
         let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
         let filtering = selectedSuggestedGroup != nil
         let categorized = query.isEmpty && !filtering ? matches.filter { !featured.contains($0) } : matches
@@ -878,7 +885,7 @@ struct WatchView: View {
             Text("installed-version-help")
                 .font(.caption2).foregroundStyle(.secondary)
                 .padding(.bottom, 4)
-            if visible.isEmpty {
+            if visible.isEmpty && (query.isEmpty || filtering) {
                 Text("catalog-search-empty").font(.caption).foregroundStyle(.secondary)
             }
             if filtering {
@@ -895,7 +902,81 @@ struct WatchView: View {
                     suggestedDisclosure(title, entries: entries, searching: filtering || !query.isEmpty)
                 }
             }
+            if !query.isEmpty && !filtering {
+                expandedAppSearch(query)
+            }
             if let suggestedResult { Text(LocalizedStringKey(suggestedResult)).font(.caption) }
+        }
+    }
+
+    private func expandedAppSearch(_ query: String) -> some View {
+        let catalogs = matchingCatalogApps(store.apps, query: query)
+        return VStack(alignment: .leading, spacing: 8) {
+            if !catalogs.isEmpty {
+                Text("catalog-search-saved").font(.caption.weight(.semibold))
+                ForEach(catalogs) { app in
+                    HStack {
+                        AppIcon(app: app)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(app.displayName).font(.subheadline.weight(.semibold))
+                            if let url = app.sourceURL {
+                                Link(app.catalogTitle, destination: url).font(.caption)
+                            } else {
+                                Text(app.catalogTitle).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if app.inMyApps || store.apps.contains(where: {
+                            $0.inMyApps && $0.catalogVariant != nil && $0.catalogVariant == app.catalogVariant
+                        }) {
+                            Text("suggested-tracked").font(.caption)
+                        } else {
+                            Button("track-app") { store.trackApp(app.id) }.buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            Button("catalog-search-github") {
+                field = nil
+                searchingOnlineApps = true
+                onlineAppQuery = query
+                onlineAppResults = []
+                Task {
+                    onlineAppResults = await store.searchNewApps(query)
+                    searchingOnlineApps = false
+                }
+            }.buttonStyle(.bordered).disabled(searchingOnlineApps || discoveryIdentity(query).count < 2)
+            if onlineAppQuery == query {
+                if searchingOnlineApps {
+                    ProgressView("finding-source")
+                } else if onlineAppResults.isEmpty {
+                    Text("catalog-search-empty").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(onlineAppResults) { candidate in
+                        let preview = TrackedApp(repo: candidate.repo ?? "", installed: "", latest: nil,
+                                                 name: candidate.name, iconURL: candidate.iconURL, iconData: candidate.iconData)
+                        HStack {
+                            AppIcon(app: preview)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(candidate.name).font(.subheadline.weight(.semibold))
+                                Link(candidate.repo ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
+                                Text("review-discovery").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if store.apps.contains(where: { $0.inMyApps && $0.repo == candidate.repo }) {
+                                Text("suggested-tracked").font(.caption)
+                            } else {
+                                Button("track-app") {
+                                    suggestedVersion = ""
+                                    suggestedDraft = nil
+                                    onlineAppDraft = candidate
+                                    showSuggestedVersion = true
+                                }.buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1091,6 +1172,7 @@ struct WatchView: View {
                 } else {
                     Button("track-app") {
                         suggestedVersion = ""
+                        onlineAppDraft = nil
                         suggestedDraft = (name, bundleID, url, repo)
                         showSuggestedVersion = true
                     }.buttonStyle(.bordered).disabled(suggestedPending != nil)
@@ -1105,6 +1187,13 @@ struct WatchView: View {
     }
 
     private func saveSuggestedApp(installed: String) {
+        if let candidate = onlineAppDraft {
+            onlineAppDraft = nil
+            if let id = store.trackSearchResult(candidate, installed: installed) {
+                Task { await store.check(id) }
+            }
+            return
+        }
         guard let draft = suggestedDraft else { return }
         suggestedDraft = nil
         suggestedPending = draft.name
@@ -1156,9 +1245,9 @@ struct WatchView: View {
                     Button("track-app") { saveSuggestedApp(installed: suggestedVersion) }
                         .disabled(VersionParts(suggestedVersion) == nil)
                     Button("suggested-track-without-version") { saveSuggestedApp(installed: "") }
-                    Button("cancel", role: .cancel) { suggestedDraft = nil }
+                    Button("cancel", role: .cancel) { suggestedDraft = nil; onlineAppDraft = nil }
                 } message: {
-                    Text(suggestedDraft?.name ?? "")
+                    Text(onlineAppDraft?.url.absoluteString ?? suggestedDraft?.name ?? "")
                 }
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
@@ -1732,7 +1821,7 @@ struct WatchView: View {
     private var checkActivity: some View {
         if let progress = store.checkProgress {
             if progress.active {
-                let position = min(progress.completed + 1, progress.total)
+                let position = progress.completed
                 ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
                     Text("Checking \(position) of \(progress.total) apps")
                 }
@@ -2980,7 +3069,10 @@ struct WatchView: View {
                 ForEach(store.sourceSuggestions[id] ?? []) { candidate in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            if let icon = candidate.iconURL ?? store.apps.first(where: { $0.id == id })?.iconURL {
+                            if let data = candidate.iconData, let image = UIImage(data: data) {
+                                Image(uiImage: image).resizable().scaledToFit()
+                                    .frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 10))
+                            } else if let icon = candidate.iconURL ?? store.apps.first(where: { $0.id == id })?.iconURL {
                                 AsyncImage(url: icon) { image in image.resizable().scaledToFit() } placeholder: {
                                     Image(systemName: "app")
                                 }.frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 10))

@@ -306,6 +306,31 @@ final class WatchStore: ObservableObject {
         return repo
     }
 
+    func searchNewApps(_ query: String) async -> [DiscoveryCandidate] {
+        let draft = TrackedApp(repo: "", installed: "", latest: nil, name: query)
+        return await discovery.find(draft, items: [], catalogs: sources, websites: websites, releases: client)
+            .filter { $0.repo != nil && $0.bundleID != nil && $0.release != nil }
+    }
+
+    func trackSearchResult(_ candidate: DiscoveryCandidate, installed: String) -> String? {
+        guard let repo = candidate.repo, repository(candidate.url.absoluteString) == repo,
+              let bundle = candidate.bundleID, candidate.release != nil else { return nil }
+        let variant = sourceVariant(bundle, candidate.name)
+        guard !apps.contains(where: { $0.inMyApps && $0.catalogVariant == variant }) else {
+            notice = "already-tracked"
+            return nil
+        }
+        guard let id = add(repo, installed: installed, channel: .stable, name: candidate.name),
+              let index = apps.firstIndex(where: { $0.id == id }) else { return nil }
+        apps[index].bundleId = bundle
+        apps[index].sourceAddedBundleID = true
+        apps[index].sourceIconURL = candidate.iconURL
+        apps[index].iconData = candidate.iconData
+        apps[index].developerName = candidate.developer
+        save()
+        return id
+    }
+
     func saveInstalledVersion(_ id: String, version: String, build: String,
                               tweak: String, tweakBuild: String) -> String? {
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return "version-save-missing" }
@@ -930,6 +955,7 @@ final class WatchStore: ObservableObject {
         app.feed = nil
         app.retry = false
         app.sourceIconURL = candidate.iconURL
+        if app.iconData == nil && app.iconURL == nil { app.iconData = candidate.iconData }
         app.developerName = app.developerName ?? candidate.developer
         app.trackedExplicit = true
         app.downloadedVersion = nil
@@ -1321,6 +1347,10 @@ final class WatchStore: ObservableObject {
     }
 
     func check(_ id: String, refresh: Bool = false) async {
+        await check(id, refresh: refresh, catalogBatch: nil)
+    }
+
+    private func check(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch?) async {
         guard let app = apps.first(where: { $0.id == id }), app.canCheck, pending.insert(id).inserted else { return }
         errors[id] = nil
         defer {
@@ -1335,19 +1365,33 @@ final class WatchStore: ObservableObject {
         let result: ReleaseResult
         var sourceMetadata: TrackedApp?
         var websiteMetadata: WebsiteRelease?
+        var verifiedIcon: (URL, Data)?
         var websiteUnavailable = false
         var catalogError: String?
         if let url = app.sourceURL, app.kind == .website {
-            do { websiteMetadata = try await websites.check(url, direct: app.websiteDirect == true, refresh: refresh) }
-            catch { websiteUnavailable = true }
+            do {
+                var site = try await websites.check(url, direct: app.websiteDirect == true, refresh: refresh)
+                if !checkingAll, app.iconData == nil, app.displayIconURL == nil, site.iconURL == nil,
+                   let expected = app.bundleId ?? site.bundleID, let asset = site.asset,
+                   let package = try? await websites.packagePresentation(asset),
+                   let bundle = package.bundleID, expected.caseInsensitiveCompare(bundle) == .orderedSame {
+                    site.iconData = package.iconData
+                }
+                websiteMetadata = site
+            } catch { websiteUnavailable = true }
             result = ReleaseResult()
         } else if let url = app.sourceURL, app.kind == .source {
             do {
-                sourceMetadata = try await sources.read(url, refresh: refresh && !checkedSourceURLs.contains(url)).first {
+                let entries: [TrackedApp]
+                if let catalogBatch {
+                    entries = try await catalogBatch.read(url)
+                } else {
+                    entries = try await sources.read(url, refresh: refresh)
+                }
+                sourceMetadata = entries.first {
                     guard let bundle = app.bundleId else { return false }
                     return $0.catalogVariant == sourceVariant(bundle, app.sourceEntryName ?? app.displayName)
                 }
-                if checkingAll { checkedSourceURLs.insert(url) }
                 if let entry = sourceMetadata, var release = entry.latest {
                     if url == SourceDiscovery.stremioCatalog, entry.bundleId == "com.stremio.pal",
                        release.manifestURL != nil, release.assets.isEmpty,
@@ -1388,8 +1432,19 @@ final class WatchStore: ObservableObject {
                 let selected = app.selectedPackage(release)
                 release.verifiedPackage = nil
                 if let selected {
-                    do { release.verifiedPackage = try await websites.verifyPackage(selected) }
-                    catch { verificationError = ipaVerificationReason(error) }
+                    do {
+                        if !checkingAll, app.iconData == nil, app.displayIconURL == nil {
+                            let presentation = try await websites.packagePresentation(selected)
+                            guard let bundle = presentation.bundleID, let version = presentation.version,
+                                  let build = presentation.build else { throw WebsiteError.packageMetadata }
+                            release.verifiedPackage = VerifiedPackage(bundleID: bundle, version: version,
+                                                                      build: build, assetURL: selected.url)
+                            if app.bundleId.map({ $0.caseInsensitiveCompare(bundle) == .orderedSame }) ?? true,
+                               let icon = presentation.iconData { verifiedIcon = (selected.url, icon) }
+                        } else {
+                            release.verifiedPackage = try await websites.verifyPackage(selected)
+                        }
+                    } catch { verificationError = ipaVerificationReason(error) }
                 }
                 checked.release = release
             }
@@ -1417,6 +1472,9 @@ final class WatchStore: ObservableObject {
             }
             apps[index].sourceDisplayName = site.name ?? apps[index].sourceDisplayName
             apps[index].sourceIconURL = site.iconURL ?? apps[index].sourceIconURL
+            if apps[index].iconData == nil, apps[index].displayIconURL == nil {
+                apps[index].iconData = site.iconData
+            }
             if apps[index].bundleId == nil, let bundleID = site.bundleID {
                 apps[index].bundleId = bundleID
                 apps[index].sourceAddedBundleID = true
@@ -1429,6 +1487,8 @@ final class WatchStore: ObservableObject {
             }
         }
         if let release = result.release {
+            if let (asset, icon) = verifiedIcon, asset == release.verifiedPackage?.assetURL,
+               apps[index].iconData == nil, apps[index].displayIconURL == nil { apps[index].iconData = icon }
             apps[index].latest = release
             apps[index].feed = nil
         }
@@ -1482,6 +1542,7 @@ final class WatchStore: ObservableObject {
     }
 
     func checkAll() async {
+        guard !checkingAll else { return }
         let unlinked = apps.filter { $0.inventoryOnly == true && !$0.canCheck &&
             $0.sourceMissing != true && $0.monitorUpdates != false }.map(\.id)
         Task {
@@ -1536,8 +1597,6 @@ final class WatchStore: ObservableObject {
         Task { await scheduleBackground() }
     }
 
-    private var checkedSourceURLs = Set<URL>()
-
     /// Resumes a persisted queue after a relaunch. A live batch keeps its own
     /// progress; this returns `true` without touching it so no second check starts.
     @discardableResult
@@ -1579,12 +1638,10 @@ final class WatchStore: ObservableObject {
     private func runCheckSession(_ initial: CheckSession) async -> Bool {
         guard !checkingAll, !initial.isComplete else { return false }
         checkingAll = true
-        checkedSourceURLs.removeAll()
         var session = initial
         persist(session)
         defer {
             checkingAll = false
-            checkedSourceURLs.removeAll()
             if session.isComplete {
                 session.finishedAt = session.finishedAt ?? Date()
                 persist(session)
@@ -1595,25 +1652,47 @@ final class WatchStore: ObservableObject {
             }
             scheduleRetry()
         }
-        let queue = session.remainingIDs
-        for id in queue {
-            if Task.isCancelled { break }
-            if pending.contains(id) {
-                while pending.contains(id), !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(100))
+        let refresh = session.refresh
+        let catalogBatch = CheckCatalogBatch { [sources] url in
+            try await sources.read(url, refresh: refresh)
+        }
+        var queue = session.remainingIDs.makeIterator()
+        await withTaskGroup(of: String?.self) { group in
+            // Keep four checks moving without launching one request per app all at once.
+            for _ in 0..<4 {
+                guard let id = queue.next() else { break }
+                group.addTaskUnlessCancelled {
+                    await self.checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch)
                 }
-            } else {
-                await check(id, refresh: session.refresh)
             }
-            if Task.isCancelled { break }
-            guard !session.completedIDs.contains(id) else { continue }
-            session.completedIDs.append(id)
-            if apps.contains(where: { $0.id == id && $0.canCheck }) {
-                session.checkedIDs.append(id)
+            while let outcome = await group.next() {
+                if let id = outcome, !session.completedIDs.contains(id) {
+                    session.completedIDs.append(id)
+                    if apps.contains(where: { $0.id == id && $0.canCheck }) {
+                        session.checkedIDs.append(id)
+                    }
+                    persist(session)
+                }
+                if !Task.isCancelled, let nextID = queue.next() {
+                    group.addTaskUnlessCancelled {
+                        await self.checkQueuedApp(nextID, refresh: refresh, catalogBatch: catalogBatch)
+                    }
+                }
             }
-            persist(session)
         }
         return session.isComplete
+    }
+
+    private func checkQueuedApp(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        if pending.contains(id) {
+            while pending.contains(id), !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        } else {
+            await check(id, refresh: refresh, catalogBatch: catalogBatch)
+        }
+        return Task.isCancelled ? nil : id
     }
 
     private func persist(_ session: CheckSession) {
