@@ -896,13 +896,11 @@ test('folder and About labels are translated and match the iOS strings', async (
   }
 });
 
-test('web About version line matches the iOS marketing version and build', async () => {
-  const project = await readFile(new URL('../ios/project.yml', import.meta.url), 'utf8');
-  const version = project.match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
-  const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
-  assert.ok(version && build);
-  assert.equal(appVersionDisplay, version + ' (' + build + ')');
-  assert.equal(appVersionDisplay, '1.3.0 (53)');
+test('web About matches the published iOS source, not a local beta', async () => {
+  const catalog = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
+  const release = catalog.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app')?.versions[0];
+  assert.ok(release?.version && release?.buildVersion);
+  assert.equal(appVersionDisplay, release.version + ' (' + release.buildVersion + ')');
 });
 
 test('the release page keeps bilingual calls to action and real screenshots', async () => {
