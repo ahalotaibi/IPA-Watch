@@ -41,6 +41,31 @@ final class SourceCatalogTests: XCTestCase {
         XCTAssertFalse((first + second).contains(where: \.inMyApps))
     }
 
+    func testWallpapersCatalogMatchKeepsFeedIdentityAndRejectsOtherVariants() throws {
+        let bundle = "com.ispazio.Wallpapers-Central"
+        let lite = try XCTUnwrap(URL(string: "https://example.com/repo.lite.json"))
+        let alt = try XCTUnwrap(URL(string: "https://example.com/repo.lite.altstore.json"))
+        let data = try catalogData(name: "Alan's Gigantic Repo", apps: [
+            ["name": "Wallpapers Central", "bundleIdentifier": bundle, "developerName": "Publisher",
+             "versions": [["version": "2.8.5", "downloadURL": "https://example.com/Wallpapers.ipa"]]],
+            ["name": "Wallpapers Central Plus", "bundleIdentifier": bundle, "developerName": "Publisher",
+             "versions": [["version": "2.8.5", "downloadURL": "https://example.com/Plus.ipa"]]]
+        ])
+        let entries = try sourceApps(data, url: lite) + sourceApps(data, url: alt)
+        var tracked = TrackedApp(repo: "", installed: "2.8", latest: nil, provider: .source,
+                                 name: "Wallpapers-Central", bundleId: bundle.lowercased(),
+                                 developerName: "Publisher")
+        let matches = matchingCatalogReleases(entries, for: tracked)
+        XCTAssertEqual(matches.count, 2)
+        XCTAssertEqual(Set(matches.compactMap(\.sourceURL)), [lite, alt])
+        XCTAssertTrue(matches.allSatisfy { $0.latest?.tag == "2.8.5" })
+        tracked.developerName = "Different publisher"
+        XCTAssertTrue(matchingCatalogReleases(entries, for: tracked).isEmpty)
+        tracked.developerName = "Publisher"
+        tracked.name = "Wallpapers"
+        XCTAssertTrue(matchingCatalogReleases(entries, for: tracked).isEmpty)
+    }
+
     func testCatalogFileUsesTheFileNameAsItsIdentity() throws {
         let data = try catalogData(name: "Local Repo", apps: [entry(name: "Alpha", bundle: "com.example.alpha")])
         let apps = try sourceApps(data, filename: "My Repo.json")

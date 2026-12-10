@@ -565,6 +565,44 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testAISettingsAreVisibleBeforeAdvancedGitHubToken() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString,
+                               "-ipa-watch-openrouter-enabled", "NO"]
+        app.launch()
+        app.buttons["ipa-watch-settings-tab"].tap()
+        let toggle = app.switches["ipa-watch-personal-ai-toggle"]
+        let advanced = app.descendants(matching: .any)["ipa-watch-settings-advanced"].firstMatch
+        let token = app.descendants(matching: .any)["ipa-watch-github-token"].firstMatch
+        reveal(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(token.isHittable)
+        reveal(advanced, in: app)
+        advanced.tap()
+        reveal(token, in: app)
+    }
+
+    func testAddSearchDoneDismissesKeyboardAndKeepsQuery() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launch()
+        app.buttons["ipa-watch-add-tab"].tap()
+        let search = app.textFields["ipa-watch-add-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("TubeHaus")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let done = app.buttons["ipa-watch-add-keyboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertEqual(search.value as? String, "TubeHaus")
+        app.buttons["ipa-watch-apps-tab"].tap()
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["ipa-watch-add-tab"].tap()
+        XCTAssertEqual(search.value as? String, "TubeHaus")
+    }
+
     func testAboutShowsVersionOnly() {
         continueAfterFailure = false
         let app = XCUIApplication()

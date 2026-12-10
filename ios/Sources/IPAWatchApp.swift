@@ -868,6 +868,7 @@ final class WatchStore: ObservableObject {
             results = try await discovery.findWithAI(app, items: apps, catalogs: sources,
                                                      websites: websites, releases: client)
         } catch {
+            if let failure = error as? OpenRouterSearch.Failure { return failure.rawValue }
             return (error as? SourceDiscovery.AIRequestError ?? .unavailable).rawValue
         }
         guard apps.contains(where: { $0.id == id }) else { return nil }
@@ -1350,6 +1351,11 @@ final class WatchStore: ObservableObject {
         await check(id, refresh: refresh, catalogBatch: nil)
     }
 
+    private func readCatalog(_ url: URL, refresh: Bool, batch: CheckCatalogBatch?) async throws -> [TrackedApp] {
+        if let batch { return try await batch.read(url) }
+        return try await sources.read(url, refresh: refresh)
+    }
+
     private func check(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch?) async {
         guard let app = apps.first(where: { $0.id == id }), app.canCheck, pending.insert(id).inserted else { return }
         errors[id] = nil
@@ -1362,12 +1368,13 @@ final class WatchStore: ObservableObject {
             return
         }
         var verificationError: String?
-        let result: ReleaseResult
+        var result: ReleaseResult
         var sourceMetadata: TrackedApp?
         var websiteMetadata: WebsiteRelease?
         var verifiedIcon: (URL, Data)?
         var websiteUnavailable = false
         var catalogError: String?
+        var recoveredSource: TrackedApp?
         if let url = app.sourceURL, app.kind == .website {
             do {
                 var site = try await websites.check(url, direct: app.websiteDirect == true, refresh: refresh)
@@ -1382,16 +1389,9 @@ final class WatchStore: ObservableObject {
             result = ReleaseResult()
         } else if let url = app.sourceURL, app.kind == .source {
             do {
-                let entries: [TrackedApp]
-                if let catalogBatch {
-                    entries = try await catalogBatch.read(url)
-                } else {
-                    entries = try await sources.read(url, refresh: refresh)
-                }
-                sourceMetadata = entries.first {
-                    guard let bundle = app.bundleId else { return false }
-                    return $0.catalogVariant == sourceVariant(bundle, app.sourceEntryName ?? app.displayName)
-                }
+                let entries = try await readCatalog(url, refresh: refresh, batch: catalogBatch)
+                let matches = matchingCatalogReleases(entries, for: app)
+                sourceMetadata = matches.count == 1 ? matches.first : nil
                 if let entry = sourceMetadata, var release = entry.latest {
                     if url == SourceDiscovery.stremioCatalog, entry.bundleId == "com.stremio.pal",
                        release.manifestURL != nil, release.assets.isEmpty,
@@ -1405,7 +1405,13 @@ final class WatchStore: ObservableObject {
                             release.verifiedPackage = package
                         }
                     } else if let asset = app.selectedPackage(release) {
-                        do { release.verifiedPackage = try await websites.verifyPackage(asset) }
+                        do {
+                            let package = try await websites.verifyPackage(asset)
+                            if let bundle = app.bundleId, package.bundleID.caseInsensitiveCompare(bundle) != .orderedSame {
+                                verificationError = "ipa-package-mismatch"
+                            }
+                            release.verifiedPackage = package
+                        }
                         catch { verificationError = ipaVerificationReason(error) }
                     }
                     result = ReleaseResult(release: release)
@@ -1450,6 +1456,32 @@ final class WatchStore: ObservableObject {
             }
             result = checked
         }
+        if app.kind == .source, let url = app.sourceURL,
+           catalogError != nil || verificationError != nil,
+           let bundle = app.bundleId, !Task.isCancelled {
+            let possible = matchingCatalogReleases(apps.filter { !$0.inMyApps && $0.kind == .source }, for: app)
+            let urls = Set(possible.compactMap(\.sourceURL)).subtracting([url])
+            if urls.count == 1, let alternative = urls.first,
+               let entries = try? await readCatalog(alternative, refresh: refresh, batch: catalogBatch) {
+                let matches = matchingCatalogReleases(entries, for: app)
+                if matches.count == 1, let entry = matches.first, var release = entry.latest,
+                   let asset = app.selectedPackage(release),
+                   let package = try? await websites.verifyPackage(asset),
+                   package.bundleID.caseInsensitiveCompare(bundle) == .orderedSame,
+                   versionStatus(package.version, release.baseVersion ?? release.tag) == .current,
+                   release.build.map({ $0 == package.build }) ?? true {
+                    release.verifiedPackage = package
+                    recoveredSource = entry
+                    sourceMetadata = entry
+                    verificationError = nil
+                    catalogError = nil
+                    result = ReleaseResult(release: release)
+                }
+            } else if urls.count > 1 {
+                catalogError = "catalog-source-review"
+                verificationError = nil
+            }
+        }
         guard !Task.isCancelled else { return }
         blockedUntil = client.blockedUntil
         if hasToken {
@@ -1460,6 +1492,12 @@ final class WatchStore: ObservableObject {
         }
         guard let index = apps.firstIndex(where: { $0.id == id }), apps[index].kind == app.kind,
               apps[index].sourceURL == app.sourceURL, apps[index].repo == app.repo else { return }
+        if let entry = recoveredSource {
+            apps[index].sourceURL = entry.sourceURL
+            apps[index].catalogID = entry.catalogID
+            apps[index].catalogLabel = entry.catalogLabel
+            apps[index].sourceEntryName = entry.name
+        }
         if let sourceMetadata {
             apps[index].sourceDisplayName = sourceMetadata.name
             apps[index].sourceIconURL = sourceMetadata.iconURL ?? apps[index].sourceIconURL

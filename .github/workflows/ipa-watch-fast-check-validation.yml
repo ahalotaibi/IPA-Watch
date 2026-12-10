@@ -25,15 +25,20 @@ jobs:
           xcrun simctl bootstatus "$simulator" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchTests/OpenRouterSearchTests \
+            -only-testing:IPAWatchTests/SourceCatalogTests \
             -only-testing:IPAWatchTests/CheckResumeTests \
             -only-testing:IPAWatchTests/CoreTests/testExpandedSearchUsesCatalogNameBundleAndDeveloper \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAISettingsAreVisibleBeforeAdvancedGitHubToken \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAddSearchDoneDismissesKeyboardAndKeepsQuery \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
   build:
+    needs: simulator
     strategy:
       matrix:
-        build: [66]
+        build: [67]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4

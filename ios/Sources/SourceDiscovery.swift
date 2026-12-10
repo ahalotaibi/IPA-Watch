@@ -37,6 +37,16 @@ func matchesDiscoveryIdentity(_ app: TrackedApp, bundle: String?, name: String?,
     return left.isEmpty || right.isEmpty || left == right
 }
 
+// A catalog label can differ in whitespace or punctuation from the installed name.
+func matchingCatalogReleases(_ entries: [TrackedApp], for app: TrackedApp) -> [TrackedApp] {
+    var identity = app
+    identity.name = app.sourceEntryName ?? app.name
+    return entries.filter { entry in
+        entry.latest != nil && matchesDiscoveryIdentity(identity, bundle: entry.bundleId,
+                                                         name: entry.name, developer: entry.developerName)
+    }
+}
+
 func matchesAppSearch(_ query: String, fields: [String?]) -> Bool {
     let needle = discoveryIdentity(query.trimmingCharacters(in: .whitespacesAndNewlines))
     return !needle.isEmpty && fields.contains { discoveryIdentity($0).contains(needle) }
@@ -207,8 +217,7 @@ final class SourceDiscovery {
         let officialStremio = (app.bundleId == nil || app.bundleId?.lowercased() == "com.stremio.pal") &&
             discoveryIdentity(app.displayName) == "stremio" && entry.bundleId == "com.stremio.pal" &&
             discoveryIdentity(entry.name) == "stremio" && entry.sourceURL?.absoluteString == Self.stremio
-        guard officialStremio || matchesDiscoveryIdentity(app, bundle: entry.bundleId, name: entry.name,
-                                                           developer: entry.developerName) else { return nil }
+        guard officialStremio || !matchingCatalogReleases([entry], for: app).isEmpty else { return nil }
         guard let release = entry.latest, let url = entry.sourceURL, publicURL(url.absoluteString) != nil else { return nil }
         return DiscoveryCandidate(kind: .source, url: url, name: entry.displayName, developer: entry.developerName,
                                   iconURL: entry.iconURL, release: release, entry: entry, reliable: true, bundleID: entry.bundleId)
@@ -272,7 +281,19 @@ final class SourceDiscovery {
     func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
                     websites: WebsiteClient, releases: ReleaseClient) async throws -> [DiscoveryCandidate] {
         var results: [DiscoveryCandidate] = []
-        for url in try await aiLinks(for: app) {
+        let links: [URL]
+        if defaults.bool(forKey: OpenRouterSearch.enabledKey), let key = PersonalAIKey.load(), let bundleID = app.bundleId {
+            let name = discoveryIdentity(app.displayName)
+            let evidence = stored.keys.sorted().flatMap { stored[$0]?.values ?? [] }.filter {
+                !name.isEmpty && $0.privateRepo != true && $0.archived != true &&
+                    (discoveryIdentity($0.name) == name || matchesAppSearch(bundleID, fields: [$0.description]))
+            }.map(\.url)
+            links = try await OpenRouterSearch().suggest(name: app.displayName, bundleID: bundleID,
+                                                        evidence: evidence, key: key)
+        } else {
+            links = try await aiLinks(for: app)
+        }
+        for url in links {
             let verified = await find(app, items: items, input: url.absoluteString, catalogs: catalogs,
                                       websites: websites, releases: releases)
             for var candidate in verified where candidate.release != nil &&

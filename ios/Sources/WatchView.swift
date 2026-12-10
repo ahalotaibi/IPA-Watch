@@ -69,7 +69,7 @@ struct WatchView: View {
         }
     }
 
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle, addSearch }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source, inventory, backup, pairing
@@ -243,6 +243,15 @@ struct WatchView: View {
     @AppStorage("ipa-watch-self-update-dismissed") private var dismissedSelfUpdate = ""
     @State private var selfUpdate: SelfUpdate?
     @State private var presentingSelfUpdate = false
+    @State private var presentingWhatsNew = false
+    @AppStorage(OpenRouterSearch.enabledKey) private var usePersonalAIKey = false
+    @State private var personalAIKeyDraft = ""
+    @State private var personalAIKeySaved = PersonalAIKey.load() != nil
+    @State private var personalAIStatus: String?
+    @State private var testingPersonalAI = false
+    private var canSearchWithAI: Bool {
+        SourceDiscovery.publisherAIEndpoint != nil || (usePersonalAIKey && personalAIKeySaved)
+    }
     @State private var checkingSelfUpdate = false
     #if IPA_WATCH_PRIVATE_UPDATE_QA
     @AppStorage("ipa-watch-private-update-manifest") private var privateUpdateManifestURL = ""
@@ -353,7 +362,7 @@ struct WatchView: View {
                     }
                 }
             }
-            if !update.isPrivateTest { Button("self-update-release-notes") { openURL(update.page) } }
+            Button("whats-new") { presentingWhatsNew = true }
             Button("self-update-dismiss", role: .cancel) {
                 dismissedSelfUpdate = update.id
                 selfUpdateSnoozeUntil = Date().addingTimeInterval(24 * 3600).timeIntervalSince1970
@@ -367,6 +376,21 @@ struct WatchView: View {
 
     private var lifecycleRoot: some View {
         updateRoot
+        .sheet(isPresented: $presentingWhatsNew) {
+            NavigationStack {
+                List {
+                    LabeledContent("app-version", value: appVersionDisplay)
+                    Text("whats-new-checks")
+                    Text("whats-new-search")
+                }
+                .navigationTitle("whats-new")
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("done") { presentingWhatsNew = false }
+                    }
+                }
+            }
+        }
         .task(id: scenePhase) {
             store.setActive(scenePhase == .active)
             #if IPA_WATCH_DIRECT_SCAN
@@ -863,6 +887,10 @@ struct WatchView: View {
             Text("suggested-apps").font(.subheadline.weight(.semibold))
                 .foregroundStyle(themeAccent)
             TextField("search-apps", text: $suggestedSearch)
+                .focused($field, equals: .addSearch)
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+                .accessibilityIdentifier("ipa-watch-add-search")
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -918,11 +946,22 @@ struct WatchView: View {
                     HStack {
                         AppIcon(app: app)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(app.displayName).font(.subheadline.weight(.semibold))
-                            if let url = app.sourceURL {
+                            let repositoryURL = [app.developerURL, app.sourceURL, app.latest?.assets.first?.url]
+                                .compactMap { $0 }.first { $0.host?.lowercased() == "github.com" && $0.pathComponents.count >= 3 }
+                            let repo = repositoryURL.map { $0.pathComponents.dropFirst().prefix(2).joined(separator: "/") }
+                            let listedName = suggestedApps.first { suggestion in
+                                repo.map { repository(suggestion.2) == $0.lowercased() } ?? false
+                            }?.0
+                            Text(listedName ?? app.displayName).font(.subheadline.weight(.semibold))
+                            if let repo, let url = URL(string: "https://github.com/" + repo) {
+                                Link(repo, destination: url).font(.caption)
+                            } else if let url = app.sourceURL {
                                 Link(app.catalogTitle, destination: url).font(.caption)
                             } else {
                                 Text(app.catalogTitle).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if repo != nil && app.latest?.verifiedPackage == nil {
+                                Text("catalog-search-identity-review").font(.caption2).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
@@ -1253,6 +1292,7 @@ struct WatchView: View {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
                         Button("done") { field = nil }
+                            .accessibilityIdentifier("ipa-watch-add-keyboard-done")
                     }
                 }
             }
@@ -1345,9 +1385,12 @@ struct WatchView: View {
                                       !store.apps.contains(where: \.inMyApps))
                         if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
                     }.listRowBackground(cardBackground)
+                    personalAISection.listRowBackground(cardBackground)
                     DisclosureGroup("advanced-settings") {
                         settingsSection
-                    }.listRowBackground(cardBackground)
+                    }
+                    .accessibilityIdentifier("ipa-watch-settings-advanced")
+                    .listRowBackground(cardBackground)
                     aboutSection.listRowBackground(cardBackground)
                 }
                 .scrollContentBackground((usesCustomTheme || isSystemDark) ? .hidden : .visible)
@@ -1467,6 +1510,70 @@ struct WatchView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    private var personalAISection: some View {
+        Section("personal-ai-settings") {
+            Toggle("personal-ai-toggle", isOn: $usePersonalAIKey)
+                .accessibilityIdentifier("ipa-watch-personal-ai-toggle")
+            if usePersonalAIKey {
+                Picker("personal-ai-provider", selection: .constant("OpenRouter")) {
+                    Text(verbatim: "OpenRouter").tag("OpenRouter")
+                }
+                Picker("personal-ai-model", selection: .constant(OpenRouterSearch.model)) {
+                    Text(verbatim: OpenRouterSearch.model).tag(OpenRouterSearch.model)
+                }
+                Text("personal-ai-help").font(.caption).foregroundStyle(.secondary)
+                SecureField("personal-ai-key", text: $personalAIKeyDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textContentType(.password)
+                Button("save-source") {
+                    guard let key = OpenRouterSearch.cleanKey(personalAIKeyDraft) else {
+                        personalAIStatus = "openrouter-key-invalid"
+                        return
+                    }
+                    if PersonalAIKey.save(key) {
+                        personalAIKeyDraft = ""
+                        personalAIKeySaved = true
+                        personalAIStatus = "personal-ai-key-saved"
+                    } else {
+                        personalAIStatus = "personal-ai-key-storage"
+                    }
+                }
+                .disabled(personalAIKeyDraft.isEmpty || testingPersonalAI)
+                Button("personal-ai-test") {
+                    guard let key = PersonalAIKey.load() else { return }
+                    testingPersonalAI = true
+                    Task {
+                        defer { testingPersonalAI = false }
+                        do {
+                            try await OpenRouterSearch().testConnection(key: key)
+                            personalAIStatus = "personal-ai-test-ok"
+                        } catch {
+                            personalAIStatus = (error as? OpenRouterSearch.Failure ?? .unavailable).rawValue
+                        }
+                    }
+                }
+                .disabled(!personalAIKeySaved || testingPersonalAI)
+                if personalAIKeySaved {
+                    Button("personal-ai-clear", role: .destructive) {
+                        if PersonalAIKey.save(nil) {
+                            personalAIKeySaved = false
+                            personalAIKeyDraft = ""
+                            personalAIStatus = nil
+                        } else {
+                            personalAIStatus = "personal-ai-key-storage"
+                        }
+                    }
+                    .disabled(testingPersonalAI)
+                }
+                if testingPersonalAI { ProgressView() }
+                if let status = personalAIStatus {
+                    Text(LocalizedStringKey(status)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private var aboutSection: some View {
         Section("about-settings") {
             if !appVersionDisplay.isEmpty {
@@ -1475,6 +1582,7 @@ struct WatchView: View {
                     .accessibilityLabel(Text("app-version"))
                     .accessibilityValue(Text(verbatim: appVersionDisplay))
                     .accessibilityIdentifier("ipa-watch-app-version")
+                Button("whats-new") { presentingWhatsNew = true }
             }
             Button {
                 Task { await checkForSelfUpdate(manual: true) }
@@ -1758,6 +1866,7 @@ struct WatchView: View {
                     }
                 }
             }
+            .accessibilityIdentifier("ipa-watch-github-token")
             .disabled(store.checkingAll || !store.pending.isEmpty)
             Text(LocalizedStringKey(store.hasToken ? "token-set" : "token-unset")).foregroundStyle(.secondary)
             if store.hasToken {
@@ -3040,7 +3149,7 @@ struct WatchView: View {
                    !store.findingSources.contains(id) {
                     Section {
                         let missingBundleID = store.apps.first(where: { $0.id == id })?.bundleId == nil
-                        if SourceDiscovery.publisherAIEndpoint != nil && missingBundleID {
+                        if canSearchWithAI && missingBundleID {
                             TextField("ai-bundle-id", text: $discoveryBundle)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -3054,16 +3163,15 @@ struct WatchView: View {
                             let hint = discoveryBundle
                             Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
                         }
-                        .disabled(SourceDiscovery.publisherAIEndpoint == nil ||
+                        .disabled(!canSearchWithAI ||
                                   (missingBundleID && WatchStore.validSearchBundleID(discoveryBundle) == nil))
-                        if SourceDiscovery.publisherAIEndpoint == nil {
+                        if !canSearchWithAI {
                             Text("ai-not-configured").foregroundStyle(.secondary)
                         } else if let aiSearchMessage {
                             Text(LocalizedStringKey(aiSearchMessage)).foregroundStyle(.secondary)
                         }
-                        if !store.findingSources.contains(id), let suggestions = store.sourceSuggestions[id], suggestions.isEmpty {
-                            Text("no-discovery-match").foregroundStyle(.secondary)
-                        }
+                    } header: {
+                        Text("ai-search-fallback")
                     }
                 }
                 ForEach(store.sourceSuggestions[id] ?? []) { candidate in

@@ -464,3 +464,23 @@
 
 "catalog-search-saved" = "من مصادرك";
 "catalog-search-github" = "ابحث في GitHub";
+
+"whats-new" = "شنو الجديد؟";
+"whats-new-checks" = "تقدر تستأنف «افحص الكل» بعد الانقطاع وتشوف تقدم الفحص مع كل تطبيق.";
+"whats-new-search" = "تقدر تبحث في السورسات المحفوظة وفي GitHub من صفحة «إضافة». راجع هوية التطبيق قبل متابعته.";
+"catalog-source-review" = "فيه أكثر من سورس محفوظ مطابق. راجع سورس التحديث قبل إعادة المحاولة.";
+"catalog-search-identity-review" = "الهوية تحتاج مراجعة";
+"ai-search-fallback" = "بحث احتياطي";
+"personal-ai-settings" = "البحث بالذكاء الاصطناعي";
+"personal-ai-toggle" = "استخدم مفتاحك";
+"personal-ai-provider" = "المزوّد";
+"personal-ai-model" = "الموديل المجاني";
+"personal-ai-help" = "يرتّب روابط GitHub العامة المعروفة بطلب منك. لا يتصفح الويب.";
+"personal-ai-key" = "مفتاح OpenRouter";
+"personal-ai-key-saved" = "انحفظ المفتاح على هالجهاز.";
+"personal-ai-key-storage" = "تعذّر تحديث المفتاح في Keychain.";
+"personal-ai-test" = "اختبر الاتصال";
+"personal-ai-test-ok" = "نجح الاتصال.";
+"personal-ai-clear" = "امسح مفتاح API";
+"openrouter-key-invalid" = "تأكد من مفتاح OpenRouter.";
+"openrouter-unavailable" = "موديل OpenRouter المجاني غير متاح حاليًا.";

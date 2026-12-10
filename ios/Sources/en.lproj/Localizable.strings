@@ -461,3 +461,23 @@
 
 "catalog-search-saved" = "From your sources";
 "catalog-search-github" = "Search GitHub";
+
+"whats-new" = "What’s New";
+"whats-new-checks" = "Check All can resume an interrupted check and shows progress as apps finish.";
+"whats-new-search" = "Add can search saved catalogs and look up apps on GitHub. Review the identity before tracking.";
+"catalog-source-review" = "Multiple saved sources match. Review your update source before trying again.";
+"catalog-search-identity-review" = "Identity needs review";
+"ai-search-fallback" = "Fallback search";
+"personal-ai-settings" = "AI Search";
+"personal-ai-toggle" = "Use your API key";
+"personal-ai-provider" = "Provider";
+"personal-ai-model" = "Free model";
+"personal-ai-help" = "Ranks known public GitHub links when you request a fallback search. It does not browse the web.";
+"personal-ai-key" = "OpenRouter API key";
+"personal-ai-key-saved" = "Key saved on this device.";
+"personal-ai-key-storage" = "Could not update the key in Keychain.";
+"personal-ai-test" = "Test connection";
+"personal-ai-test-ok" = "Connection succeeded.";
+"personal-ai-clear" = "Remove API key";
+"openrouter-key-invalid" = "Check your OpenRouter API key.";
+"openrouter-unavailable" = "The free OpenRouter model is currently unavailable.";
