@@ -907,30 +907,35 @@ test('web About version line matches the iOS marketing version and build', async
 
 test('the release page keeps bilingual calls to action and real screenshots', async () => {
   const html = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
-  assert.match(html, /<title>IPA Watch 1\.3\.0 \| Sideloaded App Update Tracker<\/title>/);
+  assert.match(html, /<title>IPA Watch 1\.3\.1 \| Sideloaded App Update Tracker<\/title>/);
   assert.match(html, /id="lang-en"[^>]+checked>/);
   assert.match(html, /class="page-ar" lang="ar" dir="rtl"/);
   const header = html.match(/<header class="release-nav"[^>]*>[\s\S]*?<\/header>/)?.[0];
   assert.match(header, /release-brand[\s\S]*language-card[\s\S]*release-web/);
-  const expected = 'https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.0/IPA-Watch-1.3.0-build-53-unsigned.ipa';
+  const feed = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
+  const latest = feed.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app').versions[0];
+  const expected = latest.downloadURL;
+  assert.match(expected, /^https:\/\/github\.com\/ahalotaibi\/IPA-Watch\/releases\/download\/v1\.3\.1\/IPA-Watch-1\.3\.1-build-[0-9]+-unsigned\.ipa$/);
   assert.deepEqual([...html.matchAll(/<a class="button primary" href="([^"]+)">/g)].map(m => m[1]), [expected, expected]);
   assert.match(header, /href="https:\/\/ahalotaibi\.github\.io\/IPA-Watch\/"/);
-  assert.match(html, /Available now · Version 1\.3\.0/);
-  assert.doesNotMatch(html, /not published yet|while 1\.3\.0 is being prepared/);
+  assert.match(html, /Available now · Version 1\.3\.1/);
+  assert.doesNotMatch(html, /not published yet|while 1\.3\.1 is being prepared/);
   for (const scheme of ['sidestore://source?url=', 'altstore-classic://source?url=', 'feather://source/']) {
     assert.equal(html.split('href="' + scheme).length - 1, 2, scheme);
   }
   const hero = html.match(/class="hero-art release-art">\s*<img src="([^"]+)"/g);
   assert.equal(hero?.length, 2);
   assert.ok(hero.every(image => image.includes('release-hero.jpg')));
-  for (const name of ['release-hero.jpg', 'release-lighthouse.jpg', 'release-aurora.jpg', 'release-snow.jpg']) {
+  for (const name of ['release-hero.jpg', 'release-big-ben.png', 'release-aurora.jpg', 'release-snow.jpg']) {
     const image = await readFile(new URL('../web/landing/' + name, import.meta.url));
     assert.ok(image.byteLength > 1000, name);
     assert.ok(html.includes('./landing/' + name), name);
   }
-  const feed = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
-  const latest = feed.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app').versions[0];
-  assert.deepEqual([latest.version, latest.buildVersion, latest.downloadURL], ['1.3.0', '53', expected]);
+  assert.equal(latest.version, '1.3.1');
+  assert.ok(expected.endsWith('-build-' + latest.buildVersion + '-unsigned.ipa'));
+  assert.equal(html.split('./landing/release-big-ben.png').length - 1, 2);
+  assert.match(html, /Big Ben · Snow Day/);
+  assert.match(html, /بيغ بن · الثلج النهاري/);
   assert.match(latest.sha256, /^[0-9a-f]{64}$/);
   assert.ok(latest.size > 1000);
   await readFile(new URL('../web/index.html', import.meta.url));
