@@ -511,6 +511,18 @@ extension CoreTests {
 }
 
 extension CoreTests {
+    func testExpandedSearchUsesCatalogNameBundleAndDeveloper() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/catalog.json"))
+        let data = Data(#"{"name":"Catalog","apps":[{"name":"Example App","bundleIdentifier":"org.example.app","developerName":"Example Team","iconURL":"https://example.com/icon.png","version":"1.2","downloadURL":"https://example.com/App.ipa"},{"name":"Example App (Clone)","bundleIdentifier":"org.example.clone","version":"1.0","downloadURL":"https://example.com/Clone.ipa"}]}"#.utf8)
+        let apps = try sourceApps(data, url: url)
+        XCTAssertEqual(matchingCatalogApps(apps, query: "example-app").first?.bundleId, "org.example.app")
+        XCTAssertEqual(matchingCatalogApps(apps, query: "ORG.EXAMPLE.CLONE").map(\.bundleId), ["org.example.clone"])
+        XCTAssertEqual(matchingCatalogApps(apps, query: "example team").first?.iconURL?.absoluteString,
+                       "https://example.com/icon.png")
+        XCTAssertTrue(matchingCatalogApps(apps, query: "   ").isEmpty)
+        XCTAssertFalse(apps.contains(where: \.inMyApps))
+    }
+
     func testDiscoveryRequiresMatchingBundleAndAppName() {
         let app = TrackedApp(repo: "", installed: "", latest: nil, provider: .ipa, name: "VidGrab",
                              bundleId: "com.t4mag0.vidgrab", developerName: "T4MAG0")
