@@ -360,7 +360,7 @@ struct WatchView: View {
             }
         } message: { update in
             let installed = appVersionDisplay
-            let available = "\(update.version) (\(update.build))"
+            let available = update.version
             Text("self-update-compare \(installed) \(available)")
         }
     }
@@ -1375,10 +1375,7 @@ struct WatchView: View {
     }
 
     private var appVersionDisplay: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        if version.isEmpty { return build }
-        return build.isEmpty ? version : "\(version) (\(build))"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
     private var aboutSection: some View {

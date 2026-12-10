@@ -19,6 +19,10 @@ final class SelfUpdatePromptUITests: XCTestCase {
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 15))
         XCTAssertTrue(alert.staticTexts["IPA Watch update available"].exists)
+        let message = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n")
+        XCTAssertTrue(message.contains("Current version: 1.3.1\n"))
+        XCTAssertTrue(message.contains("Update available: 99.1.1\n"))
+        XCTAssertFalse(message.contains("99.1.1 (62)"))
         XCTAssertTrue(alert.buttons["Update"].exists)
         XCTAssertFalse(alert.buttons["Download IPA (Unsigned)"].exists)
         alert.buttons["Later"].tap()

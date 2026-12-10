@@ -36,7 +36,7 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleArabic \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderMembershipMovesAndReleasesApps \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderDuplicatesStayUntilUserChooses \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndBuild \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionOnly \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testFolderCreationAllLanguages \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \

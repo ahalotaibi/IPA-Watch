@@ -565,10 +565,10 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
-    func testAboutShowsVersionAndBuild() {
+    func testAboutShowsVersionOnly() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.3.0 (53)"
+        let expected = "1.3.1"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")
