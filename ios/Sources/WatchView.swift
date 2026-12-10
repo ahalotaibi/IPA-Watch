@@ -1514,6 +1514,13 @@ struct WatchView: View {
             .disabled(store.importing)
             importButton("source-file", icon: "doc.text", id: "ipa-watch-import-source") { selectFile(isIPA: false) }
             importButton("scan-installed", icon: "checklist", id: "ipa-watch-scan-installed-apps") {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--test-scan-preview") {
+                    let rows = (0..<25).map { "Scan Fixture \($0)|org.ipawatch.scan-fixture\($0)|1.0" }
+                    UserDefaults.standard.set(rows.joined(separator: "\n"), forKey: InventoryShortcut.pendingKey)
+                    if showShortcutInventory() { return }
+                }
+                #endif
                 #if IPA_WATCH_DIRECT_SCAN
                 if DirectInventory.hasPairing { requestDirectInventory() }
                 else { showingDirectPairingSetup = true }
@@ -2782,74 +2789,96 @@ struct WatchView: View {
     private var installedAppsPreview: some View {
         let scannedIDs = Set((store.inventoryPreview ?? []).map(\.bundleId))
         let allSelected = scannedIDs.isSubset(of: selectedInventoryApps)
-        return NavigationStack {
-            List {
-                Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
-                #if IPA_WATCH_DIRECT_SCAN
-                if scanningDirectInventory { ProgressView("direct-scan-loading") }
-                mobileInventoryInstructions
-                if let directInventoryError { Text(LocalizedStringKey(directInventoryError)).foregroundStyle(.secondary) }
-                if directInventory && store.inventoryPreview?.isEmpty == true { Text("direct-scan-empty") }
-                #endif
-                if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
-                if !scannedIDs.isEmpty {
-                    Button(allSelected ? "inventory-deselect-all" : "inventory-select-all") {
-                        selectedInventoryApps = allSelected ? [] : scannedIDs
-                    }.buttonStyle(.borderless)
-                }
-                ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
-                    Button {
-                        if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            AppIcon(app: inventoryIconApp(for: entry)).accessibilityHidden(true)
-                            VStack(alignment: .leading) {
-                                Text(entry.name ?? entry.bundleId)
-                                Text(entry.bundleId).font(.caption)
-                                if let version = entry.installedVersion {
-                                    Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version).font(.caption)
-                                } else { Text("installed-unknown").font(.caption) }
-                            }
-                            Spacer()
-                            Image(systemName: selectedInventoryApps.contains(entry.bundleId) ? "checkmark.circle.fill" : "circle")
-                                .accessibilityHidden(true)
-                        }
-                    }.buttonStyle(.borderless)
-                        .accessibilityAddTraits(selectedInventoryApps.contains(entry.bundleId) ? .isSelected : [])
-                }
-            }
-            .navigationTitle("scan-installed")
-            .toolbarBackground(navigationBarBackground, for: .navigationBar)
-            .toolbarBackground(navigationBarVisibility, for: .navigationBar)
-            .toolbar {
+        return VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("scan-installed")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("ipa-watch-inventory-preview-title")
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
                 #if IPA_WATCH_DIRECT_SCAN
                 if directInventory {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("refresh-sideloaded-apps", action: requestDirectInventory)
-                            .disabled(scanningDirectInventory)
-                    }
+                    Button("refresh-sideloaded-apps", action: requestDirectInventory)
+                        .disabled(scanningDirectInventory)
                 }
                 #endif
                 if shortcutInventory {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("refresh-sideloaded-apps", action: runInventoryShortcut)
+                    Button("refresh-sideloaded-apps", action: runInventoryShortcut)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color(red: 0.025, green: 0.085, blue: 0.065))
+            List {
+                Group {
+                    Text("inventory-auto-source-help").font(.caption).foregroundStyle(.secondary)
+                    #if IPA_WATCH_DIRECT_SCAN
+                    if scanningDirectInventory { ProgressView("direct-scan-loading") }
+                    mobileInventoryInstructions
+                    if let directInventoryError { Text(LocalizedStringKey(directInventoryError)).foregroundStyle(.secondary) }
+                    if directInventory && store.inventoryPreview?.isEmpty == true { Text("direct-scan-empty") }
+                    #endif
+                    if shortcutOpenFailed { Text("scan-shortcut-open-failed").foregroundStyle(.secondary) }
+                    if !scannedIDs.isEmpty {
+                        Button(allSelected ? "inventory-deselect-all" : "inventory-select-all") {
+                            selectedInventoryApps = allSelected ? [] : scannedIDs
+                        }.buttonStyle(.borderless)
+                    }
+                    ForEach(store.inventoryPreview ?? [], id: \.bundleId) { entry in
+                        Button {
+                            if !selectedInventoryApps.insert(entry.bundleId).inserted { selectedInventoryApps.remove(entry.bundleId) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                AppIcon(app: inventoryIconApp(for: entry)).accessibilityHidden(true)
+                                VStack(alignment: .leading) {
+                                    Text(entry.name ?? entry.bundleId)
+                                        .fontWeight(.medium)
+                                        .foregroundStyle(.white)
+                                    Text(entry.bundleId).font(.caption).foregroundStyle(.secondary)
+                                    if let version = entry.installedVersion {
+                                        Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version)
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    } else {
+                                        Text("installed-unknown").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: selectedInventoryApps.contains(entry.bundleId) ? "checkmark.circle.fill" : "circle")
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("ipa-watch-inventory-entry-\(entry.bundleId)")
+                        .accessibilityAddTraits(selectedInventoryApps.contains(entry.bundleId) ? .isSelected : [])
                     }
                 }
+                .listRowBackground(Color(red: 0.018, green: 0.052, blue: 0.039).opacity(reduceTransparency ? 1 : 0.70))
+                .listRowSeparatorTint(Color.white.opacity(0.14))
             }
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Button("cancel-source") { store.dismissInventoryPreview() }
-                    Spacer()
-                    Button("track-selected-inventory") {
-                        store.importSelectedInventory(selectedInventoryApps)
-                        appList = .installed
-                        page = .apps
-                    }.disabled(selectedInventoryApps.isEmpty)
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .accessibilityIdentifier("ipa-watch-inventory-results")
+            HStack {
+                Button("cancel-source") { store.dismissInventoryPreview() }
+                    .accessibilityIdentifier("ipa-watch-inventory-cancel")
+                Spacer()
+                Button("track-selected-inventory") {
+                    store.importSelectedInventory(selectedInventoryApps)
+                    appList = .installed
+                    page = .apps
                 }
-                .padding()
-                .background(.regularMaterial)
+                .disabled(selectedInventoryApps.isEmpty)
+                .accessibilityIdentifier("ipa-watch-inventory-confirm")
             }
+            .padding()
+            .background(Color(red: 0.025, green: 0.085, blue: 0.065))
         }
+        .background { InventoryMatrixBackdrop() }
+        .environment(\.colorScheme, .dark)
+        .tint(Color(red: 0.54, green: 0.94, blue: 0.72))
     }
 
     private func inventoryIconApp(for entry: InstalledAppRecord) -> TrackedApp {
