@@ -458,3 +458,6 @@
 "snow-lighting" = "Snow lighting";
 "snow-lighting-day" = "Day";
 "snow-lighting-night" = "Night";
+
+"catalog-search-saved" = "From your sources";
+"catalog-search-github" = "Search GitHub";
