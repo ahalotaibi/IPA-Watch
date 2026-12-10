@@ -338,11 +338,18 @@ struct WatchView: View {
             await checkForSelfUpdate(manual: false)
         }
         .alert("self-update-title", isPresented: $presentingSelfUpdate, presenting: selfUpdate) { update in
-            Button("self-update-view") {
-                openURL(update.assetURL) { accepted in
-                    if !accepted { openURL(update.page) }
+            if let installURL = update.installURL {
+                Button("self-update-view") {
+                    openURL(installURL)
+                }
+            } else if let assetURL = update.assetURL {
+                Button("self-update-download") {
+                    openURL(assetURL) { accepted in
+                        if !accepted { openURL(update.page) }
+                    }
                 }
             }
+            Button("self-update-release-notes") { openURL(update.page) }
             Button("self-update-dismiss", role: .cancel) {
                 dismissedSelfUpdate = update.id
                 selfUpdateSnoozeUntil = Date().addingTimeInterval(24 * 3600).timeIntervalSince1970

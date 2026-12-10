@@ -443,7 +443,9 @@
 "catalog-app-not-found" = "This source does not list the matching app or version.";
 
 "self-update-title" = "IPA Watch update available";
-"self-update-view" = "Update";
+"self-update-view" = "Install Update";
+"self-update-download" = "Download IPA (Unsigned)";
+"self-update-release-notes" = "Release Notes";
 "self-update-dismiss" = "Later";
 "self-update-compare %@ %@" = "Current version: %1$@\nUpdate available: %2$@\n\nUse the same signing app and certificate to update in place.";
 "self-update-check" = "Check for Update";

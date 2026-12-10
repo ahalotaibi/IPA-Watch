@@ -1,0 +1,95 @@
+name: IPA Watch 1.3.1 beta validation
+on:
+  push:
+    branches: [validation/1.3.1-update]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - name: Verify self-update handling
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(groups,reverse=True) if ".iOS-" in runtime for d in groups[runtime] if d["name"].startswith("iPhone")))')"
+          xcrun simctl bootstatus "$simulator" -b
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchTests/SelfUpdateTests -only-testing:IPAWatchUITests/InventoryPreviewUITests \
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/ipawatch-device-target
+          key: idevice-7bd551c16-ios-arm64-${{ runner.arch }}-v1
+      - name: Build pinned iOS device-services library
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/ipawatch-idevice"
+          git init "$library"
+          git -C "$library" fetch --depth=1 https://github.com/jkcoxson/idevice.git 7bd551c16c6dd2e058740d85a2d9399a51a776e9
+          git -C "$library" checkout --detach FETCH_HEAD
+          rustup target add aarch64-apple-ios
+          python3 tools/prepare-ios-pairing.py "$library"
+          cd "$library"
+          export IPHONEOS_DEPLOYMENT_TARGET=16.0
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/ipawatch-device-target"
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
+          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios
+      - name: Build and package unsigned device app
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/ipawatch-idevice"
+          build_dir="$RUNNER_TEMP/ipa-watch-build"
+          archive="$RUNNER_TEMP/ipawatch-device-target/aarch64-apple-ios/release/libidevice_ffi.a"
+          test -s "$archive"
+          xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=61 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_BETA_SEARCH IPA_WATCH_DIRECT_SCAN' \
+            SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
+            OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
+          app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
+          test -x "$app/IPAWatch"
+          test -s "$app/lighthouse-loop.mp4"
+          /usr/bin/otool -L "$app/IPAWatch" | awk '
+            NR > 1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// { print "Unexpected dynamic dependency: " $1; failed=1 }
+            END { exit failed }
+          '
+          test -f "$app/idevice-LICENSE.txt"
+          LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
+          grep -Fq 'https://ipa-watch-search.3amer-al3otaibi-3a7.workers.dev/' "$RUNNER_TEMP/ipa-watch-strings.txt"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 61
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.1
+          mkdir -p dist/Payload
+          ditto "$app" dist/Payload/IPAWatch.app
+          cd dist
+          /usr/bin/zip -q -r IPA-Watch-1.3.1-build-61-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.1-build-61-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-1.3.1-build-61-unsigned
+          path: dist/IPA-Watch-1.3.1-build-61-unsigned.ipa
+          if-no-files-found: error
