@@ -926,14 +926,20 @@ test('the release page keeps bilingual calls to action and real screenshots', as
   const hero = html.match(/class="hero-art release-art">\s*<img src="([^"]+)"/g);
   assert.equal(hero?.length, 2);
   assert.ok(hero.every(image => image.includes('release-hero.jpg')));
-  for (const name of ['release-hero.jpg', 'release-big-ben.png', 'release-aurora.jpg', 'release-snow.jpg']) {
+  for (const name of ['release-hero.jpg', 'big-ben-day.jpg', 'big-ben-night.jpg', 'release-aurora.jpg', 'aurora-orange.jpg']) {
     const image = await readFile(new URL('../web/landing/' + name, import.meta.url));
     assert.ok(image.byteLength > 1000, name);
     assert.ok(html.includes('./landing/' + name), name);
   }
   assert.equal(latest.version, '1.3.1');
   assert.ok(expected.endsWith('-build-' + latest.buildVersion + '-unsigned.ipa'));
-  assert.equal(html.split('./landing/release-big-ben.png').length - 1, 2);
+  const galleries = [...html.matchAll(/class="screen-grid release-screens">([\s\S]*?)<\/div>/g)];
+  assert.equal(galleries.length, 2);
+  for (const [, gallery] of galleries) {
+    assert.deepEqual([...gallery.matchAll(/src="\.\/landing\/([^"]+)"/g)].map(m => m[1]),
+      ['big-ben-day.jpg', 'big-ben-night.jpg', 'release-aurora.jpg', 'aurora-orange.jpg']);
+  }
+  assert.doesNotMatch(html, /\.\/landing\/release-snow\.jpg/);
   assert.match(html, /Big Ben · Snow Day/);
   assert.match(html, /بيغ بن · الثلج النهاري/);
   assert.match(latest.sha256, /^[0-9a-f]{64}$/);
