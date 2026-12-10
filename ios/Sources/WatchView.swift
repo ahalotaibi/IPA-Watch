@@ -244,6 +244,7 @@ struct WatchView: View {
     @State private var selfUpdate: SelfUpdate?
     @State private var presentingSelfUpdate = false
     @State private var presentingWhatsNew = false
+    @State private var showingAdvancedSettings = false
     @AppStorage(OpenRouterSearch.enabledKey) private var usePersonalAIKey = false
     @State private var personalAIKeyDraft = ""
     @State private var personalAIKeySaved = PersonalAIKey.load() != nil
@@ -1386,11 +1387,21 @@ struct WatchView: View {
                         if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
                     }.listRowBackground(cardBackground)
                     personalAISection.listRowBackground(cardBackground)
-                    DisclosureGroup("advanced-settings") {
-                        settingsSection
+                    Button {
+                        showingAdvancedSettings.toggle()
+                    } label: {
+                        HStack {
+                            Text("advanced-settings")
+                            Spacer()
+                            Image(systemName: showingAdvancedSettings ? "chevron.down" : "chevron.forward")
+                        }
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("ipa-watch-settings-advanced")
                     .listRowBackground(cardBackground)
+                    if showingAdvancedSettings {
+                        settingsSection.listRowBackground(cardBackground)
+                    }
                     aboutSection.listRowBackground(cardBackground)
                 }
                 .scrollContentBackground((usesCustomTheme || isSystemDark) ? .hidden : .visible)
@@ -1846,7 +1857,7 @@ struct WatchView: View {
 
     private var settingsSection: some View {
         Section("github-settings") {
-            DisclosureGroup("token") {
+            DisclosureGroup {
                 Text("token-help").font(.caption).foregroundStyle(.secondary)
                 SecureField("token", text: $tokenInput)
                     .textInputAutocapitalization(.never)
@@ -1865,8 +1876,9 @@ struct WatchView: View {
                         store.setToken(nil)
                     }
                 }
+            } label: {
+                Text("token").accessibilityIdentifier("ipa-watch-github-token")
             }
-            .accessibilityIdentifier("ipa-watch-github-token")
             .disabled(store.checkingAll || !store.pending.isEmpty)
             Text(LocalizedStringKey(store.hasToken ? "token-set" : "token-unset")).foregroundStyle(.secondary)
             if store.hasToken {

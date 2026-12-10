@@ -573,7 +573,7 @@ final class IPAWatchUITests: XCTestCase {
         app.buttons["ipa-watch-settings-tab"].tap()
         let toggle = app.switches["ipa-watch-personal-ai-toggle"]
         let advanced = app.descendants(matching: .any)["ipa-watch-settings-advanced"].firstMatch
-        let token = app.descendants(matching: .any)["ipa-watch-github-token"].firstMatch
+        let token = app.staticTexts["Personal access token (optional)"].firstMatch
         reveal(toggle, in: app)
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(token.isHittable)
