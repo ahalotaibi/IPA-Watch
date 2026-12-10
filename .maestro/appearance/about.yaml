@@ -1,0 +1,26 @@
+appId: org.ipawatch.app
+name: About shows the official project actions, credit and build 60
+---
+- launchApp
+- tapOn:
+    id: ipa-watch-settings-tab
+- scrollUntilVisible:
+    element:
+      id: ipa-watch-creator-credit
+    direction: DOWN
+    timeout: 40000
+- assertVisible:
+    id: ipa-watch-creator-credit
+- assertVisible:
+    id: ipa-watch-developer-profile
+- assertVisible:
+    id: ipa-watch-github-star
+- assertVisible:
+    id: ipa-watch-about-share
+- assertNotVisible:
+    id: ipa-watch-github-repository
+- scrollUntilVisible:
+    element:
+      text: '1[.]3[.]0 [(]60[)]'
+    direction: UP
+    timeout: 25000
