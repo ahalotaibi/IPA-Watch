@@ -4,15 +4,10 @@ Track stable GitHub releases for sideloaded iOS apps. IPA Watch is an MIT-licens
 
 ## iPhone screenshots
 
-<p align="center">
-  <a href="web/landing/lighthouse-settings.jpg"><img src="web/landing/lighthouse-settings.jpg" alt="Lighthouse" width="235"></a>
-  <a href="web/landing/aurora-orange.jpg"><img src="web/landing/aurora-orange.jpg" alt="Aurora · Orange" width="235"></a>
-</p>
-
-<p align="center">
-  <a href="web/landing/big-ben-night.jpg"><img src="web/landing/big-ben-night.jpg" alt="Big Ben · Snow Night (Arabic)" width="235"></a>
-  <a href="web/landing/big-ben-day.jpg"><img src="web/landing/big-ben-day.jpg" alt="Big Ben · Snow Day" width="235"></a>
-</p>
+<table align="center">
+  <tr><td><a href="web/landing/lighthouse-settings.jpg"><img src="web/landing/lighthouse-settings.jpg" alt="Lighthouse" width="145"></a></td><td><a href="web/landing/aurora-orange.jpg"><img src="web/landing/aurora-orange.jpg" alt="Aurora · Orange" width="145"></a></td></tr>
+  <tr><td><a href="web/landing/big-ben-night.jpg"><img src="web/landing/big-ben-night.jpg" alt="Big Ben · Snow Night (Arabic)" width="145"></a></td><td><a href="web/landing/big-ben-day.jpg"><img src="web/landing/big-ben-day.jpg" alt="Big Ben · Snow Day" width="145"></a></td></tr>
+</table>
 
 ## Use it
 
