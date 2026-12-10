@@ -2846,14 +2846,15 @@ struct WatchView: View {
                                     Text(entry.name ?? entry.bundleId)
                                         .fontWeight(.medium)
                                         .foregroundStyle(.white)
-                                    Text(entry.bundleId).font(.caption).foregroundStyle(.secondary)
+                                    Text(entry.bundleId).font(.caption).foregroundStyle(Color(red: 0.74, green: 0.89, blue: 0.79))
                                     if let version = entry.installedVersion {
                                         Text(entry.installedBuildVersion.map { version + " (" + $0 + ")" } ?? version)
-                                            .font(.caption).foregroundStyle(.secondary)
+                                            .font(.caption).foregroundStyle(Color(red: 0.74, green: 0.89, blue: 0.79))
                                     } else {
                                         Text("installed-unknown").font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
+                                .shadow(color: .black, radius: 3)
                                 Spacer()
                                 Image(systemName: selectedInventoryApps.contains(entry.bundleId) ? "checkmark.circle.fill" : "circle")
                                     .accessibilityHidden(true)
@@ -2865,7 +2866,7 @@ struct WatchView: View {
                         .accessibilityAddTraits(selectedInventoryApps.contains(entry.bundleId) ? .isSelected : [])
                     }
                 }
-                .listRowBackground(Color(red: 0.018, green: 0.052, blue: 0.039).opacity(reduceTransparency ? 1 : 0.70))
+                .listRowBackground(Color(red: 0.018, green: 0.052, blue: 0.039).opacity(reduceTransparency ? 1 : 0.42))
                 .listRowSeparatorTint(Color.white.opacity(0.14))
             }
             .listStyle(.plain)
