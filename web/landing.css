@@ -371,7 +371,7 @@ footer a { color: var(--accent); }
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   }
   .feature-grid { grid-template-columns: 1fr; }
-  .screen-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 270px; }
+  .screen-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 320px; }
   .download { flex-direction: column; align-items: stretch; }
   .download .actions { margin-top: 24px; }
   .download .button { flex: 1 1 100%; }
