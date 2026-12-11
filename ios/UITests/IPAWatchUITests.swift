@@ -582,6 +582,42 @@ final class IPAWatchUITests: XCTestCase {
         reveal(token, in: app)
     }
 
+    func testPersonalAIKeyboardDismissesAfterEditingSavingAndTesting() {
+        let app = XCUIApplication()
+        let fixture = UUID().uuidString
+        app.launchEnvironment["IPAWATCH_AI_UI_FIXTURE"] = fixture
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", fixture,
+                               "-ipa-watch-ai-provider", "openRouter"]
+        app.launch()
+        let settings = app.buttons["ipa-watch-settings-tab"]
+        settings.tap()
+        let toggle = app.switches["ipa-watch-personal-ai-toggle"]
+        reveal(toggle, in: app)
+        if toggle.value as? String == "0" { toggle.tap() }
+        let key = app.secureTextFields["ipa-watch-ai-key"]
+        reveal(key, in: app)
+        key.tap()
+        key.typeText("fixture-key")
+        let done = app.buttons["ipa-watch-settings-keyboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        done.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(done.waitForNonExistence(timeout: 6))
+        XCTAssertLessThan(app.frame.maxY - settings.frame.maxY, 90)
+        let save = app.buttons["Save"]
+        reveal(save, in: app)
+        XCTAssertTrue(save.isEnabled, "Dismissing the keyboard must keep the draft.")
+        save.tap()
+        let test = app.buttons["Test connection"]
+        reveal(test, in: app)
+        test.tap()
+        XCTAssertTrue(app.staticTexts["Connection succeeded."].waitForExistence(timeout: 10))
+        XCTAssertFalse(keyboard.exists)
+        XCTAssertFalse(done.exists)
+        XCTAssertLessThan(app.frame.maxY - settings.frame.maxY, 90)
+    }
+
     func testPersonalAICustomConnectionAsksBeforeSending() {
         let app = XCUIApplication()
         app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]

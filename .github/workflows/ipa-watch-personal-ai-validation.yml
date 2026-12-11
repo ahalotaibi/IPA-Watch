@@ -30,6 +30,7 @@ jobs:
             -only-testing:IPAWatchTests/SourceCatalogTests \
             -only-testing:IPAWatchTests/CheckResumeTests \
             -only-testing:IPAWatchTests/CoreTests/testExpandedSearchUsesCatalogNameBundleAndDeveloper \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testPersonalAIKeyboardDismissesAfterEditingSavingAndTesting \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testPersonalAICustomConnectionAsksBeforeSending \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAISettingsAreVisibleBeforeAdvancedGitHubToken \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAddSearchDoneDismissesKeyboardAndKeepsQuery \

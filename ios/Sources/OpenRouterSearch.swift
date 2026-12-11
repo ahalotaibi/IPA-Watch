@@ -80,10 +80,17 @@ struct PersonalAIRoute: Equatable {
 }
 
 enum PersonalAIKey {
-    static func item(_ route: PersonalAIRoute) -> [String: Any] { [
+    static func item(_ route: PersonalAIRoute) -> [String: Any] {
+        var service = route.provider == .openRouter ? "org.ipawatch.app.openrouter" :
+            "org.ipawatch.app.ai." + route.provider.rawValue + (route.provider == .custom ? "." + route.origin : "")
+        #if DEBUG
+        if let marker = ProcessInfo.processInfo.environment["IPAWATCH_AI_UI_FIXTURE"] {
+            service += ".ui-test." + marker
+        }
+        #endif
+        return [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: route.provider == .openRouter ? "org.ipawatch.app.openrouter" :
-            "org.ipawatch.app.ai." + route.provider.rawValue + (route.provider == .custom ? "." + route.origin : ""),
+        kSecAttrService as String: service,
         kSecAttrAccount as String: "api-key"
     ] }
 
@@ -170,7 +177,17 @@ struct OpenRouterSearch {
 
     init(session: URLSession = URLSession(configuration: .ephemeral),
          route: PersonalAIRoute = PersonalAIRoute(provider: .openRouter)!) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["IPAWATCH_AI_UI_FIXTURE"] != nil {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [PersonalAIUIFixtureProtocol.self]
+            self.session = URLSession(configuration: configuration)
+        } else {
+            self.session = session
+        }
+        #else
         self.session = session
+        #endif
         self.route = route
     }
 
@@ -238,3 +255,23 @@ struct OpenRouterSearch {
         return answer
     }
 }
+
+
+#if DEBUG
+private final class PersonalAIUIFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, url.host == "openrouter.ai",
+              request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-key",
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.resourceUnavailable))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"choices":[{"message":{"content":"OK"}}]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+#endif

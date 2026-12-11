@@ -69,7 +69,7 @@ struct WatchView: View {
         }
     }
 
-    private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle, addSearch }
+    private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle, addSearch, personalAIKey, personalAIBase, personalAIModel }
     private enum Page: Hashable { case add, apps, updates, settings }
     private enum ImportMode: String, Identifiable {
         case ipa, source, inventory, backup, pairing
@@ -1440,7 +1440,8 @@ struct WatchView: View {
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
-                        Button("done") { field = nil }
+                        Button("done") { dismissSettingsKeyboard() }
+                            .accessibilityIdentifier("ipa-watch-settings-keyboard-done")
                     }
                 }
             }
@@ -1538,6 +1539,11 @@ struct WatchView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    private func dismissSettingsKeyboard() {
+        field = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private var personalAIConfirmation: PersonalAIConfirmation {
         PersonalAIConfirmation(showing: $confirmingPersonalAI, route: pendingAIRoute) { route in
             let action = pendingAIAction
@@ -1587,9 +1593,15 @@ struct WatchView: View {
                         Text("personal-ai-custom-help").font(.caption).foregroundStyle(.secondary)
                         TextField("personal-ai-custom-base", text: $customAIBase)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($field, equals: .personalAIBase)
+                            .submitLabel(.done)
+                            .onSubmit { dismissSettingsKeyboard() }
                             .accessibilityIdentifier("ipa-watch-ai-custom-base")
                         TextField("personal-ai-custom-model", text: $customAIModel)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($field, equals: .personalAIModel)
+                            .submitLabel(.done)
+                            .onSubmit { dismissSettingsKeyboard() }
                             .accessibilityIdentifier("ipa-watch-ai-custom-model")
                     }
                 } label: {
@@ -1602,7 +1614,12 @@ struct WatchView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .textContentType(.password)
+                        .focused($field, equals: .personalAIKey)
+                        .submitLabel(.done)
+                        .onSubmit { dismissSettingsKeyboard() }
+                        .accessibilityIdentifier("ipa-watch-ai-key")
                     Button("save-source") {
+                        dismissSettingsKeyboard()
                         guard let key = OpenRouterSearch.cleanKey(personalAIKeyDraft) else {
                             personalAIStatus = "personal-ai-invalid"
                             return
@@ -1617,6 +1634,7 @@ struct WatchView: View {
                     }
                     .disabled(personalAIKeyDraft.isEmpty || testingPersonalAI)
                     Button("personal-ai-test") {
+                        dismissSettingsKeyboard()
                         runPersonalAI(route) { approved in
                             let key = PersonalAIKey.load(approved) ?? ""
                             testingPersonalAI = true
@@ -1942,11 +1960,13 @@ struct WatchView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($field, equals: .token)
+                    .submitLabel(.done)
+                    .onSubmit { dismissSettingsKeyboard() }
                 Button("token-save") {
                     let token = tokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !token.isEmpty, token.count <= 256, !token.contains(where: { $0.isWhitespace }) else { return }
                     tokenInput = ""
-                    field = nil
+                    dismissSettingsKeyboard()
                     store.setToken(token)
                 }
                 if store.hasToken {
