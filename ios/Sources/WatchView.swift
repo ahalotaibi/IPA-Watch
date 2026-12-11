@@ -1795,6 +1795,7 @@ struct WatchView: View {
                             return
                         }
                         if PersonalAIKey.save(key, for: route) {
+                            personalAIDetailsExpanded = true
                             personalAIKeyDraft = ""
                             personalAIKeySaved = true
                             personalAIStatus = "personal-ai-key-saved"
