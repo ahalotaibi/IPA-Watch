@@ -508,3 +508,4 @@
 "ai-app-search-failed" = "تعذّر إكمال بحث الذكاء الاصطناعي. حاول مرة ثانية أو ابحث في GitHub.";
 "personal-ai-key-untested" = "المفتاح محفوظ · لم يُختبر";
 "personal-ai-not-tested" = "لم يُختبر";
+"ai-app-ipa-link" = "رابط تنزيل IPA";

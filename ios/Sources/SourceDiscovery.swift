@@ -14,6 +14,7 @@ struct DiscoveryCandidate: Identifiable {
     var bundleID: String? = nil
     var iconData: Data? = nil
     var packageVersion: String? = nil
+    var packageAssetURL: URL? = nil
     var id: URL { url }
 }
 
@@ -429,6 +430,7 @@ final class SourceDiscovery {
             releaseCache[key] = release
             let supported = supports(candidate, for: app, known: known)
             var matched: WebsiteRelease?
+            var matchedAssetURL: URL?
             if let found = release.release ?? release.feed, expanded || !supported || manualRepo != nil || repo == developerRepo {
                 for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(6) {
                     if let metadata = try? await websites.packagePresentation(asset),
@@ -436,6 +438,7 @@ final class SourceDiscovery {
                        (app.bundleId == nil || app.bundleId?.lowercased() == bundle.lowercased()),
                        discoveryIdentity(metadata.name) == name {
                         matched = metadata
+                        matchedAssetURL = asset.url
                         break
                     }
                 }
@@ -449,7 +452,7 @@ final class SourceDiscovery {
                     bundleID: matched?.bundleID ?? (known?.repo == repo ? app.bundleId : nil), iconData: matched?.iconData,
                     packageVersion: matched?.version.map { version in
                         matched?.build.map { version + " (" + $0 + ")" } ?? version
-                    }))
+                    }, packageAssetURL: matchedAssetURL))
             }
         }
         if manual.isEmpty, results.isEmpty, let bundleID = app.bundleId,
@@ -473,16 +476,21 @@ final class SourceDiscovery {
 }
 
 func deduplicateAppSearch(_ candidates: [DiscoveryCandidate]) -> [DiscoveryCandidate] {
+    func packageURL(_ candidate: DiscoveryCandidate) -> URL? {
+        if let verified = candidate.packageAssetURL ?? candidate.release?.verifiedPackage?.assetURL { return verified }
+        let assets = candidate.release?.assets.filter { isAppIPA($0.name) } ?? []
+        return assets.count == 1 ? assets.first?.url : nil
+    }
     var results: [DiscoveryCandidate] = []
     for candidate in candidates {
         let variant = candidate.bundleID.map { sourceVariant($0, candidate.name) }
-        let assets = Set(candidate.release?.assets.map(\.url) ?? [])
+        let asset = packageURL(candidate)
         if let index = results.firstIndex(where: { existing in
             let otherVariant = existing.bundleID.map { sourceVariant($0, existing.name) }
             return (existing.url == candidate.url && variant == otherVariant &&
                 discoveryIdentity(existing.name) == discoveryIdentity(candidate.name)) ||
                 (variant != nil && variant == otherVariant &&
-                    !assets.isDisjoint(with: existing.release?.assets.map(\.url) ?? []))
+                    asset != nil && asset == packageURL(existing))
         }) {
             if candidate.kind == .github { results[index] = candidate }
         } else { results.append(candidate) }

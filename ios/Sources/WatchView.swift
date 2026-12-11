@@ -1124,6 +1124,10 @@ struct WatchView: View {
                     if let version = candidate.packageVersion ?? candidate.release?.versionLabel {
                         Text(version).font(.caption)
                     }
+                    if let asset = candidate.packageAssetURL ?? candidate.release?.verifiedPackage?.assetURL,
+                       publicURL(asset.absoluteString) != nil {
+                        Link("ai-app-ipa-link", destination: asset).font(.caption)
+                    }
                     if let developer = candidate.developer {
                         Text(developer).font(.caption)
                     }
@@ -1447,7 +1451,7 @@ struct WatchView: View {
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
-                        Button("done", action: dismissSettingsKeyboard)
+                        Button("done") { field = nil }
                             .accessibilityIdentifier("ipa-watch-add-keyboard-done")
                     }
                 }
@@ -1832,7 +1836,7 @@ struct WatchView: View {
                     Text("personal-ai-invalid").font(.caption).foregroundStyle(.secondary)
                 }
                 if testingPersonalAI { ProgressView() }
-                if let status = personalAIStatus {
+                if let status = personalAIStatus, status != "personal-ai-test-ok" {
                     Text(LocalizedStringKey(status)).font(.caption).foregroundStyle(.secondary)
                 }
             }

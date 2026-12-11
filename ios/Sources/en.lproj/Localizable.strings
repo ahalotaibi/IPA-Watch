@@ -505,3 +505,4 @@
 "ai-app-search-failed" = "AI search could not finish. You can retry or use Search GitHub.";
 "personal-ai-key-untested" = "Key saved · Not tested";
 "personal-ai-not-tested" = "Not tested";
+"ai-app-ipa-link" = "IPA download link";
