@@ -1909,7 +1909,7 @@ struct WatchView: View {
 
             HStack(spacing: 16) {
                 developerSocialLink("X (Twitter)", icon: "about-x",
-                                    url: URL(string: "https://x.com/Ahalotaibi")!, id: "ipa-watch-developer-x")
+                                    url: URL(string: "https://x.com/3ameral3otaibi")!, id: "ipa-watch-developer-x")
                 developerSocialLink("Reddit", icon: "about-reddit",
                                     url: URL(string: "https://www.reddit.com/user/Adventurous_Fun3181/")!, id: "ipa-watch-developer-reddit")
                 developerSocialLink("GitHub", icon: "about-github",
