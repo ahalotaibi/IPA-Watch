@@ -260,9 +260,7 @@ struct WatchView: View {
     @State private var personalAIKeySaved = false
     @State private var personalAIStatus: String?
     @State private var testingPersonalAI = false
-    @State private var confirmingPersonalAI = false
-    @State private var pendingAIRoute: PersonalAIRoute?
-    @State private var pendingAIAction: ((PersonalAIRoute) -> Void)?
+    @State private var pendingAIConfirmation: PersonalAIConsentRequest?
 
     private var personalAIRoute: PersonalAIRoute? {
         let model = personalAIProvider == .groq ? groqModel : personalAIProvider == .custom ? customAIModel : ""
@@ -1083,7 +1081,7 @@ struct WatchView: View {
             HStack {
                 Button("ai-app-search") {
                     field = nil
-                    runPersonalAI(route) { startAIAppSearch($0) }
+                    runPersonalAI(route, scope: .add) { startAIAppSearch($0) }
                 }
                 .buttonStyle(.bordered)
                 .disabled(aiAppSearchTask != nil ||
@@ -1431,7 +1429,7 @@ struct WatchView: View {
                 }
                 .scrollDismissesKeyboard(.immediately)
                 .navigationTitle("add-tab")
-                .modifier(personalAIConfirmation)
+                .modifier(personalAIConfirmation(.add))
                 .onDisappear(perform: clearAIAppSearch)
                 .onChange(of: addAIRoute) { _ in clearAIAppSearch() }
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
@@ -1589,7 +1587,7 @@ struct WatchView: View {
                 }
             }
         }
-        .modifier(personalAIConfirmation)
+        .modifier(personalAIConfirmation(.settings))
     }
 
     private var navigationBarVisibility: Visibility {
@@ -1687,24 +1685,24 @@ struct WatchView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
-    private var personalAIConfirmation: PersonalAIConfirmation {
-        PersonalAIConfirmation(showing: $confirmingPersonalAI, route: pendingAIRoute) { route in
-            let action = pendingAIAction
-            pendingAIAction = nil
-            pendingAIRoute = nil
-            guard usePersonalAIKey, route == personalAIRoute else { return }
-            action?(route)
-        } cancel: {
-            pendingAIAction = nil
-            pendingAIRoute = nil
+    private func personalAIConfirmation(_ scope: PersonalAIConsentScope) -> PersonalAIConfirmation {
+        let request = Binding<PersonalAIConsentRequest?>(
+            get: { pendingAIConfirmation?.scope == scope ? pendingAIConfirmation : nil },
+            set: { next in
+                if let next, next.scope == scope { pendingAIConfirmation = next }
+                else if pendingAIConfirmation?.scope == scope { pendingAIConfirmation = nil }
+            }
+        )
+        return PersonalAIConfirmation(request: request) { approved in
+            guard usePersonalAIKey, approved.route == personalAIRoute else { return }
+            approved.action(approved.route)
         }
     }
 
-    private func runPersonalAI(_ route: PersonalAIRoute, action: @escaping (PersonalAIRoute) -> Void) {
+    private func runPersonalAI(_ route: PersonalAIRoute, scope: PersonalAIConsentScope,
+                               action: @escaping (PersonalAIRoute) -> Void) {
         if route.requiresConfirmation {
-            pendingAIRoute = route
-            pendingAIAction = action
-            confirmingPersonalAI = true
+            pendingAIConfirmation = PersonalAIConsentRequest(scope: scope, route: route, action: action)
         } else {
             action(route)
         }
@@ -1807,7 +1805,7 @@ struct WatchView: View {
                     .disabled(personalAIKeyDraft.isEmpty || testingPersonalAI)
                     Button("personal-ai-test") {
                         dismissSettingsKeyboard()
-                        runPersonalAI(route) { approved in
+                        runPersonalAI(route, scope: .settings) { approved in
                             let key = PersonalAIKey.load(approved) ?? ""
                             testingPersonalAI = true
                             personalAIStatus = nil
@@ -3471,7 +3469,7 @@ struct WatchView: View {
                         field = nil
                         let hint = discoveryBundle
                         if usePersonalAIKey, let route = personalAIRoute {
-                            runPersonalAI(route) { approved in
+                            runPersonalAI(route, scope: .discovery) { approved in
                                 Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint,
                                                                                             confirmedRoute: approved) }
                             }
@@ -3542,7 +3540,7 @@ struct WatchView: View {
                 Text(candidate.url.absoluteString)
             }
         }
-        .modifier(personalAIConfirmation)
+        .modifier(personalAIConfirmation(.discovery))
     }
 
     private func linkDiscoveredSource(_ candidate: DiscoveryCandidate, id: String) {
@@ -4564,28 +4562,34 @@ private struct InstalledCommitEditor: View {
 }
 
 
+private enum PersonalAIConsentScope {
+    case add, settings, discovery
+}
+
+private struct PersonalAIConsentRequest: Identifiable {
+    let id = UUID()
+    let scope: PersonalAIConsentScope
+    let route: PersonalAIRoute
+    let action: (PersonalAIRoute) -> Void
+}
+
 private struct PersonalAIConfirmation: ViewModifier {
-    @Binding var showing: Bool
-    let route: PersonalAIRoute?
-    let confirm: (PersonalAIRoute) -> Void
-    let cancel: () -> Void
+    @Binding var request: PersonalAIConsentRequest?
+    let confirm: (PersonalAIConsentRequest) -> Void
 
     func body(content: Content) -> some View {
-        content.alert("personal-ai-confirm-title", isPresented: $showing) {
-            Button("personal-ai-cancel", role: .cancel, action: cancel)
-            if let route {
-                Button(LocalizedStringKey(route.provider == .custom ? "personal-ai-confirm-custom" : "personal-ai-confirm-free")) {
-                    confirm(route)
-                }
-            }
-        } message: {
-            if let route {
-                if route.provider == .custom {
-                    Text("personal-ai-confirm-custom-message \(route.origin)")
-                } else {
-                    Text("personal-ai-confirm-free-message \(route.origin)")
-                }
-            }
+        // Snapshot the route and handler together, and present on their owner
+        // (the settings view, Add, or the source sheet), never on all three.
+        content.alert(item: $request) { item in
+            let route = item.route
+            let custom = route.provider == .custom
+            let message = custom ? Text("personal-ai-confirm-custom-message \(route.origin)")
+                                 : Text("personal-ai-confirm-free-message \(route.origin)")
+            return Alert(title: Text("personal-ai-confirm-title"), message: message,
+                         primaryButton: .default(Text(LocalizedStringKey(
+                            custom ? "personal-ai-confirm-custom" : "personal-ai-confirm-free"
+                         ))) { confirm(item) },
+                         secondaryButton: .cancel(Text("personal-ai-cancel")))
         }
     }
 }
