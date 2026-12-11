@@ -1660,7 +1660,7 @@ final class WatchStore: ObservableObject {
             if let known = apps[index].bundleId, site.version != nil,
                known.lowercased() != site.bundleID?.lowercased() {
                 errors[id] = "website-identity-changed"
-                return
+                return true
             }
             apps[index].sourceDisplayName = site.name ?? apps[index].sourceDisplayName
             apps[index].sourceIconURL = site.iconURL ?? apps[index].sourceIconURL
