@@ -582,6 +582,37 @@ final class IPAWatchUITests: XCTestCase {
         reveal(token, in: app)
     }
 
+    func testPersonalAICustomConnectionAsksBeforeSending() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launch()
+        app.buttons["ipa-watch-settings-tab"].tap()
+        let toggle = app.switches["ipa-watch-personal-ai-toggle"]
+        reveal(toggle, in: app)
+        if toggle.value as? String == "0" { toggle.tap() }
+        let advanced = app.buttons["ipa-watch-ai-custom-advanced"]
+        reveal(advanced, in: app)
+        advanced.tap()
+        let custom = app.buttons["Custom"].firstMatch
+        if custom.isHittable { custom.tap() }
+        let base = app.textFields["ipa-watch-ai-custom-base"]
+        reveal(base, in: app)
+        base.tap()
+        base.typeText("https://example.invalid/v1")
+        let model = app.textFields["ipa-watch-ai-custom-model"]
+        reveal(model, in: app)
+        model.tap()
+        model.typeText("fixture")
+        let test = app.buttons["Test connection"]
+        reveal(test, in: app)
+        test.tap()
+        let consent = app.alerts["Confirm AI request"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "example.invalid")).firstMatch.exists)
+        consent.buttons["Cancel"].tap()
+        XCTAssertFalse(consent.exists)
+    }
+
     func testAddSearchDoneDismissesKeyboardAndKeepsQuery() {
         let app = XCUIApplication()
         app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]

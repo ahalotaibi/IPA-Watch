@@ -484,3 +484,15 @@
 "personal-ai-clear" = "امسح مفتاح API";
 "openrouter-key-invalid" = "تأكد من مفتاح OpenRouter.";
 "openrouter-unavailable" = "موديل OpenRouter المجاني غير متاح حاليًا.";
+"personal-ai-custom" = "مزوّد مخصّص";
+"personal-ai-custom-help" = "استخدم عنوان HTTPS تملكه أو تثق فيه، وراجع تسعيره وخصوصيته. المفتاح اختياري.";
+"personal-ai-custom-base" = "العنوان الأساسي (HTTPS)";
+"personal-ai-custom-model" = "معرّف الموديل";
+"personal-ai-host" = "المضيف";
+"personal-ai-invalid" = "أدخل عنوان HTTPS ومعرّف موديل صحيحين، أو تأكد من المفتاح.";
+"personal-ai-confirm-required" = "أكّد المشروع أو المضيف قبل إرسال الطلب.";
+"personal-ai-confirm-title" = "تأكيد طلب الذكاء الاصطناعي";
+"personal-ai-confirm-free" = "المشروع بدون فوترة — أرسل";
+"personal-ai-confirm-custom" = "أثق بهذا المضيف — أرسل";
+"personal-ai-confirm-free-message %@" = "أرسل طلبًا واحدًا إلى %@ فقط إذا كان مفتاحك لمشروع غير مربوط بالفوترة. IPA Watch ما يقدر يتحقق من الفوترة.";
+"personal-ai-confirm-custom-message %@" = "ترسل طلبًا واحدًا إلى %@؟ تسعير الخدمة وخصوصيتها مسؤوليتك. IPA Watch ما يقدر يضمن إنها مجانية.";

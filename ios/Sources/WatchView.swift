@@ -246,13 +246,29 @@ struct WatchView: View {
     @State private var presentingWhatsNew = false
     @State private var showingAdvancedSettings = false
     @AppStorage(OpenRouterSearch.enabledKey) private var usePersonalAIKey = false
+    @AppStorage(PersonalAIProvider.preference) private var personalAIProvider: PersonalAIProvider = .openRouter
+    @AppStorage(PersonalAIProvider.groqModelPreference) private var groqModel = "openai/gpt-oss-20b"
+    @AppStorage(PersonalAIProvider.customBasePreference) private var customAIBase = ""
+    @AppStorage(PersonalAIProvider.customModelPreference) private var customAIModel = ""
     @State private var personalAIKeyDraft = ""
-    @State private var personalAIKeySaved = PersonalAIKey.load() != nil
+    @State private var personalAIKeySaved = false
     @State private var personalAIStatus: String?
     @State private var testingPersonalAI = false
-    private var canSearchWithAI: Bool {
-        SourceDiscovery.publisherAIEndpoint != nil || (usePersonalAIKey && personalAIKeySaved)
+    @State private var confirmingPersonalAI = false
+    @State private var pendingAIRoute: PersonalAIRoute?
+    @State private var pendingAIAction: ((PersonalAIRoute) -> Void)?
+
+    private var personalAIRoute: PersonalAIRoute? {
+        let model = personalAIProvider == .groq ? groqModel : personalAIProvider == .custom ? customAIModel : ""
+        return PersonalAIRoute(provider: personalAIProvider, model: model, base: customAIBase)
     }
+
+    private var canSearchWithAI: Bool {
+        if !usePersonalAIKey { return SourceDiscovery.publisherAIEndpoint != nil }
+        guard let route = personalAIRoute else { return false }
+        return route.provider == .custom || PersonalAIKey.load(route) != nil
+    }
+
     @State private var checkingSelfUpdate = false
     #if IPA_WATCH_PRIVATE_UPDATE_QA
     @AppStorage("ipa-watch-private-update-manifest") private var privateUpdateManifestURL = ""
@@ -1429,6 +1445,7 @@ struct WatchView: View {
                 }
             }
         }
+        .modifier(personalAIConfirmation)
     }
 
     private var navigationBarVisibility: Visibility {
@@ -1521,67 +1538,129 @@ struct WatchView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    private var personalAIConfirmation: PersonalAIConfirmation {
+        PersonalAIConfirmation(showing: $confirmingPersonalAI, route: pendingAIRoute) { route in
+            let action = pendingAIAction
+            pendingAIAction = nil
+            pendingAIRoute = nil
+            guard usePersonalAIKey, route == personalAIRoute else { return }
+            action?(route)
+        } cancel: {
+            pendingAIAction = nil
+            pendingAIRoute = nil
+        }
+    }
+
+    private func runPersonalAI(_ route: PersonalAIRoute, action: @escaping (PersonalAIRoute) -> Void) {
+        if route.requiresConfirmation {
+            pendingAIRoute = route
+            pendingAIAction = action
+            confirmingPersonalAI = true
+        } else {
+            action(route)
+        }
+    }
+
     private var personalAISection: some View {
         Section("personal-ai-settings") {
             Toggle("personal-ai-toggle", isOn: $usePersonalAIKey)
                 .accessibilityIdentifier("ipa-watch-personal-ai-toggle")
             if usePersonalAIKey {
-                Picker("personal-ai-provider", selection: .constant("OpenRouter")) {
-                    Text(verbatim: "OpenRouter").tag("OpenRouter")
-                }
-                Picker("personal-ai-model", selection: .constant(OpenRouterSearch.model)) {
-                    Text(verbatim: OpenRouterSearch.model).tag(OpenRouterSearch.model)
-                }
-                Text("personal-ai-help").font(.caption).foregroundStyle(.secondary)
-                SecureField("personal-ai-key", text: $personalAIKeyDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textContentType(.password)
-                Button("save-source") {
-                    guard let key = OpenRouterSearch.cleanKey(personalAIKeyDraft) else {
-                        personalAIStatus = "openrouter-key-invalid"
-                        return
-                    }
-                    if PersonalAIKey.save(key) {
-                        personalAIKeyDraft = ""
-                        personalAIKeySaved = true
-                        personalAIStatus = "personal-ai-key-saved"
-                    } else {
-                        personalAIStatus = "personal-ai-key-storage"
+                Picker("personal-ai-provider", selection: $personalAIProvider) {
+                    ForEach(PersonalAIProvider.allCases.filter { $0 != .custom || personalAIProvider == .custom }, id: \.self) { provider in
+                        Text(LocalizedStringKey(provider == .custom ? "personal-ai-custom" : provider.title)).tag(provider)
                     }
                 }
-                .disabled(personalAIKeyDraft.isEmpty || testingPersonalAI)
-                Button("personal-ai-test") {
-                    guard let key = PersonalAIKey.load() else { return }
-                    testingPersonalAI = true
-                    Task {
-                        defer { testingPersonalAI = false }
-                        do {
-                            try await OpenRouterSearch().testConnection(key: key)
-                            personalAIStatus = "personal-ai-test-ok"
-                        } catch {
-                            personalAIStatus = (error as? OpenRouterSearch.Failure ?? .unavailable).rawValue
+                if personalAIProvider == .groq {
+                    Picker("personal-ai-model", selection: $groqModel) {
+                        ForEach(PersonalAIProvider.groq.models, id: \.self) { model in
+                            Text(verbatim: model).tag(model)
                         }
                     }
+                } else if let model = personalAIProvider.models.first {
+                    LabeledContent("personal-ai-model", value: model)
                 }
-                .disabled(!personalAIKeySaved || testingPersonalAI)
-                if personalAIKeySaved {
-                    Button("personal-ai-clear", role: .destructive) {
-                        if PersonalAIKey.save(nil) {
-                            personalAIKeySaved = false
+                DisclosureGroup {
+                    if personalAIProvider != .custom {
+                        Button("personal-ai-custom") { personalAIProvider = .custom }
+                    } else {
+                        Text("personal-ai-custom-help").font(.caption).foregroundStyle(.secondary)
+                        TextField("personal-ai-custom-base", text: $customAIBase)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityIdentifier("ipa-watch-ai-custom-base")
+                        TextField("personal-ai-custom-model", text: $customAIModel)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .accessibilityIdentifier("ipa-watch-ai-custom-model")
+                    }
+                } label: {
+                    Text("advanced-settings").accessibilityIdentifier("ipa-watch-ai-custom-advanced")
+                }
+                Text("personal-ai-help").font(.caption).foregroundStyle(.secondary)
+                if let route = personalAIRoute {
+                    LabeledContent("personal-ai-host", value: route.origin)
+                    SecureField("personal-ai-key", text: $personalAIKeyDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.password)
+                    Button("save-source") {
+                        guard let key = OpenRouterSearch.cleanKey(personalAIKeyDraft) else {
+                            personalAIStatus = "personal-ai-invalid"
+                            return
+                        }
+                        if PersonalAIKey.save(key, for: route) {
                             personalAIKeyDraft = ""
-                            personalAIStatus = nil
+                            personalAIKeySaved = true
+                            personalAIStatus = "personal-ai-key-saved"
                         } else {
                             personalAIStatus = "personal-ai-key-storage"
                         }
                     }
-                    .disabled(testingPersonalAI)
+                    .disabled(personalAIKeyDraft.isEmpty || testingPersonalAI)
+                    Button("personal-ai-test") {
+                        runPersonalAI(route) { approved in
+                            let key = PersonalAIKey.load(approved) ?? ""
+                            testingPersonalAI = true
+                            Task {
+                                defer { testingPersonalAI = false }
+                                do {
+                                    try await OpenRouterSearch(route: approved).testConnection(key: key, confirmedRoute: approved)
+                                    personalAIStatus = "personal-ai-test-ok"
+                                } catch {
+                                    personalAIStatus = (error as? OpenRouterSearch.Failure ?? .unavailable).rawValue
+                                }
+                            }
+                        }
+                    }
+                    .disabled((!personalAIKeySaved && route.provider != .custom) || testingPersonalAI)
+                    if personalAIKeySaved {
+                        Button("personal-ai-clear", role: .destructive) {
+                            if PersonalAIKey.save(nil, for: route) {
+                                personalAIKeySaved = false
+                                personalAIKeyDraft = ""
+                                personalAIStatus = nil
+                            } else {
+                                personalAIStatus = "personal-ai-key-storage"
+                            }
+                        }
+                        .disabled(testingPersonalAI)
+                    }
+                } else if personalAIProvider == .custom {
+                    Text("personal-ai-invalid").font(.caption).foregroundStyle(.secondary)
                 }
                 if testingPersonalAI { ProgressView() }
                 if let status = personalAIStatus {
                     Text(LocalizedStringKey(status)).font(.caption).foregroundStyle(.secondary)
                 }
             }
+        }
+        .onAppear { personalAIKeySaved = personalAIRoute.flatMap { PersonalAIKey.load($0) } != nil }
+        .onChange(of: usePersonalAIKey) { enabled in
+            if !enabled { personalAIKeyDraft = "" }
+        }
+        .onChange(of: personalAIRoute) { route in
+            personalAIKeyDraft = ""
+            personalAIStatus = nil
+            personalAIKeySaved = route.flatMap { PersonalAIKey.load($0) } != nil
         }
     }
 
@@ -3173,7 +3252,14 @@ struct WatchView: View {
                         Button("search-with-ai") {
                             field = nil
                             let hint = discoveryBundle
-                            Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
+                            if usePersonalAIKey, let route = personalAIRoute {
+                                runPersonalAI(route) { approved in
+                                    Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint,
+                                                                                                confirmedRoute: approved) }
+                                }
+                            } else if !usePersonalAIKey {
+                                Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
+                            }
                         }
                         .disabled(!canSearchWithAI ||
                                   (missingBundleID && WatchStore.validSearchBundleID(discoveryBundle) == nil))
@@ -3233,6 +3319,7 @@ struct WatchView: View {
                 Text(candidate.url.absoluteString)
             }
         }
+        .modifier(personalAIConfirmation)
     }
 
     private func linkDiscoveredSource(_ candidate: DiscoveryCandidate, id: String) {
@@ -4240,5 +4327,32 @@ private struct InstalledCommitEditor: View {
             .onChange(of: value) { if !editing { input = $0 } }
             .onChange(of: editing) { if !$0, input != value { save(input) } }
             .onSubmit { editing = false }
+    }
+}
+
+
+private struct PersonalAIConfirmation: ViewModifier {
+    @Binding var showing: Bool
+    let route: PersonalAIRoute?
+    let confirm: (PersonalAIRoute) -> Void
+    let cancel: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("personal-ai-confirm-title", isPresented: $showing) {
+            Button("cancel", role: .cancel, action: cancel)
+            if let route {
+                Button(LocalizedStringKey(route.provider == .custom ? "personal-ai-confirm-custom" : "personal-ai-confirm-free")) {
+                    confirm(route)
+                }
+            }
+        } message: {
+            if let route {
+                if route.provider == .custom {
+                    Text("personal-ai-confirm-custom-message \(route.origin)")
+                } else {
+                    Text("personal-ai-confirm-free-message \(route.origin)")
+                }
+            }
+        }
     }
 }

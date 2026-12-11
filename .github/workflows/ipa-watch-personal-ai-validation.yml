@@ -1,0 +1,38 @@
+name: IPA Watch personal AI validation
+on:
+  push:
+    branches: [validation/gemini-search]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - name: Verify parallel Check all, resume, and source search
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(groups,reverse=True) if ".iOS-" in runtime for d in groups[runtime] if d["name"].startswith("iPhone")))')"
+          xcrun simctl bootstatus "$simulator" -b
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchTests/PersonalAIProviderTests \
+            -only-testing:IPAWatchTests/OpenRouterSearchTests \
+            -only-testing:IPAWatchTests/SourceCatalogTests \
+            -only-testing:IPAWatchTests/CheckResumeTests \
+            -only-testing:IPAWatchTests/CoreTests/testExpandedSearchUsesCatalogNameBundleAndDeveloper \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testPersonalAICustomConnectionAsksBeforeSending \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAISettingsAreVisibleBeforeAdvancedGitHubToken \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAddSearchDoneDismissesKeyboardAndKeepsQuery \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES

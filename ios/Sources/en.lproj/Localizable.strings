@@ -481,3 +481,15 @@
 "personal-ai-clear" = "Remove API key";
 "openrouter-key-invalid" = "Check your OpenRouter API key.";
 "openrouter-unavailable" = "The free OpenRouter model is currently unavailable.";
+"personal-ai-custom" = "Custom";
+"personal-ai-custom-help" = "Use an HTTPS endpoint you own or trust. Check its pricing and privacy terms. A custom key is optional.";
+"personal-ai-custom-base" = "Base URL (HTTPS)";
+"personal-ai-custom-model" = "Model ID";
+"personal-ai-host" = "Host";
+"personal-ai-invalid" = "Enter a valid HTTPS base URL and model ID, or check the API key.";
+"personal-ai-confirm-required" = "Confirm the project or host before sending a request.";
+"personal-ai-confirm-title" = "Confirm AI request";
+"personal-ai-confirm-free" = "Project has no billing — send";
+"personal-ai-confirm-custom" = "I trust this host — send";
+"personal-ai-confirm-free-message %@" = "Send one request to %@ only if the API key belongs to a project with no billing attached. IPA Watch cannot verify billing.";
+"personal-ai-confirm-custom-message %@" = "Send one request to %@? You are responsible for this service’s pricing and privacy. IPA Watch cannot guarantee it is free.";

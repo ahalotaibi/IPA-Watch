@@ -858,7 +858,7 @@ final class WatchStore: ObservableObject {
         return value
     }
 
-    func findUpdateSourceWithAI(_ id: String, bundleIDHint: String = "") async -> String? {
+    func findUpdateSourceWithAI(_ id: String, bundleIDHint: String = "", confirmedRoute: PersonalAIRoute? = nil) async -> String? {
         guard var app = apps.first(where: { $0.id == id }) else { return nil }
         if app.bundleId == nil { app.bundleId = Self.validSearchBundleID(bundleIDHint) }
         guard app.bundleId != nil, findingSources.insert(id).inserted else { return nil }
@@ -866,7 +866,7 @@ final class WatchStore: ObservableObject {
         let results: [DiscoveryCandidate]
         do {
             results = try await discovery.findWithAI(app, items: apps, catalogs: sources,
-                                                     websites: websites, releases: client)
+                                                     websites: websites, releases: client, confirmedRoute: confirmedRoute)
         } catch {
             if let failure = error as? OpenRouterSearch.Failure { return failure.rawValue }
             return (error as? SourceDiscovery.AIRequestError ?? .unavailable).rawValue

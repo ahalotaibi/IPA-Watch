@@ -279,17 +279,24 @@ final class SourceDiscovery {
     }
 
     func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
-                    websites: WebsiteClient, releases: ReleaseClient) async throws -> [DiscoveryCandidate] {
+                    websites: WebsiteClient, releases: ReleaseClient,
+                    confirmedRoute: PersonalAIRoute? = nil) async throws -> [DiscoveryCandidate] {
         var results: [DiscoveryCandidate] = []
         let links: [URL]
-        if defaults.bool(forKey: OpenRouterSearch.enabledKey), let key = PersonalAIKey.load(), let bundleID = app.bundleId {
+        if defaults.bool(forKey: OpenRouterSearch.enabledKey), let bundleID = app.bundleId {
+            guard let route = PersonalAIRoute.load(defaults: defaults) else { throw OpenRouterSearch.Failure.configuration }
+            if route.requiresConfirmation && route != confirmedRoute { throw OpenRouterSearch.Failure.consent }
+            guard let key = PersonalAIKey.load(route) ?? (route.provider == .custom ? "" : nil) else {
+                throw route.provider == .gemini ? OpenRouterSearch.Failure.geminiKey : .key
+            }
             let name = discoveryIdentity(app.displayName)
             let evidence = stored.keys.sorted().flatMap { stored[$0]?.values ?? [] }.filter {
                 !name.isEmpty && $0.privateRepo != true && $0.archived != true &&
                     (discoveryIdentity($0.name) == name || matchesAppSearch(bundleID, fields: [$0.description]))
             }.map(\.url)
-            links = try await OpenRouterSearch().suggest(name: app.displayName, bundleID: bundleID,
-                                                        evidence: evidence, key: key)
+            links = try await OpenRouterSearch(route: route).suggest(name: app.displayName, bundleID: bundleID,
+                                                                          evidence: evidence, key: key,
+                                                                          confirmedRoute: confirmedRoute)
         } else {
             links = try await aiLinks(for: app)
         }
