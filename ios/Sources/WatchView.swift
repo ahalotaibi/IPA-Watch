@@ -1801,6 +1801,7 @@ struct WatchView: View {
                             personalAIStatus = "personal-ai-key-storage"
                         }
                     }
+                    .accessibilityIdentifier("ipa-watch-personal-ai-save")
                     .disabled(personalAIKeyDraft.isEmpty || testingPersonalAI)
                     Button("personal-ai-test") {
                         dismissSettingsKeyboard()
@@ -1819,6 +1820,7 @@ struct WatchView: View {
                             }
                         }
                     }
+                    .accessibilityIdentifier("ipa-watch-personal-ai-test")
                     .disabled((!personalAIKeySaved && route.provider != .custom) || testingPersonalAI)
                     if personalAIKeySaved {
                         Button("personal-ai-clear", role: .destructive) {
@@ -1900,20 +1902,42 @@ struct WatchView: View {
             }
             .accessibilityIdentifier("ipa-watch-about-share")
 
-            VStack(spacing: 8) {
-                Text(verbatim: "created by 3amer al3otaibi")
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("ipa-watch-creator-credit")
-                Link(destination: URL(string: "https://github.com/ahalotaibi")!) {
-                    Text(verbatim: "@Ahalotaibi")
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .accessibilityIdentifier("ipa-watch-developer-profile")
+            HStack(spacing: 16) {
+                developerSocialLink("X (Twitter)", icon: "about-x",
+                                    url: URL(string: "https://x.com/Ahalotaibi")!, id: "ipa-watch-developer-x")
+                developerSocialLink("Reddit", icon: "about-reddit",
+                                    url: URL(string: "https://www.reddit.com/user/Adventurous_Fun3181/")!, id: "ipa-watch-developer-reddit")
+                developerSocialLink("GitHub", icon: "about-github",
+                                    url: URL(string: "https://github.com/ahalotaibi")!, id: "ipa-watch-developer-profile")
             }
-            .font(.footnote)
+            .environment(\.layoutDirection, .leftToRight)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("ipa-watch-developer-social-links")
+
+            Text(verbatim: "created by 3amer al3otaibi")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .accessibilityIdentifier("ipa-watch-creator-credit")
         }
+    }
+
+    private func developerSocialLink(_ label: String, icon: String, url: URL, id: String) -> some View {
+        Link(destination: url) {
+            Image(icon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 23, height: 23)
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityIdentifier(id)
     }
 
     private var aboutRepositoryURL: URL {

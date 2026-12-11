@@ -552,10 +552,19 @@ final class IPAWatchUITests: XCTestCase {
             let github = app.descendants(matching: .any)["ipa-watch-github-star"].firstMatch
             XCTAssertTrue(github.label.contains("GitHub") || github.staticTexts["GitHub"].exists, language)
             XCTAssertFalse(app.descendants(matching: .any)["ipa-watch-github-repository"].exists, language)
-            let developer = app.descendants(matching: .any)["ipa-watch-developer-profile"].firstMatch
-            reveal(developer, in: app)
-            XCTAssertTrue(developer.exists, language)
-            XCTAssertTrue(developer.label.contains("@Ahalotaibi") || developer.staticTexts["@Ahalotaibi"].exists, language)
+            let social = [
+                ("ipa-watch-developer-x", "X (Twitter)"),
+                ("ipa-watch-developer-reddit", "Reddit"),
+                ("ipa-watch-developer-profile", "GitHub")
+            ]
+            for (id, label) in social {
+                let link = app.descendants(matching: .any)[id].firstMatch
+                reveal(link, in: app)
+                XCTAssertEqual(link.label, label, language)
+                XCTAssertGreaterThanOrEqual(link.frame.width, 44)
+                XCTAssertGreaterThanOrEqual(link.frame.height, 44)
+            }
+            XCTAssertFalse(app.staticTexts["@Ahalotaibi"].exists, language)
             XCTAssertTrue(app.staticTexts["ipa-watch-creator-credit"].exists, language)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "About-Project-\(language)"
@@ -606,17 +615,18 @@ final class IPAWatchUITests: XCTestCase {
     }
 
     func testPersonalAIKeyboardDismissesAfterEditingSavingAndTesting() {
+        continueAfterFailure = false
         let app = XCUIApplication()
         let fixture = UUID().uuidString
         app.launchEnvironment["IPAWATCH_AI_UI_FIXTURE"] = fixture
         app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", fixture,
-                               "-ipa-watch-ai-provider", "openRouter"]
+                               "-ipa-watch-ai-provider", "openRouter", "-ipa-watch-openrouter-enabled", "YES"]
         app.launch()
         let settings = app.buttons["ipa-watch-settings-tab"]
         settings.tap()
         let toggle = app.switches["ipa-watch-personal-ai-toggle"]
         reveal(toggle, in: app)
-        if toggle.value as? String == "0" { toggle.tap() }
+        XCTAssertEqual(toggle.value as? String, "1")
         let key = app.secureTextFields["ipa-watch-ai-key"]
         reveal(key, in: app)
         key.tap()
@@ -628,11 +638,11 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
         XCTAssertTrue(done.waitForNonExistence(timeout: 6))
         XCTAssertLessThan(app.frame.maxY - settings.frame.maxY, 90)
-        let save = app.buttons["Save"]
+        let save = app.buttons["ipa-watch-personal-ai-save"]
         reveal(save, in: app)
         XCTAssertTrue(save.isEnabled, "Dismissing the keyboard must keep the draft.")
         save.tap()
-        let test = app.buttons["Test connection"]
+        let test = app.buttons["ipa-watch-personal-ai-test"]
         reveal(test, in: app)
         test.tap()
         XCTAssertTrue(app.staticTexts["Connection succeeded."].waitForExistence(timeout: 10))
@@ -662,7 +672,9 @@ final class IPAWatchUITests: XCTestCase {
         reveal(link, in: app)
         link.tap()
         link.typeText("owner/project")
-        app.buttons["ipa-watch-add-keyboard-done"].tap()
+        let addDone = app.buttons["ipa-watch-add-keyboard-done"]
+        XCTAssertTrue(addDone.waitForExistence(timeout: 5))
+        addDone.tap()
         reveal(manual, in: app)
         manual.tap()
         XCTAssertFalse(link.exists)
@@ -673,32 +685,20 @@ final class IPAWatchUITests: XCTestCase {
     }
 
     func testPersonalAICustomConnectionAsksBeforeSending() {
+        continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString,
+                               "-ipa-watch-openrouter-enabled", "YES", "-ipa-watch-ai-provider", "custom",
+                               "-ipa-watch-custom-ai-base", "https://example.invalid/v1",
+                               "-ipa-watch-custom-ai-model", "fixture"]
         app.launch()
         app.buttons["ipa-watch-settings-tab"].tap()
-        let toggle = app.switches["ipa-watch-personal-ai-toggle"]
-        reveal(toggle, in: app)
-        if toggle.value as? String == "0" { toggle.tap() }
         let details = app.buttons["ipa-watch-ai-details"]
-        let advanced = app.buttons["ipa-watch-ai-custom-advanced"]
-        if !advanced.exists {
+        let test = app.buttons["ipa-watch-personal-ai-test"]
+        if !test.exists {
             reveal(details, in: app)
             details.tap()
         }
-        reveal(advanced, in: app)
-        advanced.tap()
-        let custom = app.buttons["Custom"].firstMatch
-        if custom.isHittable { custom.tap() }
-        let base = app.textFields["ipa-watch-ai-custom-base"]
-        reveal(base, in: app)
-        base.tap()
-        base.typeText("https://example.invalid/v1")
-        let model = app.textFields["ipa-watch-ai-custom-model"]
-        reveal(model, in: app)
-        model.tap()
-        model.typeText("fixture")
-        let test = app.buttons["Test connection"]
         reveal(test, in: app)
         test.tap()
         let consent = app.alerts["Confirm AI request"]
