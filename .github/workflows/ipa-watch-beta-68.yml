@@ -1,4 +1,4 @@
-name: IPA Watch Build 68 unsigned beta
+name: IPA Watch Build 69 unsigned beta
 on:
   push:
     branches: [validation/ipa-beta-68]
@@ -13,6 +13,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check the three About link destinations
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="ios/Sources/WatchView.swift"
+          grep -Fq 'url: URL(string: "https://x.com/3ameral3otaibi")!, id: "ipa-watch-developer-x"' "$src"
+          grep -Fq 'url: URL(string: "https://www.reddit.com/user/Adventurous_Fun3181/")!, id: "ipa-watch-developer-reddit"' "$src"
+          grep -Fq 'url: URL(string: "https://github.com/ahalotaibi")!, id: "ipa-watch-developer-profile"' "$src"
       - name: Generate the Xcode project
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
@@ -22,29 +30,29 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
-            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-68" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=68 build
-          APP="$(find "$RUNNER_TEMP/ipa-watch-68/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-69" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=69 build
+          APP="$(find "$RUNNER_TEMP/ipa-watch-69/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
           test -n "$APP" && test -f "$APP/Info.plist"
           PLIST="$APP/Info.plist"
-          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 68 ]]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 68" "$PLIST"
+          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 69 ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 69" "$PLIST"
           fi
-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 68
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 69
           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
           lipo "$APP/$BIN" -verify_arch arm64
-          mkdir -p "$RUNNER_TEMP/package68/Payload" "$RUNNER_TEMP/beta68"
-          ditto "$APP" "$RUNNER_TEMP/package68/Payload/$(basename "$APP")"
-          cd "$RUNNER_TEMP/package68"
-          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta68/IPA-Watch-build-68-unsigned.ipa"
-          cd "$RUNNER_TEMP/beta68"
-          unzip -tq IPA-Watch-build-68-unsigned.ipa
-          shasum -a 256 IPA-Watch-build-68-unsigned.ipa > SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/package69/Payload" "$RUNNER_TEMP/beta69"
+          ditto "$APP" "$RUNNER_TEMP/package69/Payload/$(basename "$APP")"
+          cd "$RUNNER_TEMP/package69"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta69/IPA-Watch-build-69-unsigned.ipa"
+          cd "$RUNNER_TEMP/beta69"
+          unzip -tq IPA-Watch-build-69-unsigned.ipa
+          shasum -a 256 IPA-Watch-build-69-unsigned.ipa > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build-68-unsigned
-          path: ${{ runner.temp }}/beta68/
+          name: IPA-Watch-build-69-unsigned
+          path: ${{ runner.temp }}/beta69/
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
