@@ -1628,7 +1628,6 @@ struct WatchView: View {
                 }
             }
         }
-        .modifier(personalAIConfirmation(.settings))
     }
 
     private var navigationBarVisibility: Visibility {
@@ -1863,6 +1862,7 @@ struct WatchView: View {
                     }
                     .accessibilityIdentifier("ipa-watch-personal-ai-test")
                     .disabled((!personalAIKeySaved && route.provider != .custom) || testingPersonalAI)
+                    .modifier(personalAIConfirmation(.settings))
                     if personalAIKeySaved {
                         Button("personal-ai-clear", role: .destructive) {
                             if PersonalAIKey.save(nil, for: route) {
