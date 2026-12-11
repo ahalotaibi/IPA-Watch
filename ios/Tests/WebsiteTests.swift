@@ -46,7 +46,10 @@ final class WebsiteTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [WebsiteFixtureProtocol.self]
         WebsiteFixtureProtocol.handler = { request in
-            if request.httpMethod == "HEAD" { return (200, ["Content-Length": String(data.count)], Data()) }
+            if request.httpMethod == "HEAD" {
+                XCTFail("Direct IPA verification should work without HEAD support.")
+                return (405, [:], Data())
+            }
             guard let range = request.value(forHTTPHeaderField: "Range"), range.hasPrefix("bytes=") else {
                 XCTFail("The app should inspect only ZIP byte ranges.")
                 return (416, [:], Data())
