@@ -614,6 +614,39 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Wallpapers"].exists)
     }
 
+    func testTrackedSourceGeminiConsentShowsHostAndSendAfterCancel() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = UUID().uuidString
+        app.launchEnvironment["IPAWATCH_SOURCE_FIXTURE"] = "1"
+        app.launchEnvironment["IPAWATCH_AI_UI_FIXTURE"] = fixture
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", fixture,
+                               "-ipa-watch-openrouter-enabled", "YES", "-ipa-watch-ai-provider", "gemini"]
+        app.launch()
+        let details = app.buttons["ipa-watch-app-details"].firstMatch
+        reveal(details, in: app)
+        details.tap()
+        let sourceOptions = app.buttons["ipa-watch-source-options"].firstMatch
+        reveal(sourceOptions, in: app)
+        sourceOptions.tap()
+        let find = app.buttons["Find Update Source"]
+        reveal(find, in: app)
+        find.tap()
+        let ai = app.buttons["Search with AI"]
+        XCTAssertTrue(ai.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Fixture Publisher"].exists)
+        for _ in 0..<2 {
+            ai.tap()
+            let alert = app.alerts["Confirm AI request"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 6))
+            XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "generativelanguage.googleapis.com")).firstMatch.exists)
+            XCTAssertTrue(alert.buttons["Project has no billing — send"].exists)
+            alert.buttons["Cancel"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 6))
+        }
+        XCTAssertTrue(app.staticTexts["Fixture Publisher"].exists)
+    }
+
     func testPersonalAIKeyboardDismissesAfterEditingSavingAndTesting() {
         continueAfterFailure = false
         let app = XCUIApplication()
