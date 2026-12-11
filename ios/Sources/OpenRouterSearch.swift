@@ -80,21 +80,35 @@ struct PersonalAIRoute: Equatable {
 }
 
 enum PersonalAIKey {
-    static func item(_ route: PersonalAIRoute) -> [String: Any] {
-        var service = route.provider == .openRouter ? "org.ipawatch.app.openrouter" :
+    #if DEBUG
+    private static let fixtureLock = NSLock()
+    private static var fixtureKeys: [String: String] = [:]
+
+    private static func fixtureID(_ route: PersonalAIRoute) -> String? {
+        ProcessInfo.processInfo.environment["IPAWATCH_AI_UI_FIXTURE"].map { $0 + ":" + service(for: route) }
+    }
+    #endif
+
+    private static func service(for route: PersonalAIRoute) -> String {
+        route.provider == .openRouter ? "org.ipawatch.app.openrouter" :
             "org.ipawatch.app.ai." + route.provider.rawValue + (route.provider == .custom ? "." + route.origin : "")
-        #if DEBUG
-        if let marker = ProcessInfo.processInfo.environment["IPAWATCH_AI_UI_FIXTURE"] {
-            service += ".ui-test." + marker
-        }
-        #endif
+    }
+
+    static func item(_ route: PersonalAIRoute) -> [String: Any] {
         return [
         kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: service,
+        kSecAttrService as String: service(for: route),
         kSecAttrAccount as String: "api-key"
     ] }
 
     static func load(_ route: PersonalAIRoute = PersonalAIRoute(provider: .openRouter)!) -> String? {
+        #if DEBUG
+        if let id = fixtureID(route) {
+            fixtureLock.lock()
+            defer { fixtureLock.unlock() }
+            return fixtureKeys[id]
+        }
+        #endif
         var query = item(route)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -105,6 +119,14 @@ enum PersonalAIKey {
     }
 
     static func save(_ key: String?, for route: PersonalAIRoute = PersonalAIRoute(provider: .openRouter)!) -> Bool {
+        #if DEBUG
+        if let id = fixtureID(route) {
+            fixtureLock.lock()
+            defer { fixtureLock.unlock() }
+            fixtureKeys[id] = key
+            return true
+        }
+        #endif
         let item = item(route)
         guard let key else {
             let status = SecItemDelete(item as CFDictionary)

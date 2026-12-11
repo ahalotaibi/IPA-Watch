@@ -4571,7 +4571,7 @@ private struct PersonalAIConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert("personal-ai-confirm-title", isPresented: $showing) {
-            Button("cancel", role: .cancel, action: cancel)
+            Button("personal-ai-cancel", role: .cancel, action: cancel)
             if let route {
                 Button(LocalizedStringKey(route.provider == .custom ? "personal-ai-confirm-custom" : "personal-ai-confirm-free")) {
                     confirm(route)
