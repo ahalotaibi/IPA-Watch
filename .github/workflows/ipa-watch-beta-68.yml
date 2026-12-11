@@ -32,7 +32,7 @@ jobs:
           fi
           test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 68
           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
-          lipo -verify_arch arm64 "$APP/$BIN"
+          lipo "$APP/$BIN" -verify_arch arm64
           mkdir -p "$RUNNER_TEMP/package68/Payload" "$RUNNER_TEMP/beta68"
           ditto "$APP" "$RUNNER_TEMP/package68/Payload/$(basename "$APP")"
           cd "$RUNNER_TEMP/package68"
