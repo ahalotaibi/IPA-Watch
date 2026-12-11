@@ -1735,6 +1735,7 @@ struct WatchView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ipa-watch-ai-details")
+            .accessibilityValue(Text(LocalizedStringKey(showPersonalAIDetails ? "source-options-expanded" : "source-options-collapsed")))
             if showPersonalAIDetails {
                 Picker("personal-ai-provider", selection: $personalAIProvider) {
                     ForEach(PersonalAIProvider.allCases.filter { $0 != .custom || personalAIProvider == .custom }, id: \.self) { provider in
@@ -1838,8 +1839,11 @@ struct WatchView: View {
                     Text("personal-ai-invalid").font(.caption).foregroundStyle(.secondary)
                 }
                 if testingPersonalAI { ProgressView() }
-                if let status = personalAIStatus, status != "personal-ai-test-ok" {
-                    Text(LocalizedStringKey(status)).font(.caption).foregroundStyle(.secondary)
+                if let status = personalAIStatus {
+                    Text(LocalizedStringKey(status))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-personal-ai-status")
                 }
             }
         }

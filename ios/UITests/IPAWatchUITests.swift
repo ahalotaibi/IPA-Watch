@@ -645,16 +645,18 @@ final class IPAWatchUITests: XCTestCase {
         let test = app.buttons["ipa-watch-personal-ai-test"]
         reveal(test, in: app)
         test.tap()
-        XCTAssertTrue(app.staticTexts["Connection succeeded."].waitForExistence(timeout: 10))
+        let status = app.staticTexts["ipa-watch-personal-ai-status"]
+        reveal(status, in: app)
+        XCTAssertEqual(status.label, "Connection succeeded.")
         XCTAssertFalse(keyboard.exists)
         XCTAssertFalse(done.exists)
         XCTAssertLessThan(app.frame.maxY - settings.frame.maxY, 90)
         let details = app.buttons["ipa-watch-ai-details"]
-        reveal(details, in: app)
+        reveal(details, in: app, swipeTowardsTop: true)
         details.tap()
         XCTAssertFalse(key.exists)
         XCTAssertEqual(toggle.value as? String, "1")
-        XCTAssertTrue(app.staticTexts["Connection succeeded."].exists)
+        XCTAssertTrue(details.label.contains("Connection succeeded."), details.debugDescription)
         details.tap()
         reveal(test, in: app)
         XCTAssertTrue(test.isEnabled)
@@ -695,10 +697,8 @@ final class IPAWatchUITests: XCTestCase {
         app.buttons["ipa-watch-settings-tab"].tap()
         let details = app.buttons["ipa-watch-ai-details"]
         let test = app.buttons["ipa-watch-personal-ai-test"]
-        if !test.exists {
-            reveal(details, in: app)
-            details.tap()
-        }
+        reveal(details, in: app)
+        if details.value as? String == "Collapsed" { details.tap() }
         reveal(test, in: app)
         test.tap()
         let consent = app.alerts["Confirm AI request"]
