@@ -251,6 +251,12 @@ struct WatchView: View {
     @AppStorage(PersonalAIProvider.customBasePreference) private var customAIBase = ""
     @AppStorage(PersonalAIProvider.customModelPreference) private var customAIModel = ""
     @State private var personalAIKeyDraft = ""
+    @State private var personalAIDetailsExpanded: Bool?
+    @State private var personalAICustomExpanded = false
+
+    private var showPersonalAIDetails: Bool {
+        personalAIDetailsExpanded ?? !personalAIKeySaved
+    }
     @State private var personalAIKeySaved = false
     @State private var personalAIStatus: String?
     @State private var testingPersonalAI = false
@@ -261,12 +267,6 @@ struct WatchView: View {
     private var personalAIRoute: PersonalAIRoute? {
         let model = personalAIProvider == .groq ? groqModel : personalAIProvider == .custom ? customAIModel : ""
         return PersonalAIRoute(provider: personalAIProvider, model: model, base: customAIBase)
-    }
-
-    private var canSearchWithAI: Bool {
-        if !usePersonalAIKey { return SourceDiscovery.publisherAIEndpoint != nil }
-        guard let route = personalAIRoute else { return false }
-        return route.provider == .custom || PersonalAIKey.load(route) != nil
     }
 
     @State private var checkingSelfUpdate = false
@@ -820,6 +820,16 @@ struct WatchView: View {
     }
 
     @State private var suggestedSearch = ""
+    @State private var manualAddExpanded = false
+    @State private var aiAppSearchTask: Task<Void, Never>?
+    @State private var aiAppResults: [DiscoveryCandidate]?
+    @State private var aiAppSearchFailed = false
+
+    private var addAIRoute: PersonalAIRoute? {
+        guard usePersonalAIKey, let route = personalAIRoute,
+              route.provider == .custom || PersonalAIKey.load(route) != nil else { return nil }
+        return route
+    }
     @State private var selectedSuggestedGroup: String?
     @State private var openSuggestedGroups: Set<String> = ["suggested-featured"]
     @State private var closedSuggestedSearchGroups: Set<String> = []
@@ -903,20 +913,7 @@ struct WatchView: View {
         return VStack(alignment: .leading, spacing: 7) {
             Text("suggested-apps").font(.subheadline.weight(.semibold))
                 .foregroundStyle(themeAccent)
-            TextField("search-apps", text: $suggestedSearch)
-                .focused($field, equals: .addSearch)
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-                .accessibilityIdentifier("ipa-watch-add-search")
-                .font(.subheadline)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.plain)
-                .padding(9)
-                .background(cardBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 8))
-                .foregroundStyle(themedFieldForeground)
-                .onChange(of: suggestedSearch) { _ in closedSuggestedSearchGroups.removeAll() }
+            if addAIRoute == nil { addSearchField }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     suggestedFilter("suggested-all", value: nil)
@@ -1031,6 +1028,129 @@ struct WatchView: View {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    private var addSearchField: some View {
+        TextField("search-apps", text: $suggestedSearch)
+                .focused($field, equals: .addSearch)
+                .submitLabel(.done)
+                .onSubmit { field = nil }
+                .accessibilityIdentifier("ipa-watch-add-search")
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .textFieldStyle(.plain)
+                .padding(9)
+                .background(cardBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(themedFieldForeground)
+                .onChange(of: suggestedSearch) { _ in
+                    closedSuggestedSearchGroups.removeAll()
+                    clearAIAppSearch()
+                }
+    }
+
+    private func clearAIAppSearch() {
+        aiAppSearchTask?.cancel()
+        aiAppSearchTask = nil
+        aiAppResults = nil
+        aiAppSearchFailed = false
+    }
+
+    private func startAIAppSearch(_ route: PersonalAIRoute) {
+        let query = suggestedSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard addAIRoute == route, query.count >= 2 else { return }
+        clearAIAppSearch()
+        aiAppSearchTask = Task {
+            do {
+                let results = try await store.searchAppsWithAI(query, route: route)
+                guard !Task.isCancelled else { return }
+                aiAppResults = results
+            } catch {
+                guard !Task.isCancelled else { return }
+                aiAppSearchFailed = true
+            }
+            aiAppSearchTask = nil
+        }
+    }
+
+    private func aiAppSearchSection(_ route: PersonalAIRoute) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            addSearchField
+            HStack {
+                Button("ai-app-search") {
+                    field = nil
+                    runPersonalAI(route) { startAIAppSearch($0) }
+                }
+                .buttonStyle(.bordered)
+                .disabled(aiAppSearchTask != nil ||
+                          suggestedSearch.trimmingCharacters(in: .whitespacesAndNewlines).count < 2)
+                .accessibilityIdentifier("ipa-watch-ai-app-search")
+                if aiAppSearchTask != nil {
+                    Button("cancel", action: clearAIAppSearch)
+                }
+            }
+            if aiAppSearchTask != nil {
+                ProgressView("finding-source")
+            } else if aiAppSearchFailed {
+                Text("ai-app-search-failed").font(.caption).foregroundStyle(.secondary)
+            } else if let results = aiAppResults {
+                if results.isEmpty {
+                    Text("catalog-search-empty").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(results.indices, id: \.self) { index in
+                    aiAppSearchResult(results[index])
+                }
+            }
+        }
+    }
+
+    private func aiAppSearchResult(_ candidate: DiscoveryCandidate) -> some View {
+        let preview = TrackedApp(repo: candidate.repo ?? "", installed: "", latest: nil,
+                                 name: candidate.name, iconURL: candidate.iconURL, iconData: candidate.iconData)
+        return addCard {
+            HStack(alignment: .top) {
+                AppIcon(app: preview)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(candidate.name).font(.subheadline.weight(.semibold))
+                    Link(candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString,
+                         destination: candidate.url).font(.caption)
+                    if let website = candidate.release?.url, website != candidate.url, publicURL(website.absoluteString) != nil {
+                        Link("ai-app-release", destination: website).font(.caption)
+                    }
+                    if let version = candidate.packageVersion ?? candidate.release?.versionLabel {
+                        Text(version).font(.caption)
+                    }
+                    if let developer = candidate.developer {
+                        Text(developer).font(.caption)
+                    }
+                    if let bundle = candidate.bundleID {
+                        Text(bundle).font(.caption)
+                    } else {
+                        Text("ai-app-identity-unverified").font(.caption)
+                    }
+                    Text(candidate.kind == .source ? "ai-app-catalog" : "review-discovery")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            if let bundle = candidate.bundleID {
+                let variant = sourceVariant(bundle, candidate.name)
+                if store.apps.contains(where: { $0.inMyApps &&
+                    ($0.catalogVariant == variant || $0.id == candidate.entry?.id) }) {
+                    Text("suggested-tracked").font(.caption)
+                } else if let entry = candidate.entry {
+                    Button("track-app") { store.trackApp(entry.id) }.buttonStyle(.bordered)
+                } else if candidate.repo != nil {
+                    Button("track-app") {
+                        suggestedVersion = ""
+                        suggestedDraft = nil
+                        onlineAppDraft = candidate
+                        showSuggestedVersion = true
+                    }.buttonStyle(.bordered)
                 }
             }
         }
@@ -1272,12 +1392,28 @@ struct WatchView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        if let route = addAIRoute {
+                            addCard { aiAppSearchSection(route) }
+                        }
                         if usesCustomTheme && !reduceTransparency {
                             suggestedAppsSection.frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             addCard { suggestedAppsSection }
                         }
-                        addCard { addSection }
+                        addCard {
+                            if addAIRoute != nil {
+                                Button {
+                                    if manualAddExpanded { dismissSettingsKeyboard() }
+                                    manualAddExpanded.toggle()
+                                } label: {
+                                    Label("ai-app-manual-add", systemImage: manualAddExpanded ? "chevron.down" : "chevron.forward")
+                                }
+                                .accessibilityIdentifier("ipa-watch-manual-add")
+                                if manualAddExpanded { addSection.padding(.top, 8) }
+                            } else {
+                                addSection
+                            }
+                        }
                         addCard { importSection }
                     }
                     .padding(.horizontal, 16)
@@ -1291,6 +1427,9 @@ struct WatchView: View {
                 }
                 .scrollDismissesKeyboard(.immediately)
                 .navigationTitle("add-tab")
+                .modifier(personalAIConfirmation)
+                .onDisappear(perform: clearAIAppSearch)
+                .onChange(of: addAIRoute) { _ in clearAIAppSearch() }
                 .toolbar(usesFixedThemeHeader ? .hidden : .automatic, for: .navigationBar)
                 .toolbarBackground(navigationBarBackground, for: .navigationBar)
                 .toolbarBackground(navigationBarVisibility, for: .navigationBar)
@@ -1308,7 +1447,7 @@ struct WatchView: View {
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
-                        Button("done") { field = nil }
+                        Button("done", action: dismissSettingsKeyboard)
                             .accessibilityIdentifier("ipa-watch-add-keyboard-done")
                     }
                 }
@@ -1571,7 +1710,28 @@ struct WatchView: View {
         Section("personal-ai-settings") {
             Toggle("personal-ai-toggle", isOn: $usePersonalAIKey)
                 .accessibilityIdentifier("ipa-watch-personal-ai-toggle")
-            if usePersonalAIKey {
+            Button {
+                if showPersonalAIDetails { dismissSettingsKeyboard() }
+                personalAIDetailsExpanded = !showPersonalAIDetails
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(LocalizedStringKey(personalAIProvider.title))
+                        Text(LocalizedStringKey(personalAIStatus == "personal-ai-test-ok"
+                            ? "personal-ai-test-ok"
+                            : personalAIKeySaved ? "personal-ai-key-untested" : "personal-ai-not-tested"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: showPersonalAIDetails ? "chevron.down" : "chevron.forward")
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-ai-details")
+            if showPersonalAIDetails {
                 Picker("personal-ai-provider", selection: $personalAIProvider) {
                     ForEach(PersonalAIProvider.allCases.filter { $0 != .custom || personalAIProvider == .custom }, id: \.self) { provider in
                         Text(LocalizedStringKey(provider == .custom ? "personal-ai-custom" : provider.title)).tag(provider)
@@ -1586,7 +1746,14 @@ struct WatchView: View {
                 } else if let model = personalAIProvider.models.first {
                     LabeledContent("personal-ai-model", value: model)
                 }
-                DisclosureGroup {
+                Button {
+                    if personalAICustomExpanded { dismissSettingsKeyboard() }
+                    personalAICustomExpanded.toggle()
+                } label: {
+                    Label("advanced-settings", systemImage: personalAICustomExpanded ? "chevron.down" : "chevron.forward")
+                }
+                .accessibilityIdentifier("ipa-watch-ai-custom-advanced")
+                if personalAICustomExpanded {
                     if personalAIProvider != .custom {
                         Button("personal-ai-custom") { personalAIProvider = .custom }
                     } else {
@@ -1604,8 +1771,6 @@ struct WatchView: View {
                             .onSubmit { dismissSettingsKeyboard() }
                             .accessibilityIdentifier("ipa-watch-ai-custom-model")
                     }
-                } label: {
-                    Text("advanced-settings").accessibilityIdentifier("ipa-watch-ai-custom-advanced")
                 }
                 Text("personal-ai-help").font(.caption).foregroundStyle(.secondary)
                 if let route = personalAIRoute {
@@ -1638,6 +1803,7 @@ struct WatchView: View {
                         runPersonalAI(route) { approved in
                             let key = PersonalAIKey.load(approved) ?? ""
                             testingPersonalAI = true
+                            personalAIStatus = nil
                             Task {
                                 defer { testingPersonalAI = false }
                                 do {
@@ -1672,9 +1838,7 @@ struct WatchView: View {
             }
         }
         .onAppear { personalAIKeySaved = personalAIRoute.flatMap { PersonalAIKey.load($0) } != nil }
-        .onChange(of: usePersonalAIKey) { enabled in
-            if !enabled { personalAIKeyDraft = "" }
-        }
+        .onDisappear { personalAIDetailsExpanded = nil }
         .onChange(of: personalAIRoute) { route in
             personalAIKeyDraft = ""
             personalAIStatus = nil
@@ -3248,49 +3412,46 @@ struct WatchView: View {
     private func discoverySheet(_ id: String) -> some View {
         NavigationStack {
             List {
-                if sourceConflict { Text("source-conflict").foregroundStyle(.secondary) }
+                let rejected = store.rejectedSourceLinks[id]?.isEmpty == false
+                if sourceConflict && !rejected { Text("source-conflict").foregroundStyle(.secondary) }
                 if store.findingSources.contains(id) {
                     ProgressView("finding-source")
-                } else if store.sourceSuggestions[id]?.isEmpty == true {
-                    Text("no-discovery-match")
-                    Button("retry-source") { Task { await store.findUpdateSource(id) } }
+                } else if rejected || store.sourceSuggestions[id]?.isEmpty == true {
+                    if !rejected { Text("no-discovery-match") }
+                    Button("retry-source") { Task { await store.retrySourceDiscovery(id) } }
                 }
-                if let results = store.sourceSuggestions[id],
-                   !results.contains(where: { $0.reliable && $0.release != nil }),
-                   !store.findingSources.contains(id) {
-                    Section {
-                        let missingBundleID = store.apps.first(where: { $0.id == id })?.bundleId == nil
-                        if canSearchWithAI && missingBundleID {
-                            TextField("ai-bundle-id", text: $discoveryBundle)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .foregroundStyle(themedFieldForeground)
-                                .environment(\.layoutDirection, .leftToRight)
-                                .focused($field, equals: .discoveryBundle)
-                            Text("ai-bundle-id-help").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Button("search-with-ai") {
-                            field = nil
-                            let hint = discoveryBundle
-                            if usePersonalAIKey, let route = personalAIRoute {
-                                runPersonalAI(route) { approved in
-                                    Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint,
-                                                                                                confirmedRoute: approved) }
-                                }
-                            } else if !usePersonalAIKey {
-                                Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
-                            }
-                        }
-                        .disabled(!canSearchWithAI ||
-                                  (missingBundleID && WatchStore.validSearchBundleID(discoveryBundle) == nil))
-                        if !canSearchWithAI {
-                            Text("ai-not-configured").foregroundStyle(.secondary)
-                        } else if let aiSearchMessage {
-                            Text(LocalizedStringKey(aiSearchMessage)).foregroundStyle(.secondary)
-                        }
-                    } header: {
-                        Text("ai-search-fallback")
+                Section {
+                    let missingBundleID = store.apps.first(where: { $0.id == id })?.bundleId == nil
+                    if missingBundleID {
+                        TextField("ai-bundle-id", text: $discoveryBundle)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .foregroundStyle(themedFieldForeground)
+                            .environment(\.layoutDirection, .leftToRight)
+                            .focused($field, equals: .discoveryBundle)
+                        Text("ai-bundle-id-help").font(.caption).foregroundStyle(.secondary)
                     }
+                    Button("search-with-ai") {
+                        field = nil
+                        let hint = discoveryBundle
+                        if usePersonalAIKey, let route = personalAIRoute {
+                            runPersonalAI(route) { approved in
+                                Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint,
+                                                                                            confirmedRoute: approved) }
+                            }
+                        } else if !usePersonalAIKey {
+                            Task { aiSearchMessage = await store.findUpdateSourceWithAI(id, bundleIDHint: hint) }
+                        }
+                    }
+                    .disabled(store.findingSources.contains(id) ||
+                              (usePersonalAIKey && personalAIRoute == nil) ||
+                              (missingBundleID && WatchStore.validSearchBundleID(discoveryBundle) == nil))
+                    Text("ai-search-scope").font(.caption).foregroundStyle(.secondary)
+                    if let aiSearchMessage {
+                        Text(LocalizedStringKey(aiSearchMessage)).foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("ai-search-fallback")
                 }
                 ForEach(store.sourceSuggestions[id] ?? []) { candidate in
                     VStack(alignment: .leading, spacing: 8) {
@@ -3312,12 +3473,18 @@ struct WatchView: View {
                         }
                         LabeledContent("latest-version", value: candidate.release?.versionLabel ?? WatchLanguage.text("unknown-version"))
                         Link(candidate.entry?.catalogLabel ?? candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
-                        Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Button("add-update-source") {
-                            if candidate.reliable { linkDiscoveredSource(candidate, id: id) }
-                            else { focusDiscovery = candidate }
-                        }.buttonStyle(.borderless)
+                        if let rejection = store.sourceLinkRejection(candidate, for: id) {
+                            Text(LocalizedStringKey(rejection)).font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("add-update-source") {
+                                if candidate.reliable { linkDiscoveredSource(candidate, id: id) }
+                                else { focusDiscovery = candidate }
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(store.findingSources.contains(id))
+                        }
                     }
                 }
                 Section {
@@ -3343,13 +3510,15 @@ struct WatchView: View {
     }
 
     private func linkDiscoveredSource(_ candidate: DiscoveryCandidate, id: String) {
-        if store.useUpdateSource(candidate, for: id) {
-            openUpdateSources.remove(id)
-            appList = .installed
-            page = .apps
-            presentation = nil
-        } else {
-            sourceConflict = true
+        Task {
+            if await store.useUpdateSource(candidate, for: id) {
+                openUpdateSources.remove(id)
+                appList = .installed
+                page = .apps
+                presentation = nil
+            } else {
+                sourceConflict = true
+            }
         }
     }
 
@@ -3444,12 +3613,20 @@ struct WatchView: View {
                         Spacer()
                         Button("save-source") {
                             guard let candidate = manualResults?.first(where: { $0.url == selectedManualSource }) else { return }
-                            if store.replaceUpdateSource(candidate, for: id, channel: manualChannel) {
-                                openUpdateSources.remove(id)
-                                appList = .installed
-                                page = .apps
-                                presentation = nil
-                            } else { sourceConflict = true }
+                            let channel = manualChannel
+                            validatingManualSource = true
+                            Task {
+                                defer { validatingManualSource = false }
+                                if await store.verifyAndReplaceUpdateSource(candidate, for: id, channel: channel) {
+                                    openUpdateSources.remove(id)
+                                    appList = .installed
+                                    page = .apps
+                                    presentation = nil
+                                } else {
+                                    manualValidationError = store.sourceLinkRejection(candidate, for: id)
+                                    sourceConflict = manualValidationError == nil
+                                }
+                            }
                         }.disabled(selectedManualSource == nil || validatingManualSource)
                     }.buttonStyle(.borderless)
                 }

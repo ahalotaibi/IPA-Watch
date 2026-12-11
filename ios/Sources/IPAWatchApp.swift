@@ -61,6 +61,19 @@ struct IPAWatchApp: App {
         if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-version-editor"),
            ProcessInfo.processInfo.arguments.indices.contains(index + 1),
            let defaults = UserDefaults(suiteName: "org.ipawatch.test-version-editor." + ProcessInfo.processInfo.arguments[index + 1]) {
+            if ProcessInfo.processInfo.environment["IPAWATCH_SOURCE_FIXTURE"] != nil {
+                let current = URL(string: "https://example.org/repo.lite.json")!
+                let id = "source-fixture-wallpapers"
+                let original = TrackedApp(repo: "", installed: "2.8.4",
+                                          latest: Release(tag: "2.8.4", url: current, assets: []),
+                                          key: id, provider: .source, name: "Wallpapers", bundleId: "com.ispazio.Wallpapers-Central",
+                                          sourceURL: current, monitorUpdates: false, trackedExplicit: true)
+                defaults.set(try? JSONEncoder().encode([original]), forKey: "ipa-watch-v1")
+                defaults.set(false, forKey: "ipa-watch-periodic")
+                let store = WatchStore(defaults: defaults)
+                store.seedSourcePickerTest(id: id)
+                return store
+            }
             if defaults.data(forKey: "ipa-watch-v1") == nil {
                 let app = TrackedApp(repo: "ipa-watch-fixture/test-app", installed: "1.3.5", latest: nil,
                                      channel: .beta, name: "Version Test", installedBuild: "7", monitorUpdates: false)
@@ -217,6 +230,8 @@ final class WatchStore: ObservableObject {
     @Published private(set) var sourceBatchReport: SourceBatchReport?
     @Published private(set) var sourceBatchBusy = false
     @Published private(set) var sourceSuggestions: [String: [DiscoveryCandidate]] = [:]
+    @Published private(set) var rejectedSourceLinks: [String: [String: String]] = [:]
+    private static let rejectedSourceLinksKey = "ipa-watch-rejected-source-links"
     @Published private(set) var findingSources = Set<String>()
     @Published private(set) var importing = false
     @Published private(set) var importCount: Int?
@@ -249,6 +264,7 @@ final class WatchStore: ObservableObject {
     init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil,
          releaseClient: ReleaseClient? = nil) {
         self.defaults = defaults
+        self.rejectedSourceLinks = defaults.object(forKey: Self.rejectedSourceLinksKey) as? [String: [String: String]] ?? [:]
         self.client = releaseClient ?? ReleaseClient()
         self.discovery = SourceDiscovery(defaults: defaults)
         self.notificationDelivery = notificationDelivery ?? SystemNotificationDelivery()
@@ -310,6 +326,12 @@ final class WatchStore: ObservableObject {
         let draft = TrackedApp(repo: "", installed: "", latest: nil, name: query)
         return await discovery.find(draft, items: [], catalogs: sources, websites: websites, releases: client)
             .filter { $0.repo != nil && $0.bundleID != nil && $0.release != nil }
+    }
+
+    func searchAppsWithAI(_ query: String, route: PersonalAIRoute) async throws -> [DiscoveryCandidate] {
+        let draft = TrackedApp(repo: "", installed: "", latest: nil, name: query)
+        return try await discovery.findWithAI(draft, items: apps, catalogs: sources, websites: websites,
+                                             releases: client, confirmedRoute: route, appSearch: true)
     }
 
     func trackSearchResult(_ candidate: DiscoveryCandidate, installed: String) -> String? {
@@ -842,6 +864,20 @@ final class WatchStore: ObservableObject {
         }
     }
 
+    #if DEBUG
+    func seedSourcePickerTest(id: String) {
+        let url = URL(string: "https://example.org/repo.lite.altstore.json")!
+        let release = Release(tag: "2.8.5", url: url, assets: [])
+        let verified = DiscoveryCandidate(kind: .source, url: url, name: "Wallpapers",
+                                          developer: "Fixture Publisher", iconURL: nil, release: release,
+                                          reliable: true, bundleID: "com.ispazio.Wallpapers-Central")
+        let alternative = DiscoveryCandidate(kind: .github, url: URL(string: "https://github.com/fixture/wallpapers")!,
+                                             name: "Wallpapers alternative", developer: nil, iconURL: nil, release: release,
+                                             reliable: false, bundleID: "com.ispazio.Wallpapers-Central")
+        sourceSuggestions[id] = [verified, alternative]
+    }
+    #endif
+
     func findUpdateSource(_ id: String, input: String = "") async {
         guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return }
         defer { findingSources.remove(id) }
@@ -865,8 +901,12 @@ final class WatchStore: ObservableObject {
         defer { findingSources.remove(id) }
         let results: [DiscoveryCandidate]
         do {
+            let rejected = Set(rejectedSourceLinks[id, default: [:]].keys.compactMap {
+                $0.split(separator: "|", maxSplits: 1).first.flatMap { URL(string: String($0)) }
+            })
             results = try await discovery.findWithAI(app, items: apps, catalogs: sources,
-                                                     websites: websites, releases: client, confirmedRoute: confirmedRoute)
+                                                     websites: websites, releases: client,
+                                                     rejected: rejected, confirmedRoute: confirmedRoute)
         } catch {
             if let failure = error as? OpenRouterSearch.Failure { return failure.rawValue }
             return (error as? SourceDiscovery.AIRequestError ?? .unavailable).rawValue
@@ -877,7 +917,7 @@ final class WatchStore: ObservableObject {
             !suggestions.contains(where: { $0.url == candidate.url })
         })
         sourceSuggestions[id] = suggestions
-        return results.isEmpty ? "ai-no-results" : nil
+        return results.isEmpty ? "ai-no-trusted-alternative" : nil
     }
 
     func validateUpdateSource(_ id: String, input: String, channel: ReleaseChannel) async -> (results: [DiscoveryCandidate], error: String?) {
@@ -903,9 +943,90 @@ final class WatchStore: ObservableObject {
         return bundleID.lowercased() != incoming.lowercased()
     }
 
-    func useUpdateSource(_ candidate: DiscoveryCandidate, for id: String) -> Bool {
-        guard sourceSuggestions[id]?.contains(where: { $0.id == candidate.id }) == true else { return false }
-        return replaceUpdateSource(candidate, for: id)
+    private func rejectionID(_ candidate: DiscoveryCandidate) -> String {
+        candidate.url.absoluteString + "|" + (candidate.entry?.id ?? candidate.name)
+    }
+
+    func sourceLinkRejection(_ candidate: DiscoveryCandidate, for id: String) -> String? {
+        rejectedSourceLinks[id]?[rejectionID(candidate)]
+    }
+
+    func retrySourceDiscovery(_ id: String) async {
+        guard !findingSources.contains(id) else { return }
+        rejectedSourceLinks[id] = nil
+        defaults.set(rejectedSourceLinks, forKey: Self.rejectedSourceLinksKey)
+        await findUpdateSource(id)
+    }
+
+    func useUpdateSource(_ candidate: DiscoveryCandidate, for id: String) async -> Bool {
+        guard sourceSuggestions[id]?.contains(where: { rejectionID($0) == rejectionID(candidate) }) == true else { return false }
+        return await verifyAndReplaceUpdateSource(candidate, for: id)
+    }
+
+    func verifyAndReplaceUpdateSource(_ candidate: DiscoveryCandidate, for id: String, channel: ReleaseChannel? = nil,
+                                      load: ((URL) async throws -> [TrackedApp])? = nil,
+                                      verify: ((Release.Asset) async throws -> VerifiedPackage)? = nil) async -> Bool {
+        guard let app = apps.first(where: { $0.id == id }), findingSources.insert(id).inserted else { return false }
+        defer { findingSources.remove(id) }
+        func reject(_ reason: String) -> Bool {
+            rejectedSourceLinks[id, default: [:]][rejectionID(candidate)] = reason
+            defaults.set(rejectedSourceLinks, forKey: Self.rejectedSourceLinksKey)
+            return false
+        }
+        var selection = candidate
+        if candidate.kind == .source {
+            guard let original = candidate.entry, original.sourceURL == candidate.url,
+                  let bundle = original.bundleId, let name = original.name,
+                  let installedBundle = app.bundleId ?? candidate.bundleID,
+                  installedBundle.caseInsensitiveCompare(bundle) == .orderedSame else {
+                return reject("source-link-catalog-identity")
+            }
+            var expected = app
+            expected.bundleId = installedBundle
+            guard !matchingCatalogReleases([original], for: expected).isEmpty else {
+                return reject("source-link-catalog-identity")
+            }
+            let entries: [TrackedApp]
+            do {
+                if let load { entries = try await load(candidate.url) }
+                else { entries = try await sources.read(candidate.url, refresh: true) }
+            } catch { return reject("source-unavailable") }
+            var identity = app
+            identity.bundleId = bundle
+            identity.sourceEntryName = name
+            identity.developerName = original.developerName ?? app.developerName
+            let matches = matchingCatalogReleases(entries, for: identity).filter { $0.sourceURL == candidate.url }
+            guard matches.count == 1, let entry = matches.first, var release = entry.latest else {
+                return reject("source-link-catalog-identity")
+            }
+            if let asset = app.selectedPackage(release) {
+                do {
+                    let package: VerifiedPackage
+                    if let verify { package = try await verify(asset) }
+                    else { package = try await websites.verifyPackage(asset) }
+                    guard package.assetURL == asset.url,
+                          package.bundleID.caseInsensitiveCompare(bundle) == .orderedSame,
+                          versionStatus(package.version, release.baseVersion ?? release.tag) == .current,
+                          release.build.map({ $0 == package.build }) ?? true else {
+                        return reject("ipa-package-mismatch")
+                    }
+                    release.verifiedPackage = package
+                } catch { return reject(ipaVerificationReason(error)) }
+            } else if candidate.url != SourceDiscovery.stremioCatalog || release.manifestURL != candidate.release?.manifestURL ||
+                        release.manifestURL == nil {
+                return reject(release.assets.isEmpty ? "source-link-catalog-identity" : "ipa-package-selection-needed")
+            }
+            selection = DiscoveryCandidate(kind: .source, url: candidate.url, name: entry.displayName,
+                                           developer: entry.developerName, iconURL: entry.iconURL, release: release,
+                                           entry: entry, reliable: candidate.reliable, bundleID: bundle)
+        }
+        guard !Task.isCancelled, let current = apps.first(where: { $0.id == id }),
+              current.sourceURL == app.sourceURL, current.repo == app.repo,
+              current.catalogVariant == app.catalogVariant else { return false }
+        guard replaceUpdateSource(selection, for: id, channel: channel) else { return reject("source-conflict") }
+        rejectedSourceLinks[id] = nil
+        defaults.set(rejectedSourceLinks, forKey: Self.rejectedSourceLinksKey)
+        return true
     }
 
     func replaceUpdateSource(_ candidate: DiscoveryCandidate, for id: String, channel: ReleaseChannel? = nil) -> Bool {
@@ -915,7 +1036,7 @@ final class WatchStore: ObservableObject {
         if let original = app.bundleId, let incoming = candidate.bundleID,
            original.lowercased() != incoming.lowercased() { return false }
         if app.bundleId == nil, let bundle = candidate.bundleID { app.bundleId = bundle; app.sourceAddedBundleID = true }
-        let identity = app.bundleId.map { sourceVariant($0, app.name ?? candidate.name) }
+        let identity = candidate.entry?.catalogVariant ?? app.bundleId.map { sourceVariant($0, app.name ?? candidate.name) }
         let duplicate = apps.firstIndex { other in
             guard other.id != id else { return false }
             switch candidate.kind {
@@ -932,6 +1053,7 @@ final class WatchStore: ObservableObject {
         }
         if let duplicate {
             let prior = apps[duplicate]
+            if prior.inMyApps { return false }
             if let variant = prior.catalogVariant, let identity, variant != identity { return false }
             let history = (app.notifiedReleases ?? []) + (prior.notifiedReleases ?? []) +
                 [app.lastNotified, prior.lastNotified].compactMap { $0 }

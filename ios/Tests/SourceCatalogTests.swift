@@ -2,6 +2,24 @@ import XCTest
 @testable import IPAWatch
 
 final class SourceCatalogTests: XCTestCase {
+    func testAppSearchDeduplicatesSharedPackageWithoutMergingVariants() throws {
+        let repo = try XCTUnwrap(URL(string: "https://github.com/example/tubehaus"))
+        let feed = try XCTUnwrap(URL(string: "https://example.com/altstore.json"))
+        let ipa = repo.appendingPathComponent("releases/download/v1/TubeHaus.ipa")
+        let release = Release(tag: "1", url: repo, assets: [.init(name: "TubeHaus.ipa", url: ipa)])
+        let catalog = DiscoveryCandidate(kind: .source, url: feed, name: "TubeHaus", developer: nil,
+                                         iconURL: nil, release: release, bundleID: "com.example.tubehaus")
+        let github = DiscoveryCandidate(kind: .github, url: repo, name: "TubeHaus", developer: nil,
+                                        iconURL: nil, release: release, bundleID: "com.example.tubehaus")
+        let modified = DiscoveryCandidate(kind: .source, url: feed, name: "TubeHaus Plus", developer: nil,
+                                          iconURL: nil, release: release, bundleID: "com.example.tubehaus")
+        let unidentified = DiscoveryCandidate(kind: .github, url: repo, name: "TubeHaus", developer: nil,
+                                              iconURL: nil, release: release)
+        XCTAssertEqual(deduplicateAppSearch([catalog, github, modified]).map(\.name), ["TubeHaus", "TubeHaus Plus"])
+        XCTAssertEqual(deduplicateAppSearch([catalog, github]).first?.url, repo)
+        XCTAssertEqual(deduplicateAppSearch([catalog, unidentified]).count, 2)
+    }
+
     private func catalogData(name: String, apps: [[String: Any]]) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["name": name, "apps": apps])
     }
@@ -64,6 +82,40 @@ final class SourceCatalogTests: XCTestCase {
         tracked.developerName = "Publisher"
         tracked.name = "Wallpapers"
         XCTAssertTrue(matchingCatalogReleases(entries, for: tracked).isEmpty)
+    }
+
+    @MainActor
+    func testRejectedWallpapersSourcePersistsWithoutOverwritingInstalledRecord() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ipawatch.reject." + UUID().uuidString))
+        let lite = URL(string: "https://example.org/repo.lite.json")!
+        let alt = URL(string: "https://example.org/repo.lite.altstore.json")!
+        let bundle = "com.ispazio.Wallpapers-Central"
+        let original = TrackedApp(repo: "", installed: "2.8.4", latest: nil, key: "wallpapers",
+                                  provider: .source, name: "Wallpapers", bundleId: bundle,
+                                  developerName: "Fixture Publisher", sourceURL: lite, trackedExplicit: true)
+        defaults.set(try JSONEncoder().encode([original]), forKey: "ipa-watch-v1")
+        let data = try catalogData(name: "Fixture Repo", apps: [[
+            "name": "Wallpapers", "bundleIdentifier": bundle, "developerName": "Fixture Publisher",
+            "versions": [["version": "2.8.5", "downloadURL": "https://example.org/releases/Wallpapers.ipa"]]
+        ]])
+        let catalog = try XCTUnwrap(sourceApps(data, url: alt).first)
+        let candidate = DiscoveryCandidate(kind: .source, url: alt, name: "Wallpapers", developer: "Fixture Publisher",
+                                           iconURL: nil, release: catalog.latest, entry: catalog, reliable: true, bundleID: bundle)
+        let store = WatchStore(defaults: defaults)
+        let accepted = await store.verifyAndReplaceUpdateSource(candidate, for: original.id, load: { url in
+            XCTAssertEqual(url, alt)
+            return try sourceApps(data, url: url)
+        }, verify: { asset in
+            XCTAssertEqual(asset.url.path, "/releases/Wallpapers.ipa")
+            return VerifiedPackage(bundleID: "wrong.fixture.app", version: "2.8.5", build: "1", assetURL: asset.url)
+        })
+        XCTAssertFalse(accepted)
+        let reopened = WatchStore(defaults: defaults)
+        XCTAssertEqual(reopened.sourceLinkRejection(candidate, for: original.id), "ipa-package-mismatch")
+        XCTAssertEqual(reopened.apps.first?.sourceURL, lite)
+        XCTAssertEqual(reopened.apps.first?.installed, "2.8.4")
+        XCTAssertTrue(verifiedAlternatives([candidate], to: original, rejecting: [alt]).isEmpty)
+        XCTAssertEqual(verifiedAlternatives([candidate], to: original, rejecting: []).first?.reliable, false)
     }
 
     func testCatalogFileUsesTheFileNameAsItsIdentity() throws {

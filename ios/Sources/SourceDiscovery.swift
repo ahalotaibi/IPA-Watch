@@ -13,6 +13,7 @@ struct DiscoveryCandidate: Identifiable {
     var reliable = false
     var bundleID: String? = nil
     var iconData: Data? = nil
+    var packageVersion: String? = nil
     var id: URL { url }
 }
 
@@ -65,6 +66,18 @@ func matchingCatalogApps(_ apps: [TrackedApp], query: String) -> [TrackedApp] {
         if left.displayName != right.displayName { return left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending }
         return left.id < right.id
     }.prefix(20))
+}
+
+func verifiedAlternatives(_ candidates: [DiscoveryCandidate], to app: TrackedApp,
+                          rejecting rejected: Set<URL>) -> [DiscoveryCandidate] {
+    candidates.compactMap { candidate in
+        guard let bundle = app.bundleId, bundle.caseInsensitiveCompare(candidate.bundleID ?? "") == .orderedSame,
+              candidate.release != nil, !rejected.contains(candidate.url), candidate.url != app.sourceURL,
+              candidate.repo == nil || candidate.repo?.lowercased() != app.repo.lowercased() else { return nil }
+        var result = candidate
+        result.reliable = false
+        return result
+    }
 }
 
 @MainActor
@@ -279,63 +292,31 @@ final class SourceDiscovery {
     }
 
     func findWithAI(_ app: TrackedApp, items: [TrackedApp], catalogs: SourceClient,
-                    websites: WebsiteClient, releases: ReleaseClient,
-                    confirmedRoute: PersonalAIRoute? = nil) async throws -> [DiscoveryCandidate] {
-        var results: [DiscoveryCandidate] = []
-        let links: [URL]
-        if defaults.bool(forKey: OpenRouterSearch.enabledKey), let bundleID = app.bundleId {
-            guard let route = PersonalAIRoute.load(defaults: defaults) else { throw OpenRouterSearch.Failure.configuration }
-            if route.requiresConfirmation && route != confirmedRoute { throw OpenRouterSearch.Failure.consent }
-            guard let key = PersonalAIKey.load(route) ?? (route.provider == .custom ? "" : nil) else {
-                throw route.provider == .gemini ? OpenRouterSearch.Failure.geminiKey : .key
-            }
-            let name = discoveryIdentity(app.displayName)
-            let evidence = stored.keys.sorted().flatMap { stored[$0]?.values ?? [] }.filter {
-                !name.isEmpty && $0.privateRepo != true && $0.archived != true &&
-                    (discoveryIdentity($0.name) == name || matchesAppSearch(bundleID, fields: [$0.description]))
-            }.map(\.url)
-            links = try await OpenRouterSearch(route: route).suggest(name: app.displayName, bundleID: bundleID,
-                                                                          evidence: evidence, key: key,
-                                                                          confirmedRoute: confirmedRoute)
-        } else {
-            links = try await aiLinks(for: app)
+                    websites: WebsiteClient, releases: ReleaseClient, rejected: Set<URL> = [],
+                    confirmedRoute: PersonalAIRoute? = nil, appSearch: Bool = false) async throws -> [DiscoveryCandidate] {
+        let discovered = await find(app, items: items, catalogs: catalogs, websites: websites,
+                                    releases: releases, expanded: true, appSearch: appSearch)
+        var results = appSearch ? discovered : verifiedAlternatives(discovered, to: app, rejecting: rejected)
+        guard defaults.bool(forKey: OpenRouterSearch.enabledKey),
+              results.contains(where: { $0.kind == .github }) else { return results }
+        guard let route = PersonalAIRoute.load(defaults: defaults) else { throw OpenRouterSearch.Failure.configuration }
+        if route.requiresConfirmation && route != confirmedRoute { throw OpenRouterSearch.Failure.consent }
+        guard let key = PersonalAIKey.load(route) ?? (route.provider == .custom ? "" : nil) else {
+            throw route.provider == .gemini ? OpenRouterSearch.Failure.geminiKey : .key
         }
-        for url in links {
-            let verified = await find(app, items: items, input: url.absoluteString, catalogs: catalogs,
-                                      websites: websites, releases: releases)
-            for var candidate in verified where candidate.release != nil &&
-                candidate.bundleID?.lowercased() == app.bundleId?.lowercased() &&
-                discoveryIdentity(candidate.name) == discoveryIdentity(app.displayName) &&
-                !results.contains(where: { $0.url == candidate.url }) {
-                candidate.reliable = false
-                results.append(candidate)
-            }
+        let evidence = results.filter { $0.kind == .github }.map(\.url)
+        let ranked = try await OpenRouterSearch(route: route).suggest(name: app.displayName, bundleID: app.bundleId ?? "",
+                                                                      evidence: evidence, key: key,
+                                                                      confirmedRoute: confirmedRoute)
+        if let first = ranked.first, let index = results.firstIndex(where: { $0.url == first }) {
+            let selected = results.remove(at: index)
+            results.insert(selected, at: 0)
         }
         return results
     }
 
-    private func aiLinks(for app: TrackedApp) async throws -> [URL] {
-        guard let id = app.bundleId, let endpoint = Self.publisherAIEndpoint else { return [] }
-        var request = URLRequest(url: endpoint, timeoutInterval: 8)
-        request.httpMethod = "POST"
-        request.httpShouldHandleCookies = false
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var identity = ["name": app.displayName, "bundleId": id]
-        identity["developerName"] = app.developerName
-        request.httpBody = try? JSONEncoder().encode(identity)
-        guard let (data, response) = try? await session.data(for: request, delegate: NoRedirect()),
-              let http = response as? HTTPURLResponse else { throw AIRequestError.unavailable }
-        if http.statusCode == 429 { throw AIRequestError.limited }
-        struct Suggestions: Decodable { let urls: [String] }
-        guard http.statusCode == 200, data.count <= 16_384,
-              let suggestions = try? JSONDecoder().decode(Suggestions.self, from: data) else { throw AIRequestError.unavailable }
-        var seen = Set<URL>()
-        return Array(suggestions.urls
-            .compactMap { publicURL($0) }.filter { seen.insert($0).inserted }.prefix(3))
-    }
-
     func find(_ app: TrackedApp, items: [TrackedApp], input: String = "", catalogs: SourceClient,
-              websites: WebsiteClient, releases: ReleaseClient) async -> [DiscoveryCandidate] {
+              websites: WebsiteClient, releases: ReleaseClient, expanded: Bool = false, appSearch: Bool = false) async -> [DiscoveryCandidate] {
         let manual = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let releaseURL = manual.replacingOccurrences(
             of: #"^https://github\.com/([^/]+/[^/]+)/releases(?:/tag/[^/?#]+)?/?(?:[?#].*)?$"#,
@@ -370,6 +351,14 @@ final class SourceDiscovery {
             return await inspect(url, app: app, catalogs: catalogs, websites: websites)
         }
         var results: [DiscoveryCandidate] = []
+        if appSearch {
+            results += matchingCatalogApps(items, query: app.displayName).compactMap { entry in
+                guard let url = entry.sourceURL, publicURL(url.absoluteString) != nil else { return nil }
+                return DiscoveryCandidate(kind: .source, url: url, name: entry.displayName,
+                    developer: entry.developerName, iconURL: entry.displayIconURL,
+                    release: entry.latest, entry: entry, bundleID: entry.bundleId)
+            }
+        }
         if manual.isEmpty {
             results += items.compactMap { catalogCandidate($0, for: app) }
                 .filter { $0.url.absoluteString != Self.stremio }
@@ -382,7 +371,7 @@ final class SourceDiscovery {
                 results += await inspect(url, app: app, catalogs: catalogs, websites: websites)
             }
         }
-        let repos: [Repository]
+        var repos: [Repository]
         if let knownRepo = known?.repo, manualRepo == nil || manualRepo == knownRepo,
            let url = URL(string: "https://github.com/" + knownRepo) {
             repos = [Repository(name: app.displayName, fullName: knownRepo, url: url,
@@ -397,6 +386,20 @@ final class SourceDiscovery {
             parts.queryItems = [.init(name: "q", value: "\"\(cleaned.prefix(60))\" in:name,description,readme"), .init(name: "per_page", value: "12")]
             repos = cleaned.count >= 2 ? await github("search/repositories?" + (parts.percentEncodedQuery ?? "")) : []
         } else { repos = [] }
+        if expanded && manual.isEmpty {
+            let publicTerms = [app.bundleId, app.name ?? app.displayName].compactMap { value in
+                value?.replacingOccurrences(of: #"[^\p{L}\p{N}._ -]"#, with: "", options: .regularExpression)
+            }
+            var searched = Set<String>()
+            for term in publicTerms where term.count >= 2 && searched.insert(term.lowercased()).inserted {
+                var parts = URLComponents()
+                parts.queryItems = [.init(name: "q", value: "\"\(term.prefix(80))\" in:name,description,readme"),
+                                    .init(name: "per_page", value: "12")]
+                repos += await github("search/repositories?" + (parts.percentEncodedQuery ?? ""))
+            }
+            var seen = Set<String>()
+            repos = repos.filter { seen.insert($0.fullName.lowercased()).inserted }
+        }
         if manual.isEmpty {
             let homepages = repos.filter {
                 $0.privateRepo != true && $0.archived != true &&
@@ -412,11 +415,13 @@ final class SourceDiscovery {
                   repository(candidate.url.absoluteString) == repo else { return false }
             return supports(candidate, for: app, known: known) || (app.bundleId != nil &&
                 (repo == manualRepo || repo == developerRepo || discoveryIdentity(candidate.name) == name))
+                || (appSearch && matchesAppSearch(app.displayName, fields: [candidate.name]))
                 || ((manualRepo != nil || app.kind == .github) && discoveryIdentity(candidate.name) == name)
         }
         let prioritized = eligible.filter { supports($0, for: app, known: known) } +
             eligible.filter { !supports($0, for: app, known: known) }
-        for candidate in prioritized.prefix(2) {
+        for candidate in prioritized.prefix(expanded ? 5 : 2) {
+            if expanded && candidate.fullName.lowercased() == app.repo.lowercased() { continue }
             guard let repo = repository(candidate.fullName) else { continue }
             let key = repo + ":" + app.selectedChannel.rawValue
             let cached = releaseCache[key]
@@ -424,7 +429,7 @@ final class SourceDiscovery {
             releaseCache[key] = release
             let supported = supports(candidate, for: app, known: known)
             var matched: WebsiteRelease?
-            if let found = release.release ?? release.feed, !supported || manualRepo != nil || repo == developerRepo {
+            if let found = release.release ?? release.feed, expanded || !supported || manualRepo != nil || repo == developerRepo {
                 for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(6) {
                     if let metadata = try? await websites.packagePresentation(asset),
                        metadata.version != nil, let bundle = metadata.bundleID,
@@ -436,12 +441,15 @@ final class SourceDiscovery {
                 }
             }
             let packageMatched = matched != nil
-            if packageMatched || (manual.isEmpty && supported && (release.release != nil || release.feed != nil || known?.repo == repo)) {
-                results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: app.displayName,
+            if packageMatched || (appSearch && (release.release ?? release.feed) != nil) || (manual.isEmpty && supported && (release.release != nil || release.feed != nil || known?.repo == repo)) {
+                results.append(DiscoveryCandidate(kind: .github, url: candidate.url, name: appSearch ? (matched?.name ?? candidate.name) : app.displayName,
                     developer: candidate.owner?.login, iconURL: TrackedApp(repo: repo, installed: "", latest: nil).displayIconURL,
                     release: release.release ?? release.feed, repo: repo,
                     reliable: known?.repo == repo || (packageMatched && repo == developerRepo && candidate.fork != true),
-                    bundleID: matched?.bundleID ?? (known?.repo == repo ? app.bundleId : nil), iconData: matched?.iconData))
+                    bundleID: matched?.bundleID ?? (known?.repo == repo ? app.bundleId : nil), iconData: matched?.iconData,
+                    packageVersion: matched?.version.map { version in
+                        matched?.build.map { version + " (" + $0 + ")" } ?? version
+                    }))
             }
         }
         if manual.isEmpty, results.isEmpty, let bundleID = app.bundleId,
@@ -451,6 +459,7 @@ final class SourceDiscovery {
                 developer: nil, iconURL: nil, release: Release(tag: version, url: url, assets: []),
                 reliable: false, bundleID: bundleID))
         }
+        if appSearch { return deduplicateAppSearch(results) }
         var seen = Set<URL>()
         let installed = VersionParts(app.installed)?.version
         func score(_ candidate: DiscoveryCandidate) -> Int {
@@ -461,4 +470,22 @@ final class SourceDiscovery {
             .sorted { score($0.element) == score($1.element) ? $0.offset < $1.offset : score($0.element) > score($1.element) }
             .map { $0.element }
     }
+}
+
+func deduplicateAppSearch(_ candidates: [DiscoveryCandidate]) -> [DiscoveryCandidate] {
+    var results: [DiscoveryCandidate] = []
+    for candidate in candidates {
+        let variant = candidate.bundleID.map { sourceVariant($0, candidate.name) }
+        let assets = Set(candidate.release?.assets.map(\.url) ?? [])
+        if let index = results.firstIndex(where: { existing in
+            let otherVariant = existing.bundleID.map { sourceVariant($0, existing.name) }
+            return (existing.url == candidate.url && variant == otherVariant &&
+                discoveryIdentity(existing.name) == discoveryIdentity(candidate.name)) ||
+                (variant != nil && variant == otherVariant &&
+                    !assets.isDisjoint(with: existing.release?.assets.map(\.url) ?? []))
+        }) {
+            if candidate.kind == .github { results[index] = candidate }
+        } else { results.append(candidate) }
+    }
+    return results
 }

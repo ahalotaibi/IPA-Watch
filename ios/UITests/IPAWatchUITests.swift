@@ -582,6 +582,29 @@ final class IPAWatchUITests: XCTestCase {
         reveal(token, in: app)
     }
 
+    func testSourcePickerOffersAIWithExistingVerifiedSource() {
+        let app = XCUIApplication()
+        app.launchEnvironment["IPAWATCH_SOURCE_FIXTURE"] = "1"
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launch()
+        let details = app.buttons["ipa-watch-app-details"].firstMatch
+        reveal(details, in: app)
+        details.tap()
+        let sources = app.buttons["ipa-watch-source-options"].firstMatch
+        reveal(sources, in: app)
+        sources.tap()
+        let find = app.buttons["Find Update Source"]
+        reveal(find, in: app)
+        find.tap()
+        let ai = app.buttons["Search with AI"]
+        XCTAssertTrue(ai.waitForExistence(timeout: 8))
+        XCTAssertTrue(ai.isEnabled)
+        XCTAssertTrue(app.staticTexts["Fixture Publisher"].exists)
+        XCTAssertFalse(app.staticTexts["No verified alternative source was found. The current source was kept."].exists)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Wallpapers"].exists)
+    }
+
     func testPersonalAIKeyboardDismissesAfterEditingSavingAndTesting() {
         let app = XCUIApplication()
         let fixture = UUID().uuidString
@@ -616,6 +639,37 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertFalse(keyboard.exists)
         XCTAssertFalse(done.exists)
         XCTAssertLessThan(app.frame.maxY - settings.frame.maxY, 90)
+        let details = app.buttons["ipa-watch-ai-details"]
+        reveal(details, in: app)
+        details.tap()
+        XCTAssertFalse(key.exists)
+        XCTAssertEqual(toggle.value as? String, "1")
+        XCTAssertTrue(app.staticTexts["Connection succeeded."].exists)
+        details.tap()
+        reveal(test, in: app)
+        XCTAssertTrue(test.isEnabled)
+
+        app.buttons["ipa-watch-add-tab"].tap()
+        let aiSearch = app.buttons["ipa-watch-ai-app-search"]
+        XCTAssertTrue(aiSearch.waitForExistence(timeout: 10))
+        XCTAssertFalse(aiSearch.isEnabled)
+        XCTAssertFalse(keyboard.exists)
+        let link = app.textFields["ipa-watch-add-link"]
+        XCTAssertFalse(link.exists)
+        let manual = app.buttons["ipa-watch-manual-add"]
+        reveal(manual, in: app)
+        manual.tap()
+        reveal(link, in: app)
+        link.tap()
+        link.typeText("owner/project")
+        app.buttons["ipa-watch-add-keyboard-done"].tap()
+        reveal(manual, in: app)
+        manual.tap()
+        XCTAssertFalse(link.exists)
+        manual.tap()
+        reveal(link, in: app)
+        XCTAssertEqual(link.value as? String, "owner/project")
+
     }
 
     func testPersonalAICustomConnectionAsksBeforeSending() {
@@ -626,7 +680,12 @@ final class IPAWatchUITests: XCTestCase {
         let toggle = app.switches["ipa-watch-personal-ai-toggle"]
         reveal(toggle, in: app)
         if toggle.value as? String == "0" { toggle.tap() }
+        let details = app.buttons["ipa-watch-ai-details"]
         let advanced = app.buttons["ipa-watch-ai-custom-advanced"]
+        if !advanced.exists {
+            reveal(details, in: app)
+            details.tap()
+        }
         reveal(advanced, in: app)
         advanced.tap()
         let custom = app.buttons["Custom"].firstMatch
@@ -651,11 +710,14 @@ final class IPAWatchUITests: XCTestCase {
 
     func testAddSearchDoneDismissesKeyboardAndKeepsQuery() {
         let app = XCUIApplication()
-        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString,
+                               "-ipa-watch-openrouter-enabled", "NO"]
         app.launch()
         app.buttons["ipa-watch-add-tab"].tap()
         let search = app.textFields["ipa-watch-add-search"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["ipa-watch-ai-app-search"].exists)
+        XCTAssertFalse(app.buttons["ipa-watch-manual-add"].exists)
         search.tap()
         search.typeText("TubeHaus")
         XCTAssertTrue(app.keyboards.firstMatch.exists)

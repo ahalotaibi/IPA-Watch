@@ -212,9 +212,10 @@ struct OpenRouterSearch {
         }
         guard !options.isEmpty else { return [] }
         let choices = options.enumerated().map { "\($0.offset + 1). \($0.element.absoluteString)" }.joined(separator: "\n")
+        let identity = bundleID.isEmpty ? "" : "\nBundle ID: \(String(bundleID.prefix(180)))"
         let answer = try await completion([
             Message(role: "system", content: "Select at most one likely matching repository from the provided list. Reply with its number only, or 0 if unsure. Never invent a URL."),
-            Message(role: "user", content: "Name: \(String(name.prefix(120)))\nBundle ID: \(String(bundleID.prefix(180)))\n\(choices)")
+            Message(role: "user", content: "Name: \(String(name.prefix(120)))\(identity)\n\(choices)")
         ], key: key, confirmedRoute: confirmedRoute)
         guard let position = Int(answer), (1...options.count).contains(position) else { return [] }
         return [options[position - 1]]

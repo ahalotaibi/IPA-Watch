@@ -493,3 +493,15 @@
 "personal-ai-confirm-custom" = "I trust this host — send";
 "personal-ai-confirm-free-message %@" = "Send one request to %@ only if the API key belongs to a project with no billing attached. IPA Watch cannot verify billing.";
 "personal-ai-confirm-custom-message %@" = "Send one request to %@? You are responsible for this service’s pricing and privacy. IPA Watch cannot guarantee it is free.";
+"source-link-catalog-identity" = "This catalog no longer identifies the selected app and version. The update source was kept.";
+"ai-search-scope" = "This searches public GitHub repositories, developer links they list, and saved catalogs. Other developer sites may be missing.";
+"ai-no-trusted-alternative" = "No verified alternative source was found. The current source was kept.";
+
+"ai-app-search" = "AI App Search";
+"ai-app-manual-add" = "Manual Add";
+"ai-app-release" = "Release page";
+"ai-app-identity-unverified" = "Bundle ID unverified";
+"ai-app-catalog" = "Third-party catalog";
+"ai-app-search-failed" = "AI search could not finish. You can retry or use Search GitHub.";
+"personal-ai-key-untested" = "Key saved · Not tested";
+"personal-ai-not-tested" = "Not tested";
