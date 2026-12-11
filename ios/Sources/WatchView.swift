@@ -1031,24 +1031,49 @@ struct WatchView: View {
         }
     }
 
-    private var addSearchField: some View {
-        TextField("search-apps", text: $suggestedSearch)
-                .focused($field, equals: .addSearch)
-                .submitLabel(.done)
-                .onSubmit { field = nil }
-                .accessibilityIdentifier("ipa-watch-add-search")
+    private var addSearchField: AddSearchFieldView {
+        AddSearchFieldView(
+            text: $suggestedSearch, focus: $field,
+            fill: cardBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
+            foreground: themedFieldForeground,
+            didEdit: {
+                closedSuggestedSearchGroups.removeAll()
+                clearAIAppSearch()
+            }
+        )
+    }
+
+    // Build 69 hit the main-thread stack guard while SwiftUI was expanding
+    // the generic modifier chain of this field. Keep the input and its
+    // decoration behind separate type boundaries.
+    private struct AddSearchFieldView: View {
+        @Binding var text: String
+        let focus: FocusState<Field?>.Binding
+        let fill: Color
+        let foreground: Color
+        let didEdit: () -> Void
+
+        private var input: AnyView {
+            AnyView(
+                TextField("search-apps", text: $text)
+                    .focused(focus, equals: .addSearch)
+                    .submitLabel(.done)
+                    .onSubmit { focus.wrappedValue = nil }
+                    .accessibilityIdentifier("ipa-watch-add-search")
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.plain)
+            )
+        }
+
+        var body: some View {
+            input
                 .font(.subheadline)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.plain)
                 .padding(9)
-                .background(cardBackground ?? Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 8))
-                .foregroundStyle(themedFieldForeground)
-                .onChange(of: suggestedSearch) { _ in
-                    closedSuggestedSearchGroups.removeAll()
-                    clearAIAppSearch()
-                }
+                .background(fill, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(foreground)
+                .onChange(of: text) { _ in didEdit() }
+        }
     }
 
     private func clearAIAppSearch() {
@@ -1393,30 +1418,11 @@ struct WatchView: View {
         fixedThemePage("add-tab") {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let route = addAIRoute {
-                            addCard { aiAppSearchSection(route) }
-                        }
-                        if usesCustomTheme && !reduceTransparency {
-                            suggestedAppsSection.frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            addCard { suggestedAppsSection }
-                        }
-                        addCard {
-                            if addAIRoute != nil {
-                                Button {
-                                    if manualAddExpanded { dismissSettingsKeyboard() }
-                                    manualAddExpanded.toggle()
-                                } label: {
-                                    Label("ai-app-manual-add", systemImage: manualAddExpanded ? "chevron.down" : "chevron.forward")
-                                }
-                                .accessibilityIdentifier("ipa-watch-manual-add")
-                                if manualAddExpanded { addSection.padding(.top, 8) }
-                            } else {
-                                addSection
-                            }
-                        }
-                        addCard { importSection }
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        if let route = addAIRoute { addAISectionBoundary(route) }
+                        addSuggestionsBoundary
+                        addManualBoundary
+                        addImportBoundary
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
@@ -1455,6 +1461,41 @@ struct WatchView: View {
                 }
             }
         }
+    }
+
+    // Keep the SwiftUI metadata and evaluation for each Add card independent.
+    // In particular, avoid instantiating the imports and catalog trees together
+    // just to open the tab with a saved AI configuration.
+    private func addAISectionBoundary(_ route: PersonalAIRoute) -> AnyView {
+        AnyView(addCard { aiAppSearchSection(route) })
+    }
+
+    private var addSuggestionsBoundary: AnyView {
+        if usesCustomTheme && !reduceTransparency {
+            return AnyView(suggestedAppsSection.frame(maxWidth: .infinity, alignment: .leading))
+        }
+        return AnyView(addCard { suggestedAppsSection })
+    }
+
+    private var addManualBoundary: AnyView {
+        AnyView(addCard {
+            if addAIRoute != nil {
+                Button {
+                    if manualAddExpanded { dismissSettingsKeyboard() }
+                    manualAddExpanded.toggle()
+                } label: {
+                    Label("ai-app-manual-add", systemImage: manualAddExpanded ? "chevron.down" : "chevron.forward")
+                }
+                .accessibilityIdentifier("ipa-watch-manual-add")
+                if manualAddExpanded { addSection.padding(.top, 8) }
+            } else {
+                addSection
+            }
+        })
+    }
+
+    private var addImportBoundary: AnyView {
+        AnyView(addCard { importSection })
     }
 
     private func addCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
