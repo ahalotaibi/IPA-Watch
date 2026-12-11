@@ -2,7 +2,10 @@ name: IPA Watch Build 70 unsigned beta
 on:
   push:
     branches: [validation/ipa-beta-70]
-    paths: [.github/workflows/ipa-watch-beta-68.yml]
+    paths:
+      - .github/workflows/ipa-watch-beta-68.yml
+      - ios/Sources/WatchView.swift
+      - ios/UITests/IPAWatchUITests.swift
 permissions:
   contents: read
 jobs:
