@@ -297,6 +297,7 @@ final class SourceDiscovery {
                     confirmedRoute: PersonalAIRoute? = nil, appSearch: Bool = false) async throws -> [DiscoveryCandidate] {
         let discovered = await find(app, items: items, catalogs: catalogs, websites: websites,
                                     releases: releases, expanded: true, appSearch: appSearch)
+        try Task.checkCancellation()
         var results = appSearch ? discovered : verifiedAlternatives(discovered, to: app, rejecting: rejected)
         guard defaults.bool(forKey: OpenRouterSearch.enabledKey),
               results.contains(where: { $0.kind == .github }) else { return results }
@@ -393,6 +394,7 @@ final class SourceDiscovery {
             }
             var searched = Set<String>()
             for term in publicTerms where term.count >= 2 && searched.insert(term.lowercased()).inserted {
+                guard !Task.isCancelled else { return [] }
                 var parts = URLComponents()
                 parts.queryItems = [.init(name: "q", value: "\"\(term.prefix(80))\" in:name,description,readme"),
                                     .init(name: "per_page", value: "12")]
@@ -422,6 +424,7 @@ final class SourceDiscovery {
         let prioritized = eligible.filter { supports($0, for: app, known: known) } +
             eligible.filter { !supports($0, for: app, known: known) }
         for candidate in prioritized.prefix(expanded ? 5 : 2) {
+            guard !Task.isCancelled else { return [] }
             if expanded && candidate.fullName.lowercased() == app.repo.lowercased() { continue }
             guard let repo = repository(candidate.fullName) else { continue }
             let key = repo + ":" + app.selectedChannel.rawValue
@@ -433,6 +436,7 @@ final class SourceDiscovery {
             var matchedAssetURL: URL?
             if let found = release.release ?? release.feed, expanded || !supported || manualRepo != nil || repo == developerRepo {
                 for asset in found.assets.filter({ isAppIPA($0.name) }).prefix(6) {
+                    guard !Task.isCancelled else { return [] }
                     if let metadata = try? await websites.packagePresentation(asset),
                        metadata.version != nil, let bundle = metadata.bundleID,
                        (app.bundleId == nil || app.bundleId?.lowercased() == bundle.lowercased()),
