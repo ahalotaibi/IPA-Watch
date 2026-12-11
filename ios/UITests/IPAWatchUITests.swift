@@ -25,6 +25,40 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let fixture = UUID().uuidString
+        app.launchEnvironment["IPAWATCH_AI_UI_FIXTURE"] = fixture
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", fixture,
+                               "-ipa-watch-theme", "lighthouse",
+                               "-ipa-watch-openrouter-enabled", "YES",
+                               "-ipa-watch-ai-provider", "gemini"]
+        app.launch()
+        let tabs = app.descendants(matching: .any)
+        let add = tabs["ipa-watch-add-tab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        tabs["ipa-watch-settings-tab"].firstMatch.tap()
+        let key = app.secureTextFields["ipa-watch-ai-key"]
+        reveal(key, in: app)
+        key.tap()
+        key.typeText("fixture-key")
+        let done = app.buttons["ipa-watch-settings-keyboard-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 6))
+        done.tap()
+        let save = app.buttons["ipa-watch-personal-ai-save"]
+        reveal(save, in: app)
+        save.tap()
+        for _ in 0..<2 {
+            add.tap()
+            XCTAssertTrue(app.buttons["ipa-watch-ai-app-search"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.textFields["ipa-watch-add-search"].firstMatch.exists)
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            XCTAssertEqual(app.state, .runningForeground)
+            tabs["ipa-watch-apps-tab"].firstMatch.tap()
+        }
+    }
+
     func testCarSuggestionsAreSeparateFromEntertainment() {
         continueAfterFailure = false
         let app = XCUIApplication()
