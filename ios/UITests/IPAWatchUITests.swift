@@ -1304,13 +1304,35 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(mark.waitForExistence(timeout: 10))
         XCTAssertTrue(mark.isHittable, "Confirm installation should be visible without opening App details.")
         mark.tap()
-        let confirm = app.alerts.buttons["Mark as Installed"]
+        let confirm = app.buttons["ipa-watch-install-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         confirm.tap()
         waitForValue("", on: updates)
         settings.tap()
         reveal(badge, in: app)
         waitForValue("0", on: badge)
+    }
+
+    func testMarkInstalledFromUpdatesCanCancelThenConfirm() {
+        continueAfterFailure = false
+        let app = launch(badgeFixture: true)
+        let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
+        XCTAssertTrue(updates.waitForExistence(timeout: 10))
+        updates.tap()
+
+        let mark = app.buttons["ipa-watch-confirm-installation"].firstMatch
+        XCTAssertTrue(mark.waitForExistence(timeout: 10))
+        mark.tap()
+        let cancel = app.buttons["ipa-watch-install-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+
+        XCTAssertTrue(mark.waitForExistence(timeout: 10))
+        mark.tap()
+        let confirm = app.buttons["ipa-watch-install-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(mark.waitForNonExistence(timeout: 10))
     }
 
     func testCompactCardsEnglish() { assertCompactCards(language: "en") }
