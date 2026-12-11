@@ -367,9 +367,15 @@ final class WebsiteClient {
     // Extract only bounded ZIP entries; never fetch the entire package for discovery.
     private func remotePackage(_ url: URL, nestedPath: String? = nil, includeIcon: Bool = false)
       async throws -> ([String: Any], Data?) {
-        let (_, headers) = try await response(url, method: "HEAD")
-        guard let length = headers.value(forHTTPHeaderField: "Content-Length"),
-              let size = Int(length), size >= 22 else { throw WebsiteError.unavailable }
+        // Some redirected downloads treat HEAD differently from GET. Read a
+        // single byte to establish the bounded archive size and validator.
+        let (probe, headers) = try await response(url, range: "bytes=0-0", limit: 1)
+        let prefix = "bytes 0-0/"
+        guard probe.count == 1,
+              let contentRange = headers.value(forHTTPHeaderField: "Content-Range"),
+              contentRange.hasPrefix(prefix),
+              let size = Int(contentRange.dropFirst(prefix.count)), size >= 22
+        else { throw WebsiteError.invalid }
         let etag = headers.value(forHTTPHeaderField: "ETag")
         func read(_ offset: Int, _ length: Int) async throws -> Data {
             guard offset >= 0, length > 0, offset <= size - length else { throw WebsiteError.invalid }

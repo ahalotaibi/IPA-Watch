@@ -78,6 +78,7 @@ struct WatchView: View {
     private enum Presentation: Identifiable {
         case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
         case installedVersion(InstalledVersionDraft)
+        case confirmInstallation(InstallConfirmation)
         case inventoryShortcutSetup
         case addSource
 
@@ -87,6 +88,7 @@ struct WatchView: View {
             case .shareIPA(let url): return url.absoluteString
             case .sourcePreview: return "preview"
             case .installedVersion(let draft): return "version:" + draft.appID
+            case .confirmInstallation(let item): return "confirm-install:" + item.id + ":" + item.version
             case .inventoryShortcutSetup: return "inventory-shortcut-setup"
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
@@ -239,7 +241,6 @@ struct WatchView: View {
     @State private var expandedAppDetailID: String?
     @State private var downloadProgress: [URL: (received: Int64, total: Int64)] = [:]
     @State private var downloadErrors: [URL: (message: String, installer: SigningInstaller)] = [:]
-    @State private var installConfirmation: InstallConfirmation?
     @AppStorage("ipa-watch-self-update-dismissed") private var dismissedSelfUpdate = ""
     @State private var selfUpdate: SelfUpdate?
     @State private var presentingSelfUpdate = false
@@ -510,14 +511,7 @@ struct WatchView: View {
         ), titleVisibility: .visible, presenting: pendingUnlink) { id in
             Button("unlink-source", role: .destructive) { store.unlinkUpdateSource(id) }
         } message: { _ in Text("unlink-keep-app") }
-        .alert(item: $installConfirmation) { item in
-            Alert(title: Text("mark-installed"),
-                  message: Text("confirm-installed \(item.label ?? item.version)"),
-                  primaryButton: .default(Text("mark-installed")) {
-                      store.markInstalled(item.id, version: item.version)
-                  },
-                  secondaryButton: .cancel())
-        }
+
     }
 
     @ViewBuilder
@@ -561,6 +555,26 @@ struct WatchView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("ipa-watch-close-document-picker")
             }
+        case .confirmInstallation(let item):
+            NavigationStack {
+                Form {
+                    Text("confirm-installed \(item.label ?? item.version)")
+                    Button("mark-installed") {
+                        store.markInstalled(item.id, version: item.version)
+                        presentation = nil
+                    }
+                    .accessibilityIdentifier("ipa-watch-install-confirm")
+                }
+                .navigationTitle("mark-installed")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("cancel-source", role: .cancel) { presentation = nil }
+                            .accessibilityIdentifier("ipa-watch-install-cancel")
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         case .addSource:
             addSourceSheet
         case .sourcePreview:
@@ -3140,7 +3154,7 @@ struct WatchView: View {
 
     private func markInstalledButton(appID: String, version: String) -> some View {
         Button {
-            installConfirmation = InstallConfirmation(id: appID, version: version)
+            presentation = .confirmInstallation(InstallConfirmation(id: appID, version: version))
         } label: {
             Label("mark-installed", systemImage: "checkmark.circle.fill")
                 .font(.subheadline.weight(.semibold))
@@ -3845,8 +3859,8 @@ struct WatchView: View {
 
 
     private func presentPendingInstallIfPossible() {
-        guard presentation == nil, installConfirmation == nil, let pending = store.takePendingInstall() else { return }
-        installConfirmation = InstallConfirmation(id: pending.appID, version: pending.version, label: pending.label)
+        guard presentation == nil, let pending = store.takePendingInstall() else { return }
+        presentation = .confirmInstallation(InstallConfirmation(id: pending.appID, version: pending.version, label: pending.label))
     }
 
     @discardableResult
