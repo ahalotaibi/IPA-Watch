@@ -1470,7 +1470,7 @@ final class WatchStore: ObservableObject {
     }
 
     func check(_ id: String, refresh: Bool = false) async {
-        await check(id, refresh: refresh, catalogBatch: nil)
+        await check(id, refresh: refresh, catalogBatch: nil, packageBatch: nil)
     }
 
     private func readCatalog(_ url: URL, refresh: Bool, batch: CheckCatalogBatch?) async throws -> [TrackedApp] {
@@ -1478,7 +1478,13 @@ final class WatchStore: ObservableObject {
         return try await sources.read(url, refresh: refresh)
     }
 
-    private func check(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch?) async {
+    private func readPackage(_ asset: Release.Asset, batch: CheckPackageBatch?) async throws -> VerifiedPackage {
+        if let batch { return try await batch.read(asset) }
+        return try await websites.verifyPackage(asset)
+    }
+
+    private func check(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch?,
+                       packageBatch: CheckPackageBatch?) async {
         guard let app = apps.first(where: { $0.id == id }), app.canCheck, pending.insert(id).inserted else { return }
         errors[id] = nil
         defer {
@@ -1521,14 +1527,14 @@ final class WatchStore: ObservableObject {
                        let build = release.build, build.range(of: #"^\d+$"#, options: .regularExpression) != nil,
                        let download = URL(string: "https://dl.strem.io/apple/\(release.tag)b\(build)/ios/stremio_iOS.ipa") {
                         let asset = Release.Asset(name: "stremio_iOS.ipa", url: download)
-                        if let package = try? await websites.verifyPackage(asset),
+                        if let package = try? await readPackage(asset, batch: packageBatch),
                            package.bundleID == entry.bundleId, package.version == release.tag, package.build == build {
                             release.assets = [asset]
                             release.verifiedPackage = package
                         }
                     } else if let asset = app.selectedPackage(release) {
                         do {
-                            let package = try await websites.verifyPackage(asset)
+                            let package = try await readPackage(asset, batch: packageBatch)
                             if let bundle = app.bundleId, package.bundleID.caseInsensitiveCompare(bundle) != .orderedSame {
                                 verificationError = "ipa-package-mismatch"
                             }
@@ -1570,7 +1576,7 @@ final class WatchStore: ObservableObject {
                             if app.bundleId.map({ $0.caseInsensitiveCompare(bundle) == .orderedSame }) ?? true,
                                let icon = presentation.iconData { verifiedIcon = (selected.url, icon) }
                         } else {
-                            release.verifiedPackage = try await websites.verifyPackage(selected)
+                            release.verifiedPackage = try await readPackage(selected, batch: packageBatch)
                         }
                     } catch { verificationError = ipaVerificationReason(error) }
                 }
@@ -1588,7 +1594,7 @@ final class WatchStore: ObservableObject {
                 let matches = matchingCatalogReleases(entries, for: app)
                 if matches.count == 1, let entry = matches.first, var release = entry.latest,
                    let asset = app.selectedPackage(release),
-                   let package = try? await websites.verifyPackage(asset),
+                   let package = try? await readPackage(asset, batch: packageBatch),
                    package.bundleID.caseInsensitiveCompare(bundle) == .orderedSame,
                    versionStatus(package.version, release.baseVersion ?? release.tag) == .current,
                    release.build.map({ $0 == package.build }) ?? true {
@@ -1816,13 +1822,16 @@ final class WatchStore: ObservableObject {
         let catalogBatch = CheckCatalogBatch { [sources] url in
             try await sources.read(url, refresh: refresh)
         }
+        let packageBatch = CheckPackageBatch { [websites] asset in
+            try await websites.verifyPackage(asset)
+        }
         var queue = session.remainingIDs.makeIterator()
         await withTaskGroup(of: String?.self) { group in
             // Keep four checks moving without launching one request per app all at once.
             for _ in 0..<4 {
                 guard let id = queue.next() else { break }
                 group.addTaskUnlessCancelled {
-                    await self.checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch)
+                    await self.checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
                 }
             }
             while let outcome = await group.next() {
@@ -1835,7 +1844,7 @@ final class WatchStore: ObservableObject {
                 }
                 if !Task.isCancelled, let nextID = queue.next() {
                     group.addTaskUnlessCancelled {
-                        await self.checkQueuedApp(nextID, refresh: refresh, catalogBatch: catalogBatch)
+                        await self.checkQueuedApp(nextID, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
                     }
                 }
             }
@@ -1843,14 +1852,15 @@ final class WatchStore: ObservableObject {
         return session.isComplete
     }
 
-    private func checkQueuedApp(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch) async -> String? {
+    private func checkQueuedApp(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch,
+                                packageBatch: CheckPackageBatch) async -> String? {
         guard !Task.isCancelled else { return nil }
         if pending.contains(id) {
             while pending.contains(id), !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         } else {
-            await check(id, refresh: refresh, catalogBatch: catalogBatch)
+            await check(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
         }
         return Task.isCancelled ? nil : id
     }

@@ -202,8 +202,13 @@ final class WebsiteClient {
         return (page, WebsiteRelease(name: websiteText(listing["trackName"]), version: version, bundleID: bundleID))
     }
 
+    private var rateLimitedHosts: [String: Date] = [:]
+
     private func response(_ url: URL, method: String = "GET", range: String? = nil,
                           limit: Int = 2 * 1024 * 1024, skipRedirectedIPA: Bool = false) async throws -> (Data, HTTPURLResponse) {
+        if let host = url.host, let retryAt = rateLimitedHosts[host], retryAt > .now {
+            throw WebsiteError.unavailable
+        }
         var request = URLRequest(url: url, timeoutInterval: 12)
         request.httpMethod = method
         request.setValue(range, forHTTPHeaderField: "Range")
@@ -211,6 +216,10 @@ final class WebsiteClient {
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, let final = http.url,
               publicURL(final.absoluteString) != nil else { throw WebsiteError.unavailable }
+        if let host = url.host, let limit = RateLimit(response: http, message: "", now: .now), limit.limited {
+            rateLimitedHosts[host] = limit.retryAt
+            throw WebsiteError.unavailable
+        }
         if range != nil, http.statusCode == 200 || http.statusCode == 416 { throw WebsiteError.rangeUnavailable }
         guard range == nil ? http.statusCode == 200 : http.statusCode == 206 else { throw WebsiteError.unavailable }
         if method == "HEAD" || (skipRedirectedIPA && isIPAURL(final)) { return (Data(), http) }

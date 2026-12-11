@@ -132,6 +132,60 @@ final class CheckResumeTests: XCTestCase {
     }
 
     @MainActor
+    func testRepeatedPackageMetadataBenchmarkAcross25Records() async throws {
+        let slow = try XCTUnwrap(URL(string: "https://slow.example.com/App.ipa"))
+        let failing = try XCTUnwrap(URL(string: "https://offline.example.com/App.ipa"))
+        let fast = try XCTUnwrap(URL(string: "https://fast.example.com/App.ipa"))
+        let records: [Release.Asset] = (0..<25).map { index in
+            if index < 12 { return .init(name: "App.ipa", url: slow) }
+            if index < 17 { return .init(name: "App.ipa", url: failing) }
+            if index < 22 { return .init(name: "App.ipa", url: fast) }
+            return .init(name: "App.ipa", url: fast, digest: "variant-\(index)")
+        }
+        var baseline: [TimeInterval] = []
+        var optimized: [TimeInterval] = []
+        for _ in 0..<3 {
+            for reuse in [false, true] {
+                var loads = 0
+                let inspect: @MainActor (Release.Asset) async throws -> VerifiedPackage = { asset in
+                    loads += 1
+                    try await Task.sleep(for: .milliseconds(asset.url == slow ? 90 : 20))
+                    if asset.url == failing { throw URLError(.timedOut) }
+                    return VerifiedPackage(bundleID: "com.example.fixture", version: "2.0", build: "3", assetURL: asset.url)
+                }
+                let batch = CheckPackageBatch(load: inspect)
+                let start = Date()
+                var outcomes: [Bool] = []
+                for offset in stride(from: 0, to: records.count, by: 4) {
+                    let slice = Array(records[offset..<min(offset + 4, records.count)])
+                    let wave = await withTaskGroup(of: (Int, Bool).self, returning: [Bool].self) { group in
+                        for (index, asset) in slice.enumerated() {
+                            group.addTask {
+                                let package: VerifiedPackage?
+                                if reuse { package = try? await batch.read(asset) }
+                                else { package = try? await inspect(asset) }
+                                return (index, package?.bundleID == "com.example.fixture" && package?.build == "3")
+                            }
+                        }
+                        var values = Array(repeating: false, count: slice.count)
+                        for await (index, found) in group { values[index] = found }
+                        return values
+                    }
+                    outcomes.append(contentsOf: wave)
+                }
+                let elapsed = Date().timeIntervalSince(start)
+                XCTAssertEqual(outcomes, records.map { $0.url != failing })
+                XCTAssertEqual(loads, reuse ? 6 : 25)
+                if reuse { optimized.append(elapsed) } else { baseline.append(elapsed) }
+            }
+        }
+        let before = baseline.sorted()[1]
+        let after = optimized.sorted()[1]
+        print("CHECK ALL METADATA FIXTURE: 25 records, 25 → 6 requests, median \(before)s → \(after)s")
+        XCTAssertLessThan(after, before)
+    }
+
+    @MainActor
     func testBatchReusesSuccessfulAndFailedCatalogFetchesButNextBatchRetries() async throws {
         let url = try XCTUnwrap(URL(string: "https://example.com/apps.json"))
         let failing = try XCTUnwrap(URL(string: "https://example.com/offline.json"))

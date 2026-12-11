@@ -363,7 +363,7 @@ struct VerifiedPackage: Codable {
 }
 
 struct Release: Codable {
-    struct Asset: Codable, Identifiable {
+    struct Asset: Codable, Identifiable, Hashable {
         var id: URL { url }
         let name: String
         let url: URL

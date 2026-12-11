@@ -126,23 +126,26 @@ final class SourceClient {
     }
 }
 
-/// A batch shares the same catalog snapshot (including a failed fetch) for each URL.
+/// One Check All round shares each exact metadata result, including errors.
 @MainActor
-final class CheckCatalogBatch {
-    private let load: @MainActor (URL) async throws -> [TrackedApp]
-    private var requests: [URL: Task<[TrackedApp], Error>] = [:]
+final class CheckSnapshot<Key: Hashable, Value> {
+    private let load: @MainActor (Key) async throws -> Value
+    private var requests: [Key: Task<Value, Error>] = [:]
 
-    init(load: @escaping @MainActor (URL) async throws -> [TrackedApp]) {
+    init(load: @escaping @MainActor (Key) async throws -> Value) {
         self.load = load
     }
 
-    func read(_ url: URL) async throws -> [TrackedApp] {
-        if let request = requests[url] { return try await request.value }
-        let request = Task { try await load(url) }
-        requests[url] = request
+    func read(_ key: Key) async throws -> Value {
+        if let request = requests[key] { return try await request.value }
+        let request = Task { try await load(key) }
+        requests[key] = request
         return try await request.value
     }
 }
+
+typealias CheckCatalogBatch = CheckSnapshot<URL, [TrackedApp]>
+typealias CheckPackageBatch = CheckSnapshot<Release.Asset, VerifiedPackage>
 
 struct IPAMetadata {
     let name: String
