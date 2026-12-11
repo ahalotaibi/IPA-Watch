@@ -1,7 +1,7 @@
-name: IPA Watch Build 70 unsigned beta
+name: IPA Watch Build 71 unsigned beta
 on:
   push:
-    branches: [validation/ipa-beta-70]
+    branches: [validation/ipa-beta-71]
     paths:
       - .github/workflows/ipa-watch-beta-68.yml
       - ios/Sources/WatchView.swift
@@ -28,7 +28,7 @@ jobs:
         run: |
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
-      - name: Test Add and Gemini confirmation on iPhone simulator
+      - name: Test install confirmation, direct IPA, Add and Gemini
         shell: bash
         run: |
           set -euo pipefail
@@ -36,6 +36,8 @@ jobs:
           xcrun simctl bootstatus "$SIM" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchTests/WebsiteTests/testDirectIPAReadsOnlyRanges \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testTrackedSourceGeminiConsentShowsHostAndSendAfterCancel \
@@ -46,29 +48,29 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
-            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-70" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=70 build
-          APP="$(find "$RUNNER_TEMP/ipa-watch-70/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-71" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=71 build
+          APP="$(find "$RUNNER_TEMP/ipa-watch-71/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
           test -n "$APP" && test -f "$APP/Info.plist"
           PLIST="$APP/Info.plist"
-          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 70 ]]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 70" "$PLIST"
+          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 71 ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 71" "$PLIST"
           fi
-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 70
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 71
           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
           lipo "$APP/$BIN" -verify_arch arm64
-          mkdir -p "$RUNNER_TEMP/package70/Payload" "$RUNNER_TEMP/beta70"
-          ditto "$APP" "$RUNNER_TEMP/package70/Payload/$(basename "$APP")"
-          cd "$RUNNER_TEMP/package70"
-          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta70/IPA-Watch-build-70-unsigned.ipa"
-          cd "$RUNNER_TEMP/beta70"
-          unzip -tq IPA-Watch-build-70-unsigned.ipa
-          shasum -a 256 IPA-Watch-build-70-unsigned.ipa > SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/package71/Payload" "$RUNNER_TEMP/beta71"
+          ditto "$APP" "$RUNNER_TEMP/package71/Payload/$(basename "$APP")"
+          cd "$RUNNER_TEMP/package71"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta71/IPA-Watch-build-71-unsigned.ipa"
+          cd "$RUNNER_TEMP/beta71"
+          unzip -tq IPA-Watch-build-71-unsigned.ipa
+          shasum -a 256 IPA-Watch-build-71-unsigned.ipa > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build-70-unsigned
-          path: ${{ runner.temp }}/beta70/
+          name: IPA-Watch-build-71-unsigned
+          path: ${{ runner.temp }}/beta71/
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
