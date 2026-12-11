@@ -153,6 +153,17 @@ final class WatchAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
 }
 
 @MainActor
+struct CheckBackgroundExecution {
+    var begin: (@escaping () -> Void) -> UIBackgroundTaskIdentifier
+    var end: (UIBackgroundTaskIdentifier) -> Void
+
+    static let system = CheckBackgroundExecution(
+        begin: { UIApplication.shared.beginBackgroundTask(withName: "IPA Watch Check All", expirationHandler: $0) },
+        end: { UIApplication.shared.endBackgroundTask($0) }
+    )
+}
+
+@MainActor
 final class WatchStore: ObservableObject {
     static let refreshID = "org.ipawatch.app.refresh"
     @Published private(set) var apps: [TrackedApp] = []
@@ -179,6 +190,7 @@ final class WatchStore: ObservableObject {
         var checkedIDs: [String] = []
         var skippedIDs: [String] = []
         var refresh = false
+        var userInitiated: Bool? = nil
         var startedAt = Date()
         var finishedAt: Date?
 
@@ -214,6 +226,13 @@ final class WatchStore: ObservableObject {
     @Published private(set) var deliveredUpdateName: String?
     @Published private(set) var checkProgress: CheckProgress?
     private var checkSession: CheckSession?
+    #if DEBUG
+    var checkFixtureCompletion: String {
+        guard ProcessInfo.processInfo.arguments.contains("--test-check-resume"),
+              let ended = checkSession?.finishedAt else { return "" }
+        return String(ended.timeIntervalSince1970)
+    }
+    #endif
     @Published private(set) var lastSuccessfulCheck: Date?
     @Published private(set) var testingToken = false
     @Published private(set) var tokenQuota: ReleaseClient.TokenQuota?
@@ -251,6 +270,9 @@ final class WatchStore: ObservableObject {
     private var retryTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
     private var isActive = false
+    private let checkBackground: CheckBackgroundExecution
+    private var backgroundCheckID: UIBackgroundTaskIdentifier = .invalid
+    private var manualCheck: Task<Bool, Never>?
     private var lastPeriodic: Date?
     private var notificationTask: Task<Void, Never>?
     private var queuedAlerts = Set<String>()
@@ -262,7 +284,8 @@ final class WatchStore: ObservableObject {
     var updateCount: Int { apps.filter(\.hasUpdate).count }
 
     init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil,
-         releaseClient: ReleaseClient? = nil) {
+         releaseClient: ReleaseClient? = nil, checkBackground: CheckBackgroundExecution? = nil) {
+        self.checkBackground = checkBackground ?? .system
         self.defaults = defaults
         self.rejectedSourceLinks = defaults.object(forKey: Self.rejectedSourceLinksKey) as? [String: [String: String]] ?? [:]
         self.client = releaseClient ?? ReleaseClient()
@@ -1518,6 +1541,7 @@ final class WatchStore: ObservableObject {
         } else if let url = app.sourceURL, app.kind == .source {
             do {
                 let entries = try await readCatalog(url, refresh: refresh, batch: catalogBatch)
+                guard !Task.isCancelled else { return }
                 let matches = matchingCatalogReleases(entries, for: app)
                 sourceMetadata = matches.count == 1 ? matches.first : nil
                 if let entry = sourceMetadata, var release = entry.latest {
@@ -1554,6 +1578,7 @@ final class WatchStore: ObservableObject {
         } else {
             var checked = await client.check(app.repo, cached: app.latest, feed: app.feed,
                                              channel: app.selectedChannel, refresh: refresh)
+            guard !Task.isCancelled else { return }
             if var release = checked.release, release.rolling != nil {
                 if app.isCombinedLiveContainer {
                     release.verifiedPackage = nil
@@ -1619,7 +1644,8 @@ final class WatchStore: ObservableObject {
             defaults.set(anonymousReset, forKey: resetKey)
         }
         guard let index = apps.firstIndex(where: { $0.id == id }), apps[index].kind == app.kind,
-              apps[index].sourceURL == app.sourceURL, apps[index].repo == app.repo else { return }
+              apps[index].sourceURL == app.sourceURL, apps[index].repo == app.repo,
+              catalogBatch == nil || apps[index].monitorsUpdates else { return }
         if let entry = recoveredSource {
             apps[index].sourceURL = entry.sourceURL
             apps[index].catalogID = entry.catalogID
@@ -1693,7 +1719,8 @@ final class WatchStore: ObservableObject {
         apps[index].retry = result.warning == .limited
         save()
         if result.release != nil || result.feed != nil || websiteMetadata?.version != nil {
-            await syncNotifications(alerting: [id]).value
+            let delivery = syncNotifications(alerting: [id])
+            if catalogBatch == nil { await delivery.value }
         }
     }
 
@@ -1708,7 +1735,7 @@ final class WatchStore: ObservableObject {
     }
 
     func checkAll() async {
-        guard !checkingAll else { return }
+        guard !checkingAll, manualCheck == nil else { return }
         let unlinked = apps.filter { $0.inventoryOnly == true && !$0.canCheck &&
             $0.sourceMissing != true && $0.monitorUpdates != false }.map(\.id)
         Task {
@@ -1716,11 +1743,12 @@ final class WatchStore: ObservableObject {
         }
         // A queue interrupted by backgrounding or a relaunch is continued, never
         // restarted: completed apps are not requested again.
-        if let session = checkSession, !session.isComplete {
+        if var session = checkSession, !session.isComplete {
+            session.userInitiated = true
             await runCheckSession(session)
         } else {
             await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
-                             skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id))
+                             skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id), userInitiated: true)
         }
     }
 
@@ -1768,14 +1796,15 @@ final class WatchStore: ObservableObject {
     @discardableResult
     func resumeInterruptedCheckIfNeeded() async -> Bool {
         guard let session = checkSession, !session.isComplete else { return false }
-        if checkingAll { return true }
+        if checkingAll || manualCheck != nil { return true }
         await runCheckSession(session)
         return true
     }
 
     @discardableResult
-    private func checkBatch(_ ids: [String], refresh: Bool = false, skipped: [String] = []) async -> Bool {
-        guard !checkingAll else { return false }
+    private func checkBatch(_ ids: [String], refresh: Bool = false, skipped: [String] = [],
+                            userInitiated: Bool = false) async -> Bool {
+        guard !checkingAll, manualCheck == nil else { return false }
         // Never replace a queue that still has unfinished apps. New work is
         // appended so an interrupted resume keeps its place and completed apps
         // are not requested a second time.
@@ -1786,6 +1815,7 @@ final class WatchStore: ObservableObject {
                 session.skippedIDs.append(id)
             }
             if refresh { session.refresh = true }
+            if userInitiated { session.userInitiated = true }
             return await runCheckSession(session)
         }
         if ids.isEmpty {
@@ -1796,13 +1826,45 @@ final class WatchStore: ObservableObject {
             }
             return false
         }
-        let session = CheckSession(orderedIDs: ids, skippedIDs: skipped, refresh: refresh)
+        let session = CheckSession(orderedIDs: ids, skippedIDs: skipped, refresh: refresh,
+                                   userInitiated: userInitiated ? true : nil)
         return await runCheckSession(session)
     }
 
     @discardableResult
     private func runCheckSession(_ initial: CheckSession) async -> Bool {
-        guard !checkingAll, !initial.isComplete else { return false }
+        guard !checkingAll, manualCheck == nil, !initial.isComplete else { return false }
+        guard initial.userInitiated == true else { return await performCheckSession(initial) }
+        let work = Task { await self.performCheckSession(initial) }
+        manualCheck = work
+        backgroundCheckID = checkBackground.begin { [weak self] in
+            guard let self else { return }
+            self.manualCheck?.cancel()
+            if let checkpoint = self.checkSession { self.persist(checkpoint) }
+            self.endCheckBackgroundExecution()
+        }
+        let completed = await withTaskCancellationHandler {
+            await work.value
+        } onCancel: {
+            work.cancel()
+        }
+        manualCheck = nil
+        endCheckBackgroundExecution()
+        if !completed, work.isCancelled, isActive, !Task.isCancelled {
+            // A foreground transition can arrive while expired work is still winding down.
+            await resumeInterruptedCheckIfNeeded()
+        }
+        return completed
+    }
+
+    private func endCheckBackgroundExecution() {
+        guard backgroundCheckID != .invalid else { return }
+        let id = backgroundCheckID
+        backgroundCheckID = .invalid
+        checkBackground.end(id)
+    }
+
+    private func performCheckSession(_ initial: CheckSession) async -> Bool {
         checkingAll = true
         var session = initial
         persist(session)
@@ -1826,27 +1888,36 @@ final class WatchStore: ObservableObject {
             try await websites.verifyPackage(asset)
         }
         var queue = session.remainingIDs.makeIterator()
-        await withTaskGroup(of: String?.self) { group in
-            // Keep four checks moving without launching one request per app all at once.
-            for _ in 0..<4 {
-                guard let id = queue.next() else { break }
-                group.addTaskUnlessCancelled {
-                    await self.checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+        await withTaskCancellationHandler {
+            await withTaskGroup(of: String?.self) { group in
+                // Keep four checks moving without launching one request per app all at once.
+                for _ in 0..<4 {
+                    guard let id = queue.next() else { break }
+                    group.addTaskUnlessCancelled {
+                        await self.checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+                    }
+                }
+                while let outcome = await group.next() {
+                    if let id = outcome, !session.completedIDs.contains(id) {
+                        session.completedIDs.append(id)
+                        if apps.contains(where: { $0.id == id && $0.monitorsUpdates }) {
+                            session.checkedIDs.append(id)
+                        } else if !session.skippedIDs.contains(id) {
+                            session.skippedIDs.append(id)
+                        }
+                        persist(session)
+                    }
+                    if !Task.isCancelled, let nextID = queue.next() {
+                        group.addTaskUnlessCancelled {
+                            await self.checkQueuedApp(nextID, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+                        }
+                    }
                 }
             }
-            while let outcome = await group.next() {
-                if let id = outcome, !session.completedIDs.contains(id) {
-                    session.completedIDs.append(id)
-                    if apps.contains(where: { $0.id == id && $0.canCheck }) {
-                        session.checkedIDs.append(id)
-                    }
-                    persist(session)
-                }
-                if !Task.isCancelled, let nextID = queue.next() {
-                    group.addTaskUnlessCancelled {
-                        await self.checkQueuedApp(nextID, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
-                    }
-                }
+        } onCancel: {
+            Task { @MainActor in
+                catalogBatch.cancel()
+                packageBatch.cancel()
             }
         }
         return session.isComplete
@@ -1855,6 +1926,7 @@ final class WatchStore: ObservableObject {
     private func checkQueuedApp(_ id: String, refresh: Bool, catalogBatch: CheckCatalogBatch,
                                 packageBatch: CheckPackageBatch) async -> String? {
         guard !Task.isCancelled else { return nil }
+        guard apps.contains(where: { $0.id == id && $0.monitorsUpdates }) else { return id }
         if pending.contains(id) {
             while pending.contains(id), !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))

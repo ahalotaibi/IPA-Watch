@@ -1143,16 +1143,16 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(reached, 7, "The check did not reach 7 of 21.")
 
         XCUIDevice.shared.press(.home)
-        Thread.sleep(forTimeInterval: 3)
+        Thread.sleep(forTimeInterval: 8)
+        let returningAt = Date().timeIntervalSince1970
         app.activate()
-
-        if progress.waitForExistence(timeout: 10) {
-            let resumed = checkingNumber(progress.label) ?? 0
-            XCTAssertGreaterThanOrEqual(resumed, reached,
-                                        "Returning to the app restarted the check from the first item.")
-        }
         let summary = app.staticTexts["ipa-watch-check-summary"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 40))
+        XCTAssertTrue(summary.waitForExistence(timeout: 30))
+        if let value = summary.value as? String, let finishedAt = Double(value) {
+            XCTAssertLessThan(finishedAt, returningAt, "The queue must finish before the app is brought back.")
+        } else {
+            XCTFail("Missing completion timestamp for the background check.")
+        }
     }
 
     func testCheckAllResumesFromFirstUnfinishedAfterRelaunch() {

@@ -2226,6 +2226,9 @@ struct WatchView: View {
                 let verifiedUpdates = successful.filter(\.hasUpdate).count
                 Text("Checked \(progress.completed) apps · \(verifiedUpdates) updates")
                     .accessibilityIdentifier("ipa-watch-check-summary")
+                    #if DEBUG
+                    .accessibilityValue(store.checkFixtureCompletion)
+                    #endif
                 let skipped = progress.skippedIDs.compactMap { id in
                     store.apps.first { $0.id == id && !progress.checkedIDs.contains(id) }
                 }

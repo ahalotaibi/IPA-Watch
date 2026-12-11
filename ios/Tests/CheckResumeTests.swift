@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import IPAWatch
 
 final class CheckResumeTests: XCTestCase {
@@ -14,11 +15,12 @@ final class CheckResumeTests: XCTestCase {
     }
 
     @MainActor
-    private func makeStore(_ defaults: UserDefaults) -> WatchStore {
+    private func makeStore(_ defaults: UserDefaults, background: CheckBackgroundExecution? = nil) -> WatchStore {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CheckResumeFixtureProtocol.self]
         let client = ReleaseClient(session: URLSession(configuration: configuration))
-        return WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), releaseClient: client)
+        return WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), releaseClient: client,
+                          checkBackground: background)
     }
 
     @MainActor
@@ -129,6 +131,52 @@ final class CheckResumeTests: XCTestCase {
             XCTAssertTrue((1...2).contains(count), "\(app.id) should resume once if unfinished.")
         }
         XCTAssertEqual(CheckResumeFixtureProtocol.peakRequests, 4)
+    }
+
+    @MainActor
+    func testManualCheckExpiresAndRestartsOnlyUnfinishedRecords() async throws {
+        let defaults = try makeDefaults()
+        let apps = makeApps(5)
+        defaults.set(try JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
+        defaults.set(false, forKey: "ipa-watch-periodic")
+        CheckResumeFixtureProtocol.reset()
+        CheckResumeFixtureProtocol.delay = 0.4
+        CheckResumeFixtureProtocol.delayByRepo = [apps[0].id: 0.02]
+        var expiration: (() -> Void)?
+        var beginCount = 0
+        var ended: [UIBackgroundTaskIdentifier] = []
+        let token = UIBackgroundTaskIdentifier(rawValue: 41)
+        let background = CheckBackgroundExecution(begin: { handler in
+            beginCount += 1
+            expiration = handler
+            return token
+        }, end: { ended.append($0) })
+        let store = makeStore(defaults, background: background)
+        let check = Task { await store.checkAll() }
+        for _ in 0..<100 where store.checkProgress?.completed != 1 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(beginCount, 1)
+        XCTAssertEqual(store.checkProgress?.completed, 1)
+        store.setActive(false)
+        try XCTUnwrap(expiration)()
+        XCTAssertEqual(ended, [token])
+        await check.value
+        XCTAssertEqual(store.checkProgress?.completed, 1)
+        XCTAssertEqual(ended, [token])
+        let checkpoint = try XCTUnwrap(defaults.data(forKey: "ipa-watch-check-session"))
+        let saved = try JSONDecoder().decode(WatchStore.CheckSession.self, from: checkpoint)
+        XCTAssertEqual(saved.completedIDs, [apps[0].id])
+        XCTAssertEqual(saved.remainingIDs, Array(apps.dropFirst()).map(\.id))
+        CheckResumeFixtureProtocol.delay = 0.01
+        store.setActive(true)
+        for _ in 0..<200 where store.checkProgress?.completed != apps.count {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(store.checkProgress?.completed, apps.count)
+        XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[0].id), 1)
+        XCTAssertEqual(beginCount, 2)
+        XCTAssertEqual(ended, [token, token])
     }
 
     @MainActor

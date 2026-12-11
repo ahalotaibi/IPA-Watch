@@ -142,6 +142,10 @@ final class CheckSnapshot<Key: Hashable, Value> {
         requests[key] = request
         return try await request.value
     }
+
+    func cancel() {
+        for request in requests.values { request.cancel() }
+    }
 }
 
 typealias CheckCatalogBatch = CheckSnapshot<URL, [TrackedApp]>
