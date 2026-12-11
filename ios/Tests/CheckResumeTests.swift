@@ -170,7 +170,7 @@ final class CheckResumeTests: XCTestCase {
         XCTAssertEqual(saved.remainingIDs, Array(apps.dropFirst()).map(\.id))
         CheckResumeFixtureProtocol.delay = 0.01
         store.setActive(true)
-        for _ in 0..<200 where store.checkProgress?.completed != apps.count {
+        for _ in 0..<200 where ended.count < 2 {
             try await Task.sleep(for: .milliseconds(5))
         }
         XCTAssertEqual(store.checkProgress?.completed, apps.count)
