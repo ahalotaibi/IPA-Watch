@@ -83,10 +83,20 @@
       "bundleIdentifier": "dev.keyreach.beta",
       "developerName": "3amer al3otaibi",
       "subtitle": "Arabic and English keyboard for iPhone.",
-      "localizedDescription": "Switch languages with a swipe, use 20 Kuwaiti stickers, save favorites, translate selected text on supported iPhones, and customize the keyboard with Aurora and Neon themes.",
+      "localizedDescription": "Switch languages with a swipe, use 32 Kuwaiti stickers, save favorites, translate selected text on supported iPhones, and customize the keyboard with Aurora and Neon themes.",
       "iconURL": "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/web/catalog/keyreach.png",
       "category": "utilities",
       "versions": [
+        {
+          "version": "1.0.2",
+          "buildVersion": "42",
+          "date": "2026-12-12",
+          "localizedDescription": "Adds 32 smaller, transparent Kuwaiti stickers in a four-column grid, a glass toolbar, and touch glow and ripple effects.",
+          "downloadURL": "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.2/KeyReach-1.0.2-unsigned.ipa",
+          "size": 2590511,
+          "minOSVersion": "17.0",
+          "sha256": "9b9d43fd395f5b1d7e298b17deb34ce9c9e68f3f9ee07bfbff64647585bb7478"
+        },
         {
           "version": "1.0.1",
           "buildVersion": "36",
