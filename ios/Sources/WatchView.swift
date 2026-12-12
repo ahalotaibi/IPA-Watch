@@ -1407,6 +1407,7 @@ struct WatchView: View {
                         suggestedDraft = (name, bundleID, url, repo)
                         showSuggestedVersion = true
                     }.buttonStyle(.bordered).disabled(suggestedPending != nil)
+                        .accessibilityIdentifier("ipa-watch-track-suggestion-" + bundleID)
                 }
             })
         } else {

@@ -29,17 +29,39 @@ final class IPAWatchUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora"]
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora",
+                               "--test-featured-keyreach", UUID().uuidString]
         app.launch()
-        let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        let tabs = app.descendants(matching: .any)
+        let add = tabs["ipa-watch-add-tab"].firstMatch
+        let updates = tabs["ipa-watch-updates-tab"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 12))
         add.tap()
-        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"]
+        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
         reveal(featured, in: app)
-        featured.tap()
-        XCTAssertTrue(app.staticTexts["KeyReach"].firstMatch.waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["Track App"].firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["Carlizu"].exists)
+        let track = app.buttons["ipa-watch-track-suggestion-dev.keyreach.beta"].firstMatch
+        // Featured is expanded by default. Do not tap its header and collapse it.
+        reveal(track, in: app)
+        track.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 6))
+        XCTAssertTrue(alert.staticTexts["KeyReach"].exists)
+        let version = alert.textFields.firstMatch
+        version.tap()
+        version.typeText("1.0")
+        alert.buttons["Track App"].tap()
+        waitForValue("1", on: updates)
+        updates.tap()
+        XCTAssertTrue(app.staticTexts["KeyReach"].firstMatch.waitForExistence(timeout: 10))
+        let status = app.staticTexts["ipa-watch-app-card-status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.label.contains("1.0.1"))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(updates.waitForExistence(timeout: 10))
+        updates.tap()
+        XCTAssertTrue(app.staticTexts["KeyReach"].firstMatch.waitForExistence(timeout: 10))
     }
 
     func testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest() {

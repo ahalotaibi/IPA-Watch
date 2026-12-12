@@ -23,6 +23,14 @@ struct IPAWatchApp: App {
             """
             UserDefaults.standard.set(Data(folders.utf8), forKey: "ipa-watch-app-folders")
         }
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-featured-keyreach"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1),
+           let defaults = UserDefaults(suiteName: "org.ipawatch.test-featured-keyreach." + ProcessInfo.processInfo.arguments[index + 1]) {
+            defaults.set(false, forKey: "ipa-watch-periodic")
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [UpdateFixtureProtocol.self]
+            return WatchStore(defaults: defaults, releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
+        }
         if ProcessInfo.processInfo.arguments.contains("--test-badge") {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [UpdateFixtureProtocol.self]
@@ -2244,13 +2252,16 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
 
 private final class UpdateFixtureProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
-        request.url?.host == "api.github.com" && request.url?.path == "/repos/ipa-watch-fixture/test-app/releases"
+        guard let url = request.url, url.host == "api.github.com" else { return false }
+        return ["/repos/ipa-watch-fixture/test-app/releases", "/repos/ahalotaibi/keyreach-releases/releases"].contains(url.path)
     }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200,
             httpVersion: nil, headerFields: ["Content-Type": "application/json"]) else { return }
-        let payload = #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/test-app/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
+        let payload = url.path == "/repos/ahalotaibi/keyreach-releases/releases"
+            ? #"[{"tag_name":"v1.0.1","html_url":"https://github.com/ahalotaibi/KeyReach-Releases/releases/tag/v1.0.1","draft":false,"prerelease":false,"assets":[]}]"#
+            : #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/test-app/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(payload.utf8))
         client?.urlProtocolDidFinishLoading(self)
