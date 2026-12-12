@@ -93,10 +93,16 @@ struct IPAWatchApp: App {
            let url = URL(string: "https://example.com/update") {
             defaults.set(false, forKey: "ipa-watch-periodic")
             defaults.set(true, forKey: "ipa-watch-notifications")
-            let latest = ProcessInfo.processInfo.arguments.contains("--test-compact-cards") ? "2.0" : "1.0"
+            let installFixture = ProcessInfo.processInfo.arguments.contains("--test-install-confirmation")
+            let latest = installFixture || ProcessInfo.processInfo.arguments.contains("--test-compact-cards") ? "2.0" : "1.0"
+            var release = Release(tag: latest, url: url, assets: [], checked: .now, channel: .stable)
+            if installFixture, let fixtureAsset = URL(string: "https://example.invalid/Fixture.ipa") {
+                release.assets = [Release.Asset(name: "Fixture.ipa", url: fixtureAsset)]
+                release.verifiedPackage = VerifiedPackage(bundleID: "dev.ipawatch.fixture",
+                                                          version: "2.0", build: "20", assetURL: fixtureAsset)
+            }
             let app = TrackedApp(repo: "ipa-watch-fixture/test-app", installed: "1.0",
-                                 latest: Release(tag: latest, url: url, assets: [], checked: .now, channel: .stable),
-                                 channel: .stable, provider: .github, name: "Badge Test")
+                                 latest: release, channel: .stable, provider: .github, name: "Badge Test")
             defaults.set(try? JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
             return defaults
         }
