@@ -384,3 +384,6 @@
 "snow-lighting" = "スノーの明るさ";
 "snow-lighting-day" = "昼";
 "snow-lighting-night" = "夜";
+"ipa-watch-build-number" = "ビルド番号";
+"ipa-last-verified-version" = "最後に検証したIPAのバージョンとビルド";
+"ipa-previous-release" = "前回確認したリリース";

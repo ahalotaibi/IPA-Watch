@@ -2,6 +2,24 @@ import XCTest
 @testable import IPAWatch
 
 final class SourceCatalogTests: XCTestCase {
+    func testSourcePickerDeduplicatesCurrentSourceWithoutHidingVariants() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/"))
+        let sameURL = try XCTUnwrap(URL(string: "https://EXAMPLE.org:443#duplicate"))
+        let differentURL = try XCTUnwrap(URL(string: "https://example.org/?channel=beta"))
+        let current = TrackedApp(repo: "", installed: "458.0.0", latest: nil,
+                                 provider: .source, name: "RyukGram", bundleId: "com.burbn.instagram", sourceURL: url)
+        func candidate(_ url: URL, _ name: String = "RyukGram", reliable: Bool = false) -> DiscoveryCandidate {
+            DiscoveryCandidate(kind: .source, url: url, name: name, developer: "Ryuk", iconURL: nil, release: nil,
+                               reliable: reliable, bundleID: "com.burbn.instagram")
+        }
+        let rows = sourcePickerRows([candidate(url), candidate(sameURL, reliable: true),
+                                    candidate(url, "RyukGram Beta"), candidate(differentURL)])
+        XCTAssertEqual(rows.count, 3)
+        let first = try XCTUnwrap(rows.first)
+        XCTAssertTrue(first.reliable)
+        XCTAssertEqual(rows.filter { $0.isCurrentSource(for: current) }.count, 1)
+    }
+
     func testAppSearchDeduplicatesSharedPackageWithoutMergingVariants() throws {
         let repo = try XCTUnwrap(URL(string: "https://github.com/example/tubehaus"))
         let feed = try XCTUnwrap(URL(string: "https://example.com/altstore.json"))

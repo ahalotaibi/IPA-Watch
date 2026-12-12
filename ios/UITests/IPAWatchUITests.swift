@@ -642,7 +642,9 @@ final class IPAWatchUITests: XCTestCase {
         let ai = app.buttons["Search with AI"]
         XCTAssertTrue(ai.waitForExistence(timeout: 8))
         XCTAssertTrue(ai.isEnabled)
-        XCTAssertTrue(app.staticTexts["Fixture Publisher"].exists)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Fixture Publisher").count, 1)
+        XCTAssertTrue(app.descendants(matching: .any)["ipa-watch-current-update-source"].firstMatch.exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Add Source").count, 1)
         XCTAssertFalse(app.staticTexts["No verified alternative source was found. The current source was kept."].exists)
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Wallpapers"].exists)
@@ -799,10 +801,10 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertEqual(search.value as? String, "TubeHaus")
     }
 
-    func testAboutShowsVersionOnly() {
+    func testAboutShowsVersionAndSeparateBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let expected = "1.3.1"
+        let expected = "1.3.2"
         let locales = [
             ("en", "en_US"), ("ar", "ar_KW"), ("es", "es_ES"), ("fr", "fr_FR"), ("de", "de_DE"),
             ("ja", "ja_JP"), ("ko", "ko_KR"), ("hi", "hi_IN"), ("ur", "ur_PK")
@@ -818,6 +820,9 @@ final class IPAWatchUITests: XCTestCase {
             let version = app.descendants(matching: .any)["ipa-watch-app-version"].firstMatch
             reveal(version, in: app)
             XCTAssertEqual(version.value as? String, expected, language)
+            let build = app.descendants(matching: .any)["ipa-watch-build-number"].firstMatch
+            reveal(build, in: app)
+            XCTAssertEqual(build.value as? String, "73", language)
             let checkUpdate = app.buttons["ipa-watch-self-update-check"]
             reveal(checkUpdate, in: app)
             XCTAssertTrue(checkUpdate.exists, "App update check missing for " + language)

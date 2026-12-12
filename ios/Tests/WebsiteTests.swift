@@ -68,6 +68,24 @@ final class WebsiteTests: XCTestCase {
         XCTAssertEqual(release.version, "2.3.4")
         XCTAssertEqual(release.name, "Demo Watch")
         XCTAssertEqual(release.asset?.url.absoluteString, "https://example.com/extensionless")
+        let verified = try XCTUnwrap(release.verifiedPackage)
+        let suite = "ipawatch-direct-confirm-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tracked = TrackedApp(repo: "", installed: "2.3.3", latest: nil, key: "direct:demo",
+                                 provider: .website, name: "Demo Watch", bundleId: verified.bundleID,
+                                 sourceURL: verified.assetURL, websiteDirect: true)
+        defaults.set(try JSONEncoder().encode([tracked]), forKey: "ipa-watch-v1")
+        defaults.set(false, forKey: "ipa-watch-periodic")
+        let store = WatchStore(defaults: defaults, websiteClient: client)
+        await store.check(tracked.id)
+        XCTAssertEqual(store.apps.first?.markableVersion, "2.3.4")
+        XCTAssertEqual(store.markInstalled(tracked.id, version: "2.3.3"), "install-confirm-version-changed")
+        XCTAssertNil(store.markInstalled(tracked.id, version: "2.3.4"))
+        let restored = WatchStore(defaults: defaults)
+        XCTAssertEqual(restored.apps.first?.installed, "2.3.4")
+        XCTAssertEqual(restored.apps.first?.installedBuild, verified.build)
+        XCTAssertEqual(restored.updateCount, 0)
     }
 }
 

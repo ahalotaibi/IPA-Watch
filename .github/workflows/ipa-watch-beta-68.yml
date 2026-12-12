@@ -1,7 +1,7 @@
-name: IPA Watch Build 72 unsigned beta
+name: IPA Watch 1.3.2 release candidate
 on:
   push:
-    branches: [validation/ipa-beta-72]
+    branches: [validation/ipa-1.3.2-rc]
     paths:
       - .github/workflows/ipa-watch-beta-68.yml
       - ios/Sources/WatchView.swift
@@ -11,18 +11,11 @@ permissions:
 jobs:
   package:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Apply the reviewed Build 72 source changes
-        shell: bash
-        run: |
-          set -euo pipefail
-          git apply --check --include='ios/**' IPA-Watch-Build72.patch
-          git apply --include='ios/**' IPA-Watch-Build72.patch
-          git diff --check
       - name: Check the three About link destinations
         shell: bash
         run: |
@@ -43,9 +36,12 @@ jobs:
           xcrun simctl bootstatus "$SIM" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/ipa-watch-72-sim" CURRENT_PROJECT_VERSION=72 \
+            -derivedDataPath "$RUNNER_TEMP/ipa-watch-73-sim" CURRENT_PROJECT_VERSION=73 \
             -only-testing:IPAWatchTests/WebsiteTests/testDirectIPAReadsOnlyRanges \
             -only-testing:IPAWatchTests/CoreTests/testMatchingVersionWithoutBuildIsInformational \
+            -only-testing:IPAWatchTests/SourceCatalogTests/testRejectedWallpapersSourcePersistsWithoutOverwritingInstalledRecord \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleEnglish \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndSeparateBuild \
             -only-testing:IPAWatchTests/SourceCatalogTests/testSourcePickerDeduplicatesCurrentSourceWithoutHidingVariants \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcePickerOffersAIWithExistingVerifiedSource \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
@@ -59,46 +55,47 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
-            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-72" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=72 build
-          APP="$(find "$RUNNER_TEMP/ipa-watch-72/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-73" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=73 build
+          APP="$(find "$RUNNER_TEMP/ipa-watch-73/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
           test -n "$APP" && test -f "$APP/Info.plist"
           PLIST="$APP/Info.plist"
-          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 72 ]]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 72" "$PLIST"
+          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 73 ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 73" "$PLIST"
           fi
-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 72
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 73
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")" = 1.3.2
           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
           lipo "$APP/$BIN" -verify_arch arm64
-          mkdir -p "$RUNNER_TEMP/package72/Payload" "$RUNNER_TEMP/beta72"
-          ditto "$APP" "$RUNNER_TEMP/package72/Payload/$(basename "$APP")"
-          cd "$RUNNER_TEMP/package72"
-          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta72/IPA-Watch-build-72-unsigned.ipa"
-          cd "$RUNNER_TEMP/beta72"
-          unzip -tq IPA-Watch-build-72-unsigned.ipa
-          shasum -a 256 IPA-Watch-build-72-unsigned.ipa > SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/package73/Payload" "$RUNNER_TEMP/rc73"
+          ditto "$APP" "$RUNNER_TEMP/package73/Payload/$(basename "$APP")"
+          cd "$RUNNER_TEMP/package73"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/rc73/IPA-Watch-1.3.2-rc-build-73-unsigned.ipa"
+          cd "$RUNNER_TEMP/rc73"
+          unzip -tq IPA-Watch-1.3.2-rc-build-73-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.2-rc-build-73-unsigned.ipa > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build-72-unsigned
-          path: ${{ runner.temp }}/beta72/
+          name: IPA-Watch-1.3.2-rc-build-73-unsigned
+          path: ${{ runner.temp }}/rc73/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 3
       - name: Package the tested simulator build
         shell: bash
         run: |
           set -euo pipefail
-          APP="$RUNNER_TEMP/ipa-watch-72-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
+          APP="$RUNNER_TEMP/ipa-watch-73-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
           test -f "$APP/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 72
-          mkdir -p "$RUNNER_TEMP/beta72-sim"
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/beta72-sim/IPA-Watch-build-72-simulator.zip"
-          unzip -tq "$RUNNER_TEMP/beta72-sim/IPA-Watch-build-72-simulator.zip"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 73
+          mkdir -p "$RUNNER_TEMP/rc73-sim"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/rc73-sim/IPA-Watch-1.3.2-rc-build-73-simulator.zip"
+          unzip -tq "$RUNNER_TEMP/rc73-sim/IPA-Watch-1.3.2-rc-build-73-simulator.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build-72-simulator
-          path: ${{ runner.temp }}/beta72-sim/
+          name: IPA-Watch-1.3.2-rc-build-73-simulator
+          path: ${{ runner.temp }}/rc73-sim/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 1
+          retention-days: 3

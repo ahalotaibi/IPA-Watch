@@ -384,3 +384,6 @@
 "snow-lighting" = "눈 테마 조명";
 "snow-lighting-day" = "낮";
 "snow-lighting-night" = "밤";
+"ipa-watch-build-number" = "빌드 번호";
+"ipa-last-verified-version" = "마지막으로 확인한 IPA 버전 및 빌드";
+"ipa-previous-release" = "이전에 확인한 릴리스";

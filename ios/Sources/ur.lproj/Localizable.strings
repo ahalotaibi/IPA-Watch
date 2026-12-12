@@ -384,3 +384,6 @@
 "snow-lighting" = "برف تھیم کی روشنی";
 "snow-lighting-day" = "دن";
 "snow-lighting-night" = "رات";
+"ipa-watch-build-number" = "بلڈ نمبر";
+"ipa-last-verified-version" = "آخری تصدیق شدہ IPA ورژن اور بلڈ";
+"ipa-previous-release" = "پہلے دیکھا گیا اجرا";

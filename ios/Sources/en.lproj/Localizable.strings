@@ -142,7 +142,7 @@
 "origin-inventory" = "Installed inventory";
 "origin-empty" = "No apps from this source.";
 
-"buildUnverified" = "Version matches — build unverified";
+"buildUnverified" = "Version matches; build number unavailable";
 "base-installed" = "Installed base app version";
 "tweak-installed" = "Installed tweak version";
 "tweak-build" = "Installed tweak build";
@@ -440,7 +440,7 @@
 "lighthouse-accent" = "Lighthouse accent";
 "lighthouse-accent-gold" = "Gold";
 "lighthouse-accent-blue" = "Light blue";
-"catalog-app-not-found" = "This source does not list the matching app or version.";
+"catalog-app-not-found" = "The current source does not list a matching app or version.";
 
 "self-update-title" = "IPA Watch update available";
 "self-update-view" = "Update";
@@ -507,3 +507,12 @@
 "personal-ai-not-tested" = "Not tested";
 "ai-app-ipa-link" = "IPA download link";
 "personal-ai-cancel" = "Cancel";
+
+"current-update-source" = "Current Source";
+
+"installed-build-optional-help" = "The build number is optional. Leave it blank if you don’t know it.";
+"install-confirm-version-changed" = "The update changed. Close this window and check the app again.";
+"install-confirm-package-unverified" = "This IPA could not be verified. Check its source or enter the installed version in App details.";
+"ipa-watch-build-number" = "Build number";
+"ipa-last-verified-version" = "Last verified IPA version and build";
+"ipa-previous-release" = "Previously seen release";

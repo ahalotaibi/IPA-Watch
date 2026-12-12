@@ -271,7 +271,7 @@ final class WatchStore: ObservableObject {
     private let client: ReleaseClient
     private let discovery: SourceDiscovery
     private let sources = SourceClient()
-    private let websites = WebsiteClient()
+    private let websites: WebsiteClient
     private var anonymousReset: Date?
     private var retryTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
@@ -290,7 +290,9 @@ final class WatchStore: ObservableObject {
     var updateCount: Int { apps.filter(\.hasUpdate).count }
 
     init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil,
-         releaseClient: ReleaseClient? = nil, checkBackground: CheckBackgroundExecution? = nil) {
+         releaseClient: ReleaseClient? = nil, checkBackground: CheckBackgroundExecution? = nil,
+         websiteClient: WebsiteClient? = nil) {
+        self.websites = websiteClient ?? WebsiteClient()
         self.checkBackground = checkBackground ?? .system
         self.defaults = defaults
         self.rejectedSourceLinks = defaults.object(forKey: Self.rejectedSourceLinksKey) as? [String: [String: String]] ?? [:]
@@ -569,7 +571,7 @@ final class WatchStore: ObservableObject {
         if app.isAppStoreSource && !app.comparesOfficialVersion { return "app-store-reference" }
         switch app.comparison(with: release) {
         case .current, .update, .ahead: return nil
-        case .buildUnverified: return "buildUnverified"
+        case .buildUnverified: return nil // A matching version with incomplete build metadata is informational.
         case .nightlyUnverified: return "nightlyUnverified"
         case .unknown: return "comparison-unavailable"
         }
@@ -642,53 +644,65 @@ final class WatchStore: ObservableObject {
         return pending
     }
 
-    func markInstalled(_ id: String, version: String) {
-        guard let index = apps.firstIndex(where: { $0.id == id }),
-              apps[index].markableVersion == version else { return }
-        let release = apps[index].release
+    @discardableResult
+    func markInstalled(_ id: String, version: String) -> String? {
+        guard let index = apps.firstIndex(where: { $0.id == id }) else { return "version-save-missing" }
+        var app = apps[index]
+        guard app.markableVersion == version else { return "install-confirm-version-changed" }
+        let release = app.release
+        let pending = app.downloadedVersion == version
+        if app.kind == .github || release?.assets.isEmpty == false {
+            guard pending ? app.downloadedPackageVerified == true : release?.verifiedPackage != nil else {
+                return "install-confirm-package-unverified"
+            }
+        }
+        let rolling = pending ? app.downloadedRolling : release?.rolling
+        let parts = release.flatMap { $0.tag == version && !pending ? app.releaseVersions($0) : nil }
+        let plain = VersionParts(version)
+        let base = pending
+            ? app.downloadedBase ?? (app.isRyukGramRepository ? nil : plain?.version)
+            : parts?.base?.version
+        let tweak = pending
+            ? app.downloadedTweak ?? (app.isRyukGramRepository ? plain?.version : nil)
+            : parts?.tweak?.version
+        guard base != nil || tweak != nil || rolling != nil else { return "install-confirm-version-changed" }
+        if let base {
+            app.installed = base
+            app.installedBuild = pending ? app.downloadedBuild ?? plain?.build :
+                release?.verifiedPackage?.build ?? rolling?.build ?? release?.build ?? parts?.base?.build
+        }
+        if let tweak {
+            app.installedTweak = tweak
+            app.installedTweakBuild = pending ? app.downloadedTweakBuild : release?.tweakBuild ?? parts?.tweak?.build
+        }
+        app.installedCommit = rolling?.commit
+        app.installedRollingFingerprint = rolling?.fingerprint
+        app.installationConfirmed = true
+        app.downloadedRolling = nil
+        app.downloadedBuild = nil
+        app.downloadedBase = nil
+        app.downloadedTweak = nil
+        app.downloadedTweakBuild = nil
+        app.downloadedVersion = nil
+        app.downloadedPackageVerified = nil
+        var updated = apps
+        updated[index] = app
+        do { defaults.set(try JSONEncoder().encode(updated), forKey: storageKey) }
+        catch { return "storage" }
+        apps = updated
         if let data = defaults.data(forKey: "ipa-watch-pending-install"),
            let prompt = try? JSONDecoder().decode(PendingInstall.self, from: data),
            prompt.appID == id { defaults.removeObject(forKey: "ipa-watch-pending-install") }
-        let pending = apps[index].downloadedVersion == version
-        if apps[index].kind == .github || release?.assets.isEmpty == false {
-            guard pending ? apps[index].downloadedPackageVerified == true : release?.verifiedPackage != nil else { return }
-        }
-        let rolling = pending ? apps[index].downloadedRolling : release?.rolling
-        let parts = release.flatMap { $0.tag == version && !pending ? apps[index].releaseVersions($0) : nil }
-        let plain = VersionParts(version)
-        let base = pending
-            ? apps[index].downloadedBase ?? (apps[index].isRyukGramRepository ? nil : plain?.version)
-            : parts?.base?.version
-        let tweak = pending
-            ? apps[index].downloadedTweak ?? (apps[index].isRyukGramRepository ? plain?.version : nil)
-            : parts?.tweak?.version
-        if let base {
-            apps[index].installed = base
-            apps[index].installedBuild = pending ? apps[index].downloadedBuild ?? plain?.build :
-                rolling?.build ?? release?.build ?? parts?.base?.build
-        }
-        if let tweak {
-            apps[index].installedTweak = tweak
-            apps[index].installedTweakBuild = pending ? apps[index].downloadedTweakBuild : release?.tweakBuild ?? parts?.tweak?.build
-        }
-        apps[index].installedCommit = rolling?.commit
-        apps[index].installedRollingFingerprint = rolling?.fingerprint
-        apps[index].installationConfirmed = true
-        apps[index].downloadedRolling = nil
-        apps[index].downloadedBuild = nil
-        apps[index].downloadedBase = nil
-        apps[index].downloadedTweak = nil
-        apps[index].downloadedTweakBuild = nil
-        apps[index].downloadedVersion = nil
-        save()
-        if !apps[index].hasUpdate {
+        let notificationSync = syncNotifications()
+        if !app.hasUpdate {
             Task {
-                await syncNotifications().value
+                await notificationSync.value
                 if apps.first(where: { $0.id == id })?.hasUpdate == false {
                     await notificationDelivery.clearUpdates(for: id)
                 }
             }
         }
+        return nil
     }
 
     func importRepositories(_ input: String) async {
@@ -895,7 +909,7 @@ final class WatchStore: ObservableObject {
 
     #if DEBUG
     func seedSourcePickerTest(id: String) {
-        let url = URL(string: "https://example.org/repo.lite.altstore.json")!
+        let url = URL(string: "https://example.org/repo.lite.json")!
         let release = Release(tag: "2.8.5", url: url, assets: [])
         let verified = DiscoveryCandidate(kind: .source, url: url, name: "Wallpapers",
                                           developer: "Fixture Publisher", iconURL: nil, release: release,
@@ -903,7 +917,7 @@ final class WatchStore: ObservableObject {
         let alternative = DiscoveryCandidate(kind: .github, url: URL(string: "https://github.com/fixture/wallpapers")!,
                                              name: "Wallpapers alternative", developer: nil, iconURL: nil, release: release,
                                              reliable: false, bundleID: "com.ispazio.Wallpapers-Central")
-        sourceSuggestions[id] = [verified, alternative]
+        sourceSuggestions[id] = [verified, verified, alternative]
     }
     #endif
 
@@ -1680,8 +1694,10 @@ final class WatchStore: ObservableObject {
             apps[index].websiteAsset = site.asset
             apps[index].websiteChecked = site.checked
             if let version = site.version {
-                apps[index].latest = Release(tag: version, url: sourceURL,
-                                             assets: site.asset.map { [$0] } ?? [], checked: site.checked, build: site.build)
+                var release = Release(tag: version, url: sourceURL,
+                                      assets: site.asset.map { [$0] } ?? [], checked: site.checked, build: site.build)
+                release.verifiedPackage = site.verifiedPackage
+                apps[index].latest = release
             }
         }
         if let release = result.release {

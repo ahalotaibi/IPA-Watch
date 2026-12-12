@@ -11,6 +11,7 @@ struct WebsiteRelease {
     var checked = Date()
     var build: String? = nil
     var iconData: Data? = nil
+    var verifiedPackage: VerifiedPackage? = nil
 }
 
 func isAppStoreURL(_ url: URL) -> Bool {
@@ -293,6 +294,10 @@ final class WebsiteClient {
             if found.version == packageVersion { found.build = websiteText(info["CFBundleVersion"]) }
             found.name = websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"]) ?? found.name
             found.bundleID = websiteText(info["CFBundleIdentifier"])
+            if let version = packageVersion, version == found.version,
+               let build = buildNumber(info["CFBundleVersion"]), let bundle = found.bundleID {
+                found.verifiedPackage = VerifiedPackage(bundleID: bundle, version: version, build: build, assetURL: asset.url)
+            }
         }
         found.checked = .now
         return found

@@ -4,6 +4,25 @@ import UIKit
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    @MainActor
+    func testMatchingVersionWithoutBuildIsInformational() throws {
+        let suite = "ipawatch-build-info-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = try XCTUnwrap(URL(string: "https://example.org/"))
+        let release = Release(tag: "1.1.1", url: url, assets: [], build: "14")
+        var app = TrackedApp(repo: "", installed: "1.1.1", latest: release,
+                             provider: .website, sourceURL: url)
+        let store = WatchStore(defaults: defaults)
+        XCTAssertEqual(app.comparison(with: release), .buildUnverified)
+        XCTAssertNil(store.checkReviewReason(app))
+        XCTAssertFalse(app.hasUpdate)
+        app.installedBuild = "13"
+        XCTAssertTrue(app.hasUpdate)
+        app.installedBuild = "14"
+        XCTAssertEqual(app.comparison(with: release), .current)
+    }
+
     func testWatchThemeIncludesLighthouse() {
         let themes = WatchTheme.allCases
         XCTAssertTrue(themes.contains(.lighthouse), "WatchTheme should include lighthouse case")

@@ -102,6 +102,7 @@ struct WatchView: View {
         var label: String? = nil
     }
 
+    @State private var installConfirmationError: String?
     @ObservedObject var store: WatchStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
@@ -559,11 +560,20 @@ struct WatchView: View {
             NavigationStack {
                 Form {
                     Text("confirm-installed \(item.label ?? item.version)")
-                    Button("mark-installed") {
-                        store.markInstalled(item.id, version: item.version)
-                        presentation = nil
+                    Button {
+                        installConfirmationError = store.markInstalled(item.id, version: item.version)
+                        if installConfirmationError == nil { presentation = nil }
+                    } label: {
+                        Text("mark-installed").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.borderless)
                     .accessibilityIdentifier("ipa-watch-install-confirm")
+                    if let installConfirmationError {
+                        Text(LocalizedStringKey(installConfirmationError))
+                            .font(.footnote).foregroundStyle(.red)
+                            .accessibilityIdentifier("ipa-watch-install-confirm-error")
+                    }
                 }
                 .navigationTitle("mark-installed")
                 .navigationBarTitleDisplayMode(.inline)
@@ -574,6 +584,7 @@ struct WatchView: View {
                     }
                 }
             }
+            .onAppear { installConfirmationError = nil }
             .presentationDetents([.medium, .large])
         case .addSource:
             addSourceSheet
@@ -1918,6 +1929,14 @@ struct WatchView: View {
                     .accessibilityLabel(Text("app-version"))
                     .accessibilityValue(Text(verbatim: appVersionDisplay))
                     .accessibilityIdentifier("ipa-watch-app-version")
+                if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                   !build.isEmpty {
+                    LabeledContent("ipa-watch-build-number") { Text(verbatim: build) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text("ipa-watch-build-number"))
+                        .accessibilityValue(Text(verbatim: build))
+                        .accessibilityIdentifier("ipa-watch-build-number")
+                }
                 Button("whats-new") { presentingWhatsNew = true }
             }
             Button {
@@ -2323,6 +2342,20 @@ struct WatchView: View {
                         ForEach(failed) { app in checkFailureRow(app, reason: store.checkReviewReason(app)) }
                     }
                     .accessibilityIdentifier("ipa-watch-check-errors")
+                }
+                let matchingWithoutBuild = successful.filter { app in
+                    app.release.map { app.comparison(with: $0) == .buildUnverified } == true
+                }
+                if !matchingWithoutBuild.isEmpty {
+                    DisclosureGroup {
+                        ForEach(matchingWithoutBuild) { app in
+                            Label(app.displayName, systemImage: "info.circle")
+                                .foregroundStyle(.secondary)
+                        }
+                    } label: {
+                        Text("buildUnverified") + Text(" (\(matchingWithoutBuild.count))")
+                    }
+                    .accessibilityIdentifier("ipa-watch-check-build-info")
                 }
                 if !skipped.isEmpty {
                     DisclosureGroup("\(skipped.count) checks skipped") {
@@ -3327,7 +3360,9 @@ struct WatchView: View {
                     ipaVariantPicker(app)
                 }
                 if let package = release.verifiedPackage {
-                    LabeledContent("ipa-verified-version", value: package.label)
+                    let versionTitle: LocalizedStringKey = store.errors[app.id] == "catalog-app-not-found"
+                        ? "ipa-last-verified-version" : "ipa-verified-version"
+                    LabeledContent(versionTitle, value: package.label)
                     LabeledContent("ipa-verified-bundle", value: package.bundleID)
                 }
                 releaseDetails(app, release)
@@ -3542,7 +3577,8 @@ struct WatchView: View {
                 } header: {
                     Text("ai-search-fallback")
                 }
-                ForEach(store.sourceSuggestions[id] ?? []) { candidate in
+                ForEach(sourcePickerRows(store.sourceSuggestions[id] ?? []), id: \.sourcePickerKey) { candidate in
+                    let isCurrent = store.apps.first(where: { $0.id == id }).map { candidate.isCurrentSource(for: $0) } ?? false
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             if let data = candidate.iconData, let image = UIImage(data: data) {
@@ -3562,7 +3598,12 @@ struct WatchView: View {
                         }
                         LabeledContent("latest-version", value: candidate.release?.versionLabel ?? WatchLanguage.text("unknown-version"))
                         Link(candidate.entry?.catalogLabel ?? candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
-                        if let rejection = store.sourceLinkRejection(candidate, for: id) {
+                        if isCurrent {
+                            Label(WatchLanguage.text("current-update-source"), systemImage: "checkmark.circle")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("ipa-watch-current-update-source")
+                        } else if let rejection = store.sourceLinkRejection(candidate, for: id) {
                             Text(LocalizedStringKey(rejection)).font(.caption).foregroundStyle(.secondary)
                         } else {
                             Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
@@ -3731,7 +3772,9 @@ struct WatchView: View {
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
         Text(LocalizedStringKey(store.errors[app.id] ?? (app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue))).fontWeight(.semibold)
-        if app.isAppStoreSource {
+        if store.errors[app.id] == "catalog-app-not-found" {
+            LabeledContent("ipa-previous-release", value: release.versionLabel)
+        } else if app.isAppStoreSource {
             LabeledContent("app-store-version", value: release.tag)
         } else if let rolling = release.rolling {
             Text("Latest release: \(release.versionLabel)")
@@ -3765,7 +3808,8 @@ struct WatchView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         let assets = app.feed?.tag == app.latest?.tag ? app.latest?.assets ?? [] : release.assets
-        let canInstall = release.verifiedPackage != nil || (app.kind == .website && store.errors[app.id] == nil)
+        let canInstall = store.errors[app.id] != "catalog-app-not-found"
+            && (release.verifiedPackage != nil || (app.kind == .website && store.errors[app.id] == nil))
         ForEach(assets.filter { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }) { asset in
             if canInstall {
                 downloadButton(asset, appID: app.id, version: release.tag)
@@ -4530,6 +4574,8 @@ private struct InstalledVersionForm: View {
                         editorField("tweak-installed", text: $draft.tweak)
                         editorField("tweak-build", text: $draft.tweakBuild)
                     }
+                    Text("installed-build-optional-help")
+                        .font(.footnote).foregroundStyle(.secondary)
                     if let error {
                         Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
                             .accessibilityIdentifier("ipa-watch-version-error")

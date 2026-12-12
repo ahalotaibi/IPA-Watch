@@ -384,3 +384,6 @@
 "snow-lighting" = "Iluminación de Nieve";
 "snow-lighting-day" = "Día";
 "snow-lighting-night" = "Noche";
+"ipa-watch-build-number" = "Número de compilación";
+"ipa-last-verified-version" = "Última versión y compilación IPA verificadas";
+"ipa-previous-release" = "Versión detectada anteriormente";

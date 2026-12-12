@@ -384,3 +384,6 @@
 "snow-lighting" = "स्नो थीम की रोशनी";
 "snow-lighting-day" = "दिन";
 "snow-lighting-night" = "रात";
+"ipa-watch-build-number" = "बिल्ड नंबर";
+"ipa-last-verified-version" = "पिछला सत्यापित IPA संस्करण और बिल्ड";
+"ipa-previous-release" = "पहले देखा गया रिलीज़";

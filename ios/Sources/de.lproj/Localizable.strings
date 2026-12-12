@@ -384,3 +384,6 @@
 "snow-lighting" = "Beleuchtung des Schneethemas";
 "snow-lighting-day" = "Tag";
 "snow-lighting-night" = "Nacht";
+"ipa-watch-build-number" = "Build-Nummer";
+"ipa-last-verified-version" = "Zuletzt verifizierte IPA-Version und Build";
+"ipa-previous-release" = "Zuvor gefundene Version";

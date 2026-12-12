@@ -18,6 +18,57 @@ struct DiscoveryCandidate: Identifiable {
     var id: URL { url }
 }
 
+// A catalog URL can represent more than one app variant; URL alone is not a row identity.
+private func sourcePickerURL(_ url: URL) -> String {
+    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url.absoluteString }
+    parts.scheme = parts.scheme?.lowercased()
+    parts.host = parts.host?.lowercased()
+    if parts.scheme == "https", parts.port == 443 { parts.port = nil }
+    if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
+    parts.fragment = nil
+    return parts.string ?? url.absoluteString
+}
+
+extension DiscoveryCandidate {
+    var sourcePickerKey: [String] {
+        [repo.flatMap { repository($0) } ?? sourcePickerURL(url), String(describing: kind),
+         sourceVariant(entry?.bundleId ?? bundleID ?? "", entry?.name ?? name), direct ? "direct" : "indirect"]
+    }
+
+    func isCurrentSource(for app: TrackedApp) -> Bool {
+        guard app.canCheck, app.kind == kind else { return false }
+        if kind == .github {
+            guard let candidateRepo = repo.flatMap({ repository($0) }) else { return false }
+            return candidateRepo == repository(app.repo)
+        }
+        guard let current = app.sourceURL, sourcePickerURL(current) == sourcePickerURL(url) else { return false }
+        if kind == .website { return direct == (app.websiteDirect == true) }
+        guard kind == .source else { return true }
+        let candidateBundle = entry?.bundleId ?? bundleID
+        if let candidateBundle, let appBundle = app.bundleId,
+           candidateBundle.caseInsensitiveCompare(appBundle) != .orderedSame { return false }
+        let linkedName = app.sourceEntryName ?? app.name ?? app.displayName
+        return sourceVariant("", linkedName) == sourceVariant("", entry?.name ?? name)
+    }
+}
+
+func sourcePickerRows(_ candidates: [DiscoveryCandidate]) -> [DiscoveryCandidate] {
+    var rows: [DiscoveryCandidate] = []
+    var positions: [[String]: Int] = [:]
+    func score(_ candidate: DiscoveryCandidate) -> Int {
+        (candidate.reliable ? 4 : 0) + (candidate.release?.verifiedPackage == nil ? 0 : 2) + (candidate.entry == nil ? 0 : 1)
+    }
+    for candidate in candidates {
+        if let position = positions[candidate.sourcePickerKey] {
+            if score(candidate) > score(rows[position]) { rows[position] = candidate }
+        } else {
+            positions[candidate.sourcePickerKey] = rows.count
+            rows.append(candidate)
+        }
+    }
+    return rows
+}
+
 func verifiedAutomaticSource(_ app: TrackedApp, candidates: [DiscoveryCandidate]) -> DiscoveryCandidate? {
     guard let id = app.bundleId?.lowercased() else { return nil }
     let matches = candidates.filter {
