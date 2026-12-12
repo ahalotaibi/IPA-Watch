@@ -1,0 +1,589 @@
+diff --git a/.github/workflows/ipa-watch-beta-68.yml b/.github/workflows/ipa-watch-beta-68.yml
+index 69e346c..41c183f 100644
+--- a/.github/workflows/ipa-watch-beta-68.yml
++++ b/.github/workflows/ipa-watch-beta-68.yml
+@@ -1,7 +1,7 @@
+-name: IPA Watch Build 71 unsigned beta
++name: IPA Watch Build 72 unsigned beta
+ on:
+   push:
+-    branches: [validation/ipa-beta-71]
++    branches: [validation/ipa-beta-72]
+     paths:
+       - .github/workflows/ipa-watch-beta-68.yml
+       - ios/Sources/WatchView.swift
+@@ -36,8 +36,11 @@ jobs:
+           xcrun simctl bootstatus "$SIM" -b
+           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
+             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
+-            -derivedDataPath "$RUNNER_TEMP/ipa-watch-71-sim" CURRENT_PROJECT_VERSION=71 \
++            -derivedDataPath "$RUNNER_TEMP/ipa-watch-72-sim" CURRENT_PROJECT_VERSION=72 \
+             -only-testing:IPAWatchTests/WebsiteTests/testDirectIPAReadsOnlyRanges \
++            -only-testing:IPAWatchTests/CoreTests/testMatchingVersionWithoutBuildIsInformational \
++            -only-testing:IPAWatchTests/SourceCatalogTests/testSourcePickerDeduplicatesCurrentSourceWithoutHidingVariants \
++            -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcePickerOffersAIWithExistingVerifiedSource \
+             -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
+             -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
+             -only-testing:IPAWatchUITests/IPAWatchUITests/testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest \
+@@ -49,29 +52,29 @@ jobs:
+         run: |
+           set -euo pipefail
+           xcodebuild -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
+-            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-71" \
+-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=71 build
+-          APP="$(find "$RUNNER_TEMP/ipa-watch-71/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
++            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-72" \
++            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=72 build
++          APP="$(find "$RUNNER_TEMP/ipa-watch-72/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
+           test -n "$APP" && test -f "$APP/Info.plist"
+           PLIST="$APP/Info.plist"
+-          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 71 ]]; then
+-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 71" "$PLIST"
++          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 72 ]]; then
++            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 72" "$PLIST"
+           fi
+-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 71
++          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 72
+           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
+           lipo "$APP/$BIN" -verify_arch arm64
+-          mkdir -p "$RUNNER_TEMP/package71/Payload" "$RUNNER_TEMP/beta71"
+-          ditto "$APP" "$RUNNER_TEMP/package71/Payload/$(basename "$APP")"
+-          cd "$RUNNER_TEMP/package71"
+-          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta71/IPA-Watch-build-71-unsigned.ipa"
+-          cd "$RUNNER_TEMP/beta71"
+-          unzip -tq IPA-Watch-build-71-unsigned.ipa
+-          shasum -a 256 IPA-Watch-build-71-unsigned.ipa > SHA256SUMS.txt
++          mkdir -p "$RUNNER_TEMP/package72/Payload" "$RUNNER_TEMP/beta72"
++          ditto "$APP" "$RUNNER_TEMP/package72/Payload/$(basename "$APP")"
++          cd "$RUNNER_TEMP/package72"
++          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta72/IPA-Watch-build-72-unsigned.ipa"
++          cd "$RUNNER_TEMP/beta72"
++          unzip -tq IPA-Watch-build-72-unsigned.ipa
++          shasum -a 256 IPA-Watch-build-72-unsigned.ipa > SHA256SUMS.txt
+           shasum -a 256 -c SHA256SUMS.txt
+       - uses: actions/upload-artifact@v4
+         with:
+-          name: IPA-Watch-build-71-unsigned
+-          path: ${{ runner.temp }}/beta71/
++          name: IPA-Watch-build-72-unsigned
++          path: ${{ runner.temp }}/beta72/
+           if-no-files-found: error
+           compression-level: 0
+           retention-days: 1
+@@ -79,16 +82,16 @@ jobs:
+         shell: bash
+         run: |
+           set -euo pipefail
+-          APP="$RUNNER_TEMP/ipa-watch-71-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
++          APP="$RUNNER_TEMP/ipa-watch-72-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
+           test -f "$APP/Info.plist"
+-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 71
+-          mkdir -p "$RUNNER_TEMP/beta71-sim"
+-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/beta71-sim/IPA-Watch-build-71-simulator.zip"
+-          unzip -tq "$RUNNER_TEMP/beta71-sim/IPA-Watch-build-71-simulator.zip"
++          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 72
++          mkdir -p "$RUNNER_TEMP/beta72-sim"
++          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/beta72-sim/IPA-Watch-build-72-simulator.zip"
++          unzip -tq "$RUNNER_TEMP/beta72-sim/IPA-Watch-build-72-simulator.zip"
+       - uses: actions/upload-artifact@v4
+         with:
+-          name: IPA-Watch-build-71-simulator
+-          path: ${{ runner.temp }}/beta71-sim/
++          name: IPA-Watch-build-72-simulator
++          path: ${{ runner.temp }}/beta72-sim/
+           if-no-files-found: error
+           compression-level: 0
+           retention-days: 1
+diff --git a/ios/Sources/IPAWatchApp.swift b/ios/Sources/IPAWatchApp.swift
+index 34b7cbc..8edac92 100644
+--- a/ios/Sources/IPAWatchApp.swift
++++ b/ios/Sources/IPAWatchApp.swift
+@@ -271,7 +271,7 @@ final class WatchStore: ObservableObject {
+     private let client: ReleaseClient
+     private let discovery: SourceDiscovery
+     private let sources = SourceClient()
+-    private let websites = WebsiteClient()
++    private let websites: WebsiteClient
+     private var anonymousReset: Date?
+     private var retryTask: Task<Void, Never>?
+     private var periodicTask: Task<Void, Never>?
+@@ -290,7 +290,9 @@ final class WatchStore: ObservableObject {
+     var updateCount: Int { apps.filter(\.hasUpdate).count }
+ 
+     init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil,
+-         releaseClient: ReleaseClient? = nil, checkBackground: CheckBackgroundExecution? = nil) {
++         releaseClient: ReleaseClient? = nil, checkBackground: CheckBackgroundExecution? = nil,
++         websiteClient: WebsiteClient? = nil) {
++        self.websites = websiteClient ?? WebsiteClient()
+         self.checkBackground = checkBackground ?? .system
+         self.defaults = defaults
+         self.rejectedSourceLinks = defaults.object(forKey: Self.rejectedSourceLinksKey) as? [String: [String: String]] ?? [:]
+@@ -569,7 +571,7 @@ final class WatchStore: ObservableObject {
+         if app.isAppStoreSource && !app.comparesOfficialVersion { return "app-store-reference" }
+         switch app.comparison(with: release) {
+         case .current, .update, .ahead: return nil
+-        case .buildUnverified: return "buildUnverified"
++        case .buildUnverified: return nil // A matching version with incomplete build metadata is informational.
+         case .nightlyUnverified: return "nightlyUnverified"
+         case .unknown: return "comparison-unavailable"
+         }
+@@ -642,53 +644,65 @@ final class WatchStore: ObservableObject {
+         return pending
+     }
+ 
+-    func markInstalled(_ id: String, version: String) {
+-        guard let index = apps.firstIndex(where: { $0.id == id }),
+-              apps[index].markableVersion == version else { return }
+-        let release = apps[index].release
+-        if let data = defaults.data(forKey: "ipa-watch-pending-install"),
+-           let prompt = try? JSONDecoder().decode(PendingInstall.self, from: data),
+-           prompt.appID == id { defaults.removeObject(forKey: "ipa-watch-pending-install") }
+-        let pending = apps[index].downloadedVersion == version
+-        if apps[index].kind == .github || release?.assets.isEmpty == false {
+-            guard pending ? apps[index].downloadedPackageVerified == true : release?.verifiedPackage != nil else { return }
++    @discardableResult
++    func markInstalled(_ id: String, version: String) -> String? {
++        guard let index = apps.firstIndex(where: { $0.id == id }) else { return "version-save-missing" }
++        var app = apps[index]
++        guard app.markableVersion == version else { return "install-confirm-version-changed" }
++        let release = app.release
++        let pending = app.downloadedVersion == version
++        if app.kind == .github || release?.assets.isEmpty == false {
++            guard pending ? app.downloadedPackageVerified == true : release?.verifiedPackage != nil else {
++                return "install-confirm-package-unverified"
++            }
+         }
+-        let rolling = pending ? apps[index].downloadedRolling : release?.rolling
+-        let parts = release.flatMap { $0.tag == version && !pending ? apps[index].releaseVersions($0) : nil }
++        let rolling = pending ? app.downloadedRolling : release?.rolling
++        let parts = release.flatMap { $0.tag == version && !pending ? app.releaseVersions($0) : nil }
+         let plain = VersionParts(version)
+         let base = pending
+-            ? apps[index].downloadedBase ?? (apps[index].isRyukGramRepository ? nil : plain?.version)
++            ? app.downloadedBase ?? (app.isRyukGramRepository ? nil : plain?.version)
+             : parts?.base?.version
+         let tweak = pending
+-            ? apps[index].downloadedTweak ?? (apps[index].isRyukGramRepository ? plain?.version : nil)
++            ? app.downloadedTweak ?? (app.isRyukGramRepository ? plain?.version : nil)
+             : parts?.tweak?.version
++        guard base != nil || tweak != nil || rolling != nil else { return "install-confirm-version-changed" }
+         if let base {
+-            apps[index].installed = base
+-            apps[index].installedBuild = pending ? apps[index].downloadedBuild ?? plain?.build :
+-                rolling?.build ?? release?.build ?? parts?.base?.build
++            app.installed = base
++            app.installedBuild = pending ? app.downloadedBuild ?? plain?.build :
++                release?.verifiedPackage?.build ?? rolling?.build ?? release?.build ?? parts?.base?.build
+         }
+         if let tweak {
+-            apps[index].installedTweak = tweak
+-            apps[index].installedTweakBuild = pending ? apps[index].downloadedTweakBuild : release?.tweakBuild ?? parts?.tweak?.build
++            app.installedTweak = tweak
++            app.installedTweakBuild = pending ? app.downloadedTweakBuild : release?.tweakBuild ?? parts?.tweak?.build
+         }
+-        apps[index].installedCommit = rolling?.commit
+-        apps[index].installedRollingFingerprint = rolling?.fingerprint
+-        apps[index].installationConfirmed = true
+-        apps[index].downloadedRolling = nil
+-        apps[index].downloadedBuild = nil
+-        apps[index].downloadedBase = nil
+-        apps[index].downloadedTweak = nil
+-        apps[index].downloadedTweakBuild = nil
+-        apps[index].downloadedVersion = nil
+-        save()
+-        if !apps[index].hasUpdate {
++        app.installedCommit = rolling?.commit
++        app.installedRollingFingerprint = rolling?.fingerprint
++        app.installationConfirmed = true
++        app.downloadedRolling = nil
++        app.downloadedBuild = nil
++        app.downloadedBase = nil
++        app.downloadedTweak = nil
++        app.downloadedTweakBuild = nil
++        app.downloadedVersion = nil
++        app.downloadedPackageVerified = nil
++        var updated = apps
++        updated[index] = app
++        do { defaults.set(try JSONEncoder().encode(updated), forKey: storageKey) }
++        catch { return "storage" }
++        apps = updated
++        if let data = defaults.data(forKey: "ipa-watch-pending-install"),
++           let prompt = try? JSONDecoder().decode(PendingInstall.self, from: data),
++           prompt.appID == id { defaults.removeObject(forKey: "ipa-watch-pending-install") }
++        let notificationSync = syncNotifications()
++        if !app.hasUpdate {
+             Task {
+-                await syncNotifications().value
++                await notificationSync.value
+                 if apps.first(where: { $0.id == id })?.hasUpdate == false {
+                     await notificationDelivery.clearUpdates(for: id)
+                 }
+             }
+         }
++        return nil
+     }
+ 
+     func importRepositories(_ input: String) async {
+@@ -895,7 +909,7 @@ final class WatchStore: ObservableObject {
+ 
+     #if DEBUG
+     func seedSourcePickerTest(id: String) {
+-        let url = URL(string: "https://example.org/repo.lite.altstore.json")!
++        let url = URL(string: "https://example.org/repo.lite.json")!
+         let release = Release(tag: "2.8.5", url: url, assets: [])
+         let verified = DiscoveryCandidate(kind: .source, url: url, name: "Wallpapers",
+                                           developer: "Fixture Publisher", iconURL: nil, release: release,
+@@ -903,7 +917,7 @@ final class WatchStore: ObservableObject {
+         let alternative = DiscoveryCandidate(kind: .github, url: URL(string: "https://github.com/fixture/wallpapers")!,
+                                              name: "Wallpapers alternative", developer: nil, iconURL: nil, release: release,
+                                              reliable: false, bundleID: "com.ispazio.Wallpapers-Central")
+-        sourceSuggestions[id] = [verified, alternative]
++        sourceSuggestions[id] = [verified, verified, alternative]
+     }
+     #endif
+ 
+@@ -1680,8 +1694,10 @@ final class WatchStore: ObservableObject {
+             apps[index].websiteAsset = site.asset
+             apps[index].websiteChecked = site.checked
+             if let version = site.version {
+-                apps[index].latest = Release(tag: version, url: sourceURL,
+-                                             assets: site.asset.map { [$0] } ?? [], checked: site.checked, build: site.build)
++                var release = Release(tag: version, url: sourceURL,
++                                      assets: site.asset.map { [$0] } ?? [], checked: site.checked, build: site.build)
++                release.verifiedPackage = site.verifiedPackage
++                apps[index].latest = release
+             }
+         }
+         if let release = result.release {
+diff --git a/ios/Sources/SourceDiscovery.swift b/ios/Sources/SourceDiscovery.swift
+index 8497b44..dd36f6c 100644
+--- a/ios/Sources/SourceDiscovery.swift
++++ b/ios/Sources/SourceDiscovery.swift
+@@ -18,6 +18,57 @@ struct DiscoveryCandidate: Identifiable {
+     var id: URL { url }
+ }
+ 
++// A catalog URL can represent more than one app variant; URL alone is not a row identity.
++private func sourcePickerURL(_ url: URL) -> String {
++    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return url.absoluteString }
++    parts.scheme = parts.scheme?.lowercased()
++    parts.host = parts.host?.lowercased()
++    if parts.scheme == "https", parts.port == 443 { parts.port = nil }
++    if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
++    parts.fragment = nil
++    return parts.string ?? url.absoluteString
++}
++
++extension DiscoveryCandidate {
++    var sourcePickerKey: [String] {
++        [repo.flatMap { repository($0) } ?? sourcePickerURL(url), String(describing: kind),
++         sourceVariant(entry?.bundleId ?? bundleID ?? "", entry?.name ?? name), direct ? "direct" : "indirect"]
++    }
++
++    func isCurrentSource(for app: TrackedApp) -> Bool {
++        guard app.canCheck, app.kind == kind else { return false }
++        if kind == .github {
++            guard let candidateRepo = repo.flatMap({ repository($0) }) else { return false }
++            return candidateRepo == repository(app.repo)
++        }
++        guard let current = app.sourceURL, sourcePickerURL(current) == sourcePickerURL(url) else { return false }
++        if kind == .website { return direct == (app.websiteDirect == true) }
++        guard kind == .source else { return true }
++        let candidateBundle = entry?.bundleId ?? bundleID
++        if let candidateBundle, let appBundle = app.bundleId,
++           candidateBundle.caseInsensitiveCompare(appBundle) != .orderedSame { return false }
++        let linkedName = app.sourceEntryName ?? app.name ?? app.displayName
++        return sourceVariant("", linkedName) == sourceVariant("", entry?.name ?? name)
++    }
++}
++
++func sourcePickerRows(_ candidates: [DiscoveryCandidate]) -> [DiscoveryCandidate] {
++    var rows: [DiscoveryCandidate] = []
++    var positions: [[String]: Int] = [:]
++    func score(_ candidate: DiscoveryCandidate) -> Int {
++        (candidate.reliable ? 4 : 0) + (candidate.release?.verifiedPackage == nil ? 0 : 2) + (candidate.entry == nil ? 0 : 1)
++    }
++    for candidate in candidates {
++        if let position = positions[candidate.sourcePickerKey] {
++            if score(candidate) > score(rows[position]) { rows[position] = candidate }
++        } else {
++            positions[candidate.sourcePickerKey] = rows.count
++            rows.append(candidate)
++        }
++    }
++    return rows
++}
++
+ func verifiedAutomaticSource(_ app: TrackedApp, candidates: [DiscoveryCandidate]) -> DiscoveryCandidate? {
+     guard let id = app.bundleId?.lowercased() else { return nil }
+     let matches = candidates.filter {
+diff --git a/ios/Sources/WatchView.swift b/ios/Sources/WatchView.swift
+index 457cf67..501b874 100644
+--- a/ios/Sources/WatchView.swift
++++ b/ios/Sources/WatchView.swift
+@@ -102,6 +102,7 @@ struct WatchView: View {
+         var label: String? = nil
+     }
+ 
++    @State private var installConfirmationError: String?
+     @ObservedObject var store: WatchStore
+     @Environment(\.scenePhase) private var scenePhase
+     @Environment(\.layoutDirection) private var layoutDirection
+@@ -559,11 +560,20 @@ struct WatchView: View {
+             NavigationStack {
+                 Form {
+                     Text("confirm-installed \(item.label ?? item.version)")
+-                    Button("mark-installed") {
+-                        store.markInstalled(item.id, version: item.version)
+-                        presentation = nil
++                    Button {
++                        installConfirmationError = store.markInstalled(item.id, version: item.version)
++                        if installConfirmationError == nil { presentation = nil }
++                    } label: {
++                        Text("mark-installed").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
++                            .contentShape(Rectangle())
+                     }
++                    .buttonStyle(.borderless)
+                     .accessibilityIdentifier("ipa-watch-install-confirm")
++                    if let installConfirmationError {
++                        Text(LocalizedStringKey(installConfirmationError))
++                            .font(.footnote).foregroundStyle(.red)
++                            .accessibilityIdentifier("ipa-watch-install-confirm-error")
++                    }
+                 }
+                 .navigationTitle("mark-installed")
+                 .navigationBarTitleDisplayMode(.inline)
+@@ -574,6 +584,7 @@ struct WatchView: View {
+                     }
+                 }
+             }
++            .onAppear { installConfirmationError = nil }
+             .presentationDetents([.medium, .large])
+         case .addSource:
+             addSourceSheet
+@@ -2324,6 +2335,20 @@ struct WatchView: View {
+                     }
+                     .accessibilityIdentifier("ipa-watch-check-errors")
+                 }
++                let matchingWithoutBuild = successful.filter { app in
++                    app.release.map { app.comparison(with: $0) == .buildUnverified } == true
++                }
++                if !matchingWithoutBuild.isEmpty {
++                    DisclosureGroup {
++                        ForEach(matchingWithoutBuild) { app in
++                            Label(app.displayName, systemImage: "info.circle")
++                                .foregroundStyle(.secondary)
++                        }
++                    } label: {
++                        Text("buildUnverified") + Text(" (\(matchingWithoutBuild.count))")
++                    }
++                    .accessibilityIdentifier("ipa-watch-check-build-info")
++                }
+                 if !skipped.isEmpty {
+                     DisclosureGroup("\(skipped.count) checks skipped") {
+                         ForEach(skipped) { app in
+@@ -3542,7 +3567,8 @@ struct WatchView: View {
+                 } header: {
+                     Text("ai-search-fallback")
+                 }
+-                ForEach(store.sourceSuggestions[id] ?? []) { candidate in
++                ForEach(sourcePickerRows(store.sourceSuggestions[id] ?? []), id: \.sourcePickerKey) { candidate in
++                    let isCurrent = store.apps.first(where: { $0.id == id }).map { candidate.isCurrentSource(for: $0) } ?? false
+                     VStack(alignment: .leading, spacing: 8) {
+                         HStack {
+                             if let data = candidate.iconData, let image = UIImage(data: data) {
+@@ -3562,7 +3588,12 @@ struct WatchView: View {
+                         }
+                         LabeledContent("latest-version", value: candidate.release?.versionLabel ?? WatchLanguage.text("unknown-version"))
+                         Link(candidate.entry?.catalogLabel ?? candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
+-                        if let rejection = store.sourceLinkRejection(candidate, for: id) {
++                        if isCurrent {
++                            Label(WatchLanguage.text("current-update-source"), systemImage: "checkmark.circle")
++                                .font(.subheadline.weight(.semibold))
++                                .foregroundStyle(.secondary)
++                                .accessibilityIdentifier("ipa-watch-current-update-source")
++                        } else if let rejection = store.sourceLinkRejection(candidate, for: id) {
+                             Text(LocalizedStringKey(rejection)).font(.caption).foregroundStyle(.secondary)
+                         } else {
+                             Text(LocalizedStringKey(candidate.reliable ? "discovery-identity-match" : "review-discovery"))
+@@ -4530,6 +4561,8 @@ private struct InstalledVersionForm: View {
+                         editorField("tweak-installed", text: $draft.tweak)
+                         editorField("tweak-build", text: $draft.tweakBuild)
+                     }
++                    Text("installed-build-optional-help")
++                        .font(.footnote).foregroundStyle(.secondary)
+                     if let error {
+                         Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
+                             .accessibilityIdentifier("ipa-watch-version-error")
+diff --git a/ios/Sources/WebsiteClient.swift b/ios/Sources/WebsiteClient.swift
+index 7921cb7..b21eb0b 100644
+--- a/ios/Sources/WebsiteClient.swift
++++ b/ios/Sources/WebsiteClient.swift
+@@ -11,6 +11,7 @@ struct WebsiteRelease {
+     var checked = Date()
+     var build: String? = nil
+     var iconData: Data? = nil
++    var verifiedPackage: VerifiedPackage? = nil
+ }
+ 
+ func isAppStoreURL(_ url: URL) -> Bool {
+@@ -293,6 +294,10 @@ final class WebsiteClient {
+             if found.version == packageVersion { found.build = websiteText(info["CFBundleVersion"]) }
+             found.name = websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"]) ?? found.name
+             found.bundleID = websiteText(info["CFBundleIdentifier"])
++            if let version = packageVersion, version == found.version,
++               let build = buildNumber(info["CFBundleVersion"]), let bundle = found.bundleID {
++                found.verifiedPackage = VerifiedPackage(bundleID: bundle, version: version, build: build, assetURL: asset.url)
++            }
+         }
+         found.checked = .now
+         return found
+diff --git a/ios/Sources/ar.lproj/Localizable.strings b/ios/Sources/ar.lproj/Localizable.strings
+index c20bb05..c23bd6b 100644
+--- a/ios/Sources/ar.lproj/Localizable.strings
++++ b/ios/Sources/ar.lproj/Localizable.strings
+@@ -144,7 +144,7 @@
+ "origin-inventory" = "قائمة التطبيقات المثبّتة";
+ "origin-empty" = "ما فيه تطبيقات من هذا المصدر.";
+ 
+-"buildUnverified" = "الإصدار مطابق — رقم البناء غير مؤكّد";
++"buildUnverified" = "الإصدار مطابق، رقم البناء غير متاح";
+ "base-installed" = "إصدار التطبيق الأساسي المثبّت";
+ "tweak-installed" = "إصدار التعديل المثبّت";
+ "tweak-build" = "رقم بناء التعديل المثبّت";
+@@ -510,3 +510,9 @@
+ "personal-ai-not-tested" = "لم يُختبر";
+ "ai-app-ipa-link" = "رابط تنزيل IPA";
+ "personal-ai-cancel" = "إلغاء";
++
++"current-update-source" = "المصدر الحالي";
++
++"installed-build-optional-help" = "رقم البناء اختياري. اتركه فارغًا إذا لم تعرفه.";
++"install-confirm-version-changed" = "تغيّر التحديث. أغلق النافذة وأعد فحص التطبيق.";
++"install-confirm-package-unverified" = "تعذّر التحقق من ملف IPA. تحقّق من المصدر أو أدخل الإصدار المثبّت من تفاصيل التطبيق.";
+diff --git a/ios/Sources/en.lproj/Localizable.strings b/ios/Sources/en.lproj/Localizable.strings
+index 50f0e07..c52bc9e 100644
+--- a/ios/Sources/en.lproj/Localizable.strings
++++ b/ios/Sources/en.lproj/Localizable.strings
+@@ -142,7 +142,7 @@
+ "origin-inventory" = "Installed inventory";
+ "origin-empty" = "No apps from this source.";
+ 
+-"buildUnverified" = "Version matches — build unverified";
++"buildUnverified" = "Version matches; build number unavailable";
+ "base-installed" = "Installed base app version";
+ "tweak-installed" = "Installed tweak version";
+ "tweak-build" = "Installed tweak build";
+@@ -507,3 +507,9 @@
+ "personal-ai-not-tested" = "Not tested";
+ "ai-app-ipa-link" = "IPA download link";
+ "personal-ai-cancel" = "Cancel";
++
++"current-update-source" = "Current Source";
++
++"installed-build-optional-help" = "The build number is optional. Leave it blank if you don’t know it.";
++"install-confirm-version-changed" = "The update changed. Close this window and check the app again.";
++"install-confirm-package-unverified" = "This IPA could not be verified. Check its source or enter the installed version in App details.";
+diff --git a/ios/Tests/CoreTests.swift b/ios/Tests/CoreTests.swift
+index 2452135..352c694 100644
+--- a/ios/Tests/CoreTests.swift
++++ b/ios/Tests/CoreTests.swift
+@@ -4,6 +4,25 @@ import UIKit
+ @testable import IPAWatch
+ 
+ final class CoreTests: XCTestCase {
++    @MainActor
++    func testMatchingVersionWithoutBuildIsInformational() throws {
++        let suite = "ipawatch-build-info-" + UUID().uuidString
++        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
++        defer { defaults.removePersistentDomain(forName: suite) }
++        let url = try XCTUnwrap(URL(string: "https://example.org/"))
++        let release = Release(tag: "1.1.1", url: url, assets: [], build: "14")
++        var app = TrackedApp(repo: "", installed: "1.1.1", latest: release,
++                             provider: .website, sourceURL: url)
++        let store = WatchStore(defaults: defaults)
++        XCTAssertEqual(app.comparison(with: release), .buildUnverified)
++        XCTAssertNil(store.checkReviewReason(app))
++        XCTAssertFalse(app.hasUpdate)
++        app.installedBuild = "13"
++        XCTAssertTrue(app.hasUpdate)
++        app.installedBuild = "14"
++        XCTAssertEqual(app.comparison(with: release), .current)
++    }
++
+     func testWatchThemeIncludesLighthouse() {
+         let themes = WatchTheme.allCases
+         XCTAssertTrue(themes.contains(.lighthouse), "WatchTheme should include lighthouse case")
+diff --git a/ios/Tests/SourceCatalogTests.swift b/ios/Tests/SourceCatalogTests.swift
+index f2d3101..51353f2 100644
+--- a/ios/Tests/SourceCatalogTests.swift
++++ b/ios/Tests/SourceCatalogTests.swift
+@@ -2,6 +2,24 @@ import XCTest
+ @testable import IPAWatch
+ 
+ final class SourceCatalogTests: XCTestCase {
++    func testSourcePickerDeduplicatesCurrentSourceWithoutHidingVariants() throws {
++        let url = try XCTUnwrap(URL(string: "https://example.org/"))
++        let sameURL = try XCTUnwrap(URL(string: "https://EXAMPLE.org:443#duplicate"))
++        let differentURL = try XCTUnwrap(URL(string: "https://example.org/?channel=beta"))
++        let current = TrackedApp(repo: "", installed: "458.0.0", latest: nil,
++                                 provider: .source, name: "RyukGram", bundleId: "com.burbn.instagram", sourceURL: url)
++        func candidate(_ url: URL, _ name: String = "RyukGram", reliable: Bool = false) -> DiscoveryCandidate {
++            DiscoveryCandidate(kind: .source, url: url, name: name, developer: "Ryuk", iconURL: nil, release: nil,
++                               reliable: reliable, bundleID: "com.burbn.instagram")
++        }
++        let rows = sourcePickerRows([candidate(url), candidate(sameURL, reliable: true),
++                                    candidate(url, "RyukGram Beta"), candidate(differentURL)])
++        XCTAssertEqual(rows.count, 3)
++        let first = try XCTUnwrap(rows.first)
++        XCTAssertTrue(first.reliable)
++        XCTAssertEqual(rows.filter { $0.isCurrentSource(for: current) }.count, 1)
++    }
++
+     func testAppSearchDeduplicatesSharedPackageWithoutMergingVariants() throws {
+         let repo = try XCTUnwrap(URL(string: "https://github.com/example/tubehaus"))
+         let feed = try XCTUnwrap(URL(string: "https://example.com/altstore.json"))
+diff --git a/ios/Tests/WebsiteTests.swift b/ios/Tests/WebsiteTests.swift
+index 5d95c9d..ca5eace 100644
+--- a/ios/Tests/WebsiteTests.swift
++++ b/ios/Tests/WebsiteTests.swift
+@@ -68,6 +68,24 @@ final class WebsiteTests: XCTestCase {
+         XCTAssertEqual(release.version, "2.3.4")
+         XCTAssertEqual(release.name, "Demo Watch")
+         XCTAssertEqual(release.asset?.url.absoluteString, "https://example.com/extensionless")
++        let verified = try XCTUnwrap(release.verifiedPackage)
++        let suite = "ipawatch-direct-confirm-" + UUID().uuidString
++        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
++        defer { defaults.removePersistentDomain(forName: suite) }
++        let tracked = TrackedApp(repo: "", installed: "2.3.3", latest: nil, key: "direct:demo",
++                                 provider: .website, name: "Demo Watch", bundleId: verified.bundleID,
++                                 sourceURL: verified.assetURL, websiteDirect: true)
++        defaults.set(try JSONEncoder().encode([tracked]), forKey: "ipa-watch-v1")
++        defaults.set(false, forKey: "ipa-watch-periodic")
++        let store = WatchStore(defaults: defaults, websiteClient: client)
++        await store.check(tracked.id)
++        XCTAssertEqual(store.apps.first?.markableVersion, "2.3.4")
++        XCTAssertEqual(store.markInstalled(tracked.id, version: "2.3.3"), "install-confirm-version-changed")
++        XCTAssertNil(store.markInstalled(tracked.id, version: "2.3.4"))
++        let restored = WatchStore(defaults: defaults)
++        XCTAssertEqual(restored.apps.first?.installed, "2.3.4")
++        XCTAssertEqual(restored.apps.first?.installedBuild, verified.build)
++        XCTAssertEqual(restored.updateCount, 0)
+     }
+ }
+ 
+diff --git a/ios/UITests/IPAWatchUITests.swift b/ios/UITests/IPAWatchUITests.swift
+index 014aeaa..e10d360 100644
+--- a/ios/UITests/IPAWatchUITests.swift
++++ b/ios/UITests/IPAWatchUITests.swift
+@@ -642,7 +642,9 @@ final class IPAWatchUITests: XCTestCase {
+         let ai = app.buttons["Search with AI"]
+         XCTAssertTrue(ai.waitForExistence(timeout: 8))
+         XCTAssertTrue(ai.isEnabled)
+-        XCTAssertTrue(app.staticTexts["Fixture Publisher"].exists)
++        XCTAssertEqual(app.staticTexts.matching(identifier: "Fixture Publisher").count, 1)
++        XCTAssertTrue(app.descendants(matching: .any)["ipa-watch-current-update-source"].firstMatch.exists)
++        XCTAssertEqual(app.buttons.matching(identifier: "Add Source").count, 1)
+         XCTAssertFalse(app.staticTexts["No verified alternative source was found. The current source was kept."].exists)
+         app.buttons["Done"].firstMatch.tap()
+         XCTAssertTrue(app.staticTexts["Wallpapers"].exists)
