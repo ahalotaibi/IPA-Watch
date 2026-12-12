@@ -387,3 +387,6 @@
 "ipa-watch-build-number" = "Numéro de build";
 "ipa-last-verified-version" = "Dernière version et build IPA vérifiés";
 "ipa-previous-release" = "Version détectée précédemment";
+"whats-new-132-installed" = "La confirmation d’une mise à jour avec Marquer comme installée est désormais enregistrée.";
+"whats-new-132-verification" = "Une version identique sans numéro de build affiche une information, pas une erreur.";
+"whats-new-132-sources" = "Les sources en double ont été retirées. La source actuelle reste en place sans alternative vérifiée.";

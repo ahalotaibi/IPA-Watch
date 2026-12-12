@@ -516,3 +516,6 @@
 "ipa-watch-build-number" = "Build number";
 "ipa-last-verified-version" = "Last verified IPA version and build";
 "ipa-previous-release" = "Previously seen release";
+"whats-new-132-installed" = "Fixed Mark as Installed so confirmed updates save correctly.";
+"whats-new-132-verification" = "Matching versions with no build number are shown as a note, not a failed check.";
+"whats-new-132-sources" = "Removed duplicate source results. Your current source stays in place if no verified alternative is found.";

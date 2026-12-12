@@ -397,9 +397,9 @@ struct WatchView: View {
             NavigationStack {
                 List {
                     LabeledContent("app-version", value: appVersionDisplay)
-                    Text(verbatim: "Fixed Mark as Installed so confirmed updates save correctly.")
-                    Text(verbatim: "Matching versions with no build number are shown as a note, not a failed check.")
-                    Text(verbatim: "Removed duplicate source results. Your current source stays in place if no verified alternative is found.")
+                    Text("whats-new-132-installed")
+                    Text("whats-new-132-verification")
+                    Text("whats-new-132-sources")
                 }
                 .navigationTitle("whats-new")
                 .toolbar {

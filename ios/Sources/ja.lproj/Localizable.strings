@@ -387,3 +387,6 @@
 "ipa-watch-build-number" = "ビルド番号";
 "ipa-last-verified-version" = "最後に検証したIPAのバージョンとビルド";
 "ipa-previous-release" = "前回確認したリリース";
+"whats-new-132-installed" = "「インストール済みにする」で確認した更新が正しく保存されるようになりました。";
+"whats-new-132-verification" = "バージョンが一致してビルド番号が不明な場合は、失敗ではなく注記として表示します。";
+"whats-new-132-sources" = "重複するソースを除外しました。検証済みの代替がない場合は、現在のソースを維持します。";
