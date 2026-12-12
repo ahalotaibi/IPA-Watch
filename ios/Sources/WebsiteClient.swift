@@ -161,6 +161,26 @@ func websitePage(_ html: String, url: URL) -> WebsiteRelease {
     return result
 }
 
+// Keep bounded archive reads bounded across redirects (e.g. GitLab's latest release link).
+private final class PackageRangeRedirects: NSObject, URLSessionTaskDelegate {
+    let range: String
+
+    init(_ range: String) { self.range = range }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, publicURL(url.absoluteString) != nil else {
+            completionHandler(nil)
+            return
+        }
+        var redirected = request
+        redirected.setValue(range, forHTTPHeaderField: "Range")
+        redirected.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        redirected.cachePolicy = .reloadIgnoringLocalCacheData
+        completionHandler(redirected)
+    }
+}
+
 @MainActor
 final class WebsiteClient {
     private let session: URLSession
@@ -213,7 +233,11 @@ final class WebsiteClient {
         var request = URLRequest(url: url, timeoutInterval: 12)
         request.httpMethod = method
         request.setValue(range, forHTTPHeaderField: "Range")
-        let (bytes, response) = try await session.bytes(for: request)
+        if range != nil {
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+        let (bytes, response) = try await session.bytes(for: request, delegate: range.map { PackageRangeRedirects($0) })
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, let final = http.url,
               publicURL(final.absoluteString) != nil else { throw WebsiteError.unavailable }
@@ -381,11 +405,13 @@ final class WebsiteClient {
               contentRange.hasPrefix(prefix),
               let size = Int(contentRange.dropFirst(prefix.count)), size >= 22
         else { throw WebsiteError.invalid }
+        // Use the same resolved release asset throughout this check, without changing the saved source.
+        guard let resolved = headers.url, publicURL(resolved.absoluteString) != nil else { throw WebsiteError.invalid }
         let etag = headers.value(forHTTPHeaderField: "ETag")
         func read(_ offset: Int, _ length: Int) async throws -> Data {
             guard offset >= 0, length > 0, offset <= size - length else { throw WebsiteError.invalid }
             let end = offset + length - 1
-            let (data, http) = try await response(url, range: "bytes=\(offset)-\(end)", limit: length)
+            let (data, http) = try await response(resolved, range: "bytes=\(offset)-\(end)", limit: length)
             guard data.count == length, http.value(forHTTPHeaderField: "Content-Range") == "bytes \(offset)-\(end)/\(size)",
                   etag == nil || http.value(forHTTPHeaderField: "ETag") == nil ||
                     etag == http.value(forHTTPHeaderField: "ETag") else { throw WebsiteError.invalid }
