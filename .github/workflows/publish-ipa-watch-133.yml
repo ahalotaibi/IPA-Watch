@@ -1,0 +1,138 @@
+name: Publish IPA Watch 1.3.3
+on:
+  push:
+    branches: [validation/vysetv-source-75]
+    paths: [.github/workflows/publish-ipa-watch-133.yml]
+permissions:
+  contents: write
+concurrency:
+  group: ipawatch-public-133
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ahalotaibi/IPA-Watch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 92fe7b287365372c2e6427d00d6827460dceab8c
+      - name: Prepare localized release notes and check no release already exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v1.3.3 >/dev/null 2>&1; then
+            echo 'Version 1.3.3 already exists; refusing to overwrite it.'; exit 1
+          fi
+          gh release view v1.3.2 --json tagName --jq .tagName | grep -Fxq v1.3.2
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          root = Path('ios/Sources')
+          localized = {
+              'en': ('Fixed update verification for redirected GitLab downloads such as VyseTV.', 'Track KeyReach from Featured Apps and follow its future releases.'),
+              'ar': ('إصلاح التحقّق من تحديثات GitLab عند تحويل رابط التحميل، مثل VyseTV.', 'تابع KeyReach من التطبيقات المميّزة لتصلك تحديثاته القادمة.'),
+              'de': ('Die Prüfung von GitLab-Updates mit Weiterleitung wurde korrigiert, etwa bei VyseTV.', 'KeyReach lässt sich unter Empfohlene Apps verfolgen.'),
+              'es': ('Se corrigió la verificación de actualizaciones con redirecciones de GitLab, como VyseTV.', 'Sigue KeyReach desde las apps destacadas para recibir futuras actualizaciones.'),
+              'fr': ('La vérification des mises à jour GitLab avec redirection a été corrigée, notamment pour VyseTV.', 'Suivez KeyReach depuis les apps en vedette pour voir ses prochaines mises à jour.'),
+              'hi': ('VyseTV जैसे GitLab डाउनलोड के रीडायरेक्ट होने पर अपडेट की जाँच ठीक की गई।', 'आने वाले अपडेट के लिए चुनिंदा ऐप्स से KeyReach को फ़ॉलो करें।'),
+              'ja': ('VyseTV など、リダイレクトされる GitLab ダウンロードの更新確認を修正しました。', 'おすすめアプリから KeyReach の今後の更新を追跡できます。'),
+              'ko': ('VyseTV처럼 리디렉션되는 GitLab 다운로드의 업데이트 확인을 수정했습니다.', '추천 앱에서 KeyReach를 추적해 이후 업데이트를 확인할 수 있습니다.'),
+              'ur': ('VyseTV جیسے GitLab ڈاؤن لوڈ کے ری ڈائریکٹ ہونے پر اپ ڈیٹ کی تصدیق درست کی گئی ہے۔', 'آئندہ اپ ڈیٹس کے لیے نمایاں ایپس سے KeyReach کو فالو کریں۔'),
+          }
+          for lang, lines in localized.items():
+              path = root / f'{lang}.lproj/Localizable.strings'
+              with path.open('a', encoding='utf-8') as stream:
+                  for key, line in zip(('whats-new-133-gitlab','whats-new-133-keyreach'), lines):
+                      stream.write(f'\n"{key}" = {json.dumps(line, ensure_ascii=False)};')
+                  stream.write('\n')
+          view = root / 'WatchView.swift'
+          source = view.read_text(encoding='utf-8')
+          old = ('Text("whats-new-132-installed")\n                    Text("whats-new-132-verification")\n'
+                 '                    Text("whats-new-132-sources")\n                    Text("whats-new-132-ai")')
+          assert source.count(old) == 1
+          view.write_text(source.replace(old, 'Text("whats-new-133-gitlab")\n                    Text("whats-new-133-keyreach")'), encoding='utf-8')
+          PY
+          for strings in ios/Sources/*.lproj/Localizable.strings; do plutil -lint "$strings"; done
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- ios/Sources
+          git commit -m 'Localize IPA Watch 1.3.3 release notes'
+      - name: Build and verify the public arm64 IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+          xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ipawatch-133" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          app="$RUNNER_TEMP/ipawatch-133/Build/Products/Release-iphoneos/IPAWatch.app"
+          plist="$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 76' "$plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 1.3.3
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = org.ipawatch.app
+          lipo "$app/IPAWatch" -verify_arch arm64
+          xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/ipawatch-assets.json"
+          grep -Fq KeyReachSuggestedIcon "$RUNNER_TEMP/ipawatch-assets.json"
+          test -s "$app/lighthouse-loop.mp4"
+          test -s "$app/ar.lproj/Localizable.strings"
+          mkdir -p "$RUNNER_TEMP/package-133/Payload"
+          ditto "$app" "$RUNNER_TEMP/package-133/Payload/IPAWatch.app"
+          cd "$RUNNER_TEMP/package-133"
+          zip -qr IPA-Watch-1.3.3-unsigned.ipa Payload
+          unzip -tq IPA-Watch-1.3.3-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.3-unsigned.ipa > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - name: Publish 1.3.3 after verifying the staged downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch=release/ipa-watch-1.3.3
+          git push origin "HEAD:refs/heads/$branch"
+          asset="$RUNNER_TEMP/package-133/IPA-Watch-1.3.3-unsigned.ipa"
+          sum="$RUNNER_TEMP/package-133/SHA256SUMS.txt"
+          cat > "$RUNNER_TEMP/notes-133.md" <<'NOTES'
+          - Fixed update checks for redirected GitLab downloads, including VyseTV.
+          - Added KeyReach to Featured Apps so you can track its updates from the official GitHub releases.
+
+          The IPA is unsigned and requires signing before installation.
+          NOTES
+          gh release create v1.3.3 "$asset" "$sum" --target "$branch" --title '1.3.3' --draft --notes-file "$RUNNER_TEMP/notes-133.md"
+          mkdir -p "$RUNNER_TEMP/verify-133"
+          gh release download v1.3.3 -p 'IPA-Watch-1.3.3-unsigned.ipa' -D "$RUNNER_TEMP/verify-133"
+          cmp "$asset" "$RUNNER_TEMP/verify-133/IPA-Watch-1.3.3-unsigned.ipa"
+          gh release edit v1.3.3 --draft=false --latest
+          gh release view v1.3.3 --json isDraft,isPrerelease,tagName,url --jq 'select(.isDraft == false and .isPrerelease == false and .tagName == "v1.3.3") | .url' | grep -Fx 'https://github.com/ahalotaibi/IPA-Watch/releases/tag/v1.3.3'
+      - name: Refresh the public source and landing page without replacing other apps
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git worktree add --detach "$RUNNER_TEMP/public-133" FETCH_HEAD
+          cd "$RUNNER_TEMP/public-133"
+          python3 - "$RUNNER_TEMP/package-133/IPA-Watch-1.3.3-unsigned.ipa" <<'PY'
+          from pathlib import Path
+          from datetime import date
+          import hashlib, json, sys
+          ipa = Path(sys.argv[1]); feed = Path('source.json')
+          data = json.loads(feed.read_text(encoding='utf-8'))
+          assert data['name'] == '3amer Repo'
+          app, = [a for a in data['apps'] if a['bundleIdentifier'] == 'org.ipawatch.app']
+          assert any(a['bundleIdentifier'] == 'dev.keyreach.beta' for a in data['apps'])
+          assert app['versions'][0]['version'] == '1.3.2'
+          app['versions'].insert(0, dict(version='1.3.3', buildVersion='76', date=date.today().isoformat(),
+              localizedDescription='Fixes redirected GitLab update checks and adds KeyReach to Featured Apps.',
+              downloadURL='https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.3/IPA-Watch-1.3.3-unsigned.ipa',
+              size=ipa.stat().st_size, minOSVersion='16.0', sha256=hashlib.sha256(ipa.read_bytes()).hexdigest()))
+          feed.write_text(json.dumps(data, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+          landing=Path('web/landing.html'); page=landing.read_text(encoding='utf-8')
+          assert '/releases/download/v1.3.2/IPA-Watch-1.3.2-unsigned.ipa' in page
+          landing.write_text(page.replace('1.3.2', '1.3.3'), encoding='utf-8')
+          PY
+          node --test tests/web.test.mjs
+          git diff --check
+          git add -- source.json web/landing.html
+          git commit -m 'Point the 3amer Repo feed and landing page to IPA Watch 1.3.3'
+          git push origin HEAD:refs/heads/main
