@@ -38,6 +38,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ipa-watch-73-sim" CURRENT_PROJECT_VERSION=73 \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testPublic132AboutOmitsBuildAndShowsReleaseNotes \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testPersonalAIOptionsHideWhenDisabledWithAdvancedOpenOrClosed \
             -only-testing:IPAWatchTests/SourceCatalogTests/testRejectedWallpapersSourcePersistsWithoutOverwritingInstalledRecord \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES

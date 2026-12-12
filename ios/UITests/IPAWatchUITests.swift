@@ -801,6 +801,45 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertEqual(search.value as? String, "TubeHaus")
     }
 
+    func testPersonalAIOptionsHideWhenDisabledWithAdvancedOpenOrClosed() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launch()
+        app.buttons["ipa-watch-settings-tab"].tap()
+        let toggle = app.switches["ipa-watch-personal-ai-toggle"]
+        let details = app.buttons["ipa-watch-ai-details"]
+        let advanced = app.buttons["ipa-watch-ai-custom-advanced"]
+        let save = app.buttons["ipa-watch-personal-ai-save"]
+        let test = app.buttons["ipa-watch-personal-ai-test"]
+        let key = app.secureTextFields["ipa-watch-ai-key"]
+        reveal(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertFalse(details.exists)
+
+        for openAdvanced in [true, false] {
+            reveal(toggle, in: app, swipeTowardsTop: true)
+            toggle.tap()
+            waitForValue("1", on: toggle)
+            reveal(details, in: app)
+            if details.value as? String == "Collapsed" { details.tap() }
+            reveal(advanced, in: app)
+            XCTAssertFalse(app.buttons["Custom"].exists)
+            if openAdvanced {
+                advanced.tap()
+                XCTAssertTrue(app.buttons["Custom"].waitForExistence(timeout: 5))
+            }
+            reveal(toggle, in: app, swipeTowardsTop: true)
+            toggle.tap()
+            waitForValue("0", on: toggle)
+            XCTAssertTrue(details.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(advanced.exists)
+            XCTAssertFalse(key.exists)
+            XCTAssertFalse(save.exists)
+            XCTAssertFalse(test.exists)
+        }
+    }
+
     func testPublic132AboutOmitsBuildAndShowsReleaseNotes() {
         continueAfterFailure = false
         let app = XCUIApplication()
