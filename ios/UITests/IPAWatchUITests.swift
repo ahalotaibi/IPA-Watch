@@ -1315,7 +1315,7 @@ final class IPAWatchUITests: XCTestCase {
 
     func testMarkInstalledFromUpdatesCanCancelThenConfirm() {
         continueAfterFailure = false
-        let app = launch(badgeFixture: true)
+        let app = launch(badgeFixture: true, installConfirmationFixture: true)
         let updates = app.descendants(matching: .any)["ipa-watch-updates-tab"].firstMatch
         XCTAssertTrue(updates.waitForExistence(timeout: 10))
         updates.tap()
@@ -1437,12 +1437,14 @@ final class IPAWatchUITests: XCTestCase {
         waitForExpectations(timeout: 12)
     }
 
-    private func launch(badgeFixture: Bool = false, language: String = "en", compactCards: Bool = false) -> XCUIApplication {
+    private func launch(badgeFixture: Bool = false, language: String = "en", compactCards: Bool = false,
+                        installConfirmationFixture: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(" + language + ")", "-AppleLocale", language == "ar" ? "ar_KW" : "en_US"]
         if badgeFixture { app.launchArguments.append("--test-badge") }
         if compactCards { app.launchArguments.append("--test-compact-cards") }
+        if installConfirmationFixture { app.launchArguments.append("--test-install-confirmation") }
         app.launch()
         return app
     }
