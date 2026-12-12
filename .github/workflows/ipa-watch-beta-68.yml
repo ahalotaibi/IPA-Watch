@@ -36,6 +36,7 @@ jobs:
           xcrun simctl bootstatus "$SIM" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
+            -derivedDataPath "$RUNNER_TEMP/ipa-watch-71-sim" CURRENT_PROJECT_VERSION=71 \
             -only-testing:IPAWatchTests/WebsiteTests/testDirectIPAReadsOnlyRanges \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
@@ -71,6 +72,23 @@ jobs:
         with:
           name: IPA-Watch-build-71-unsigned
           path: ${{ runner.temp }}/beta71/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Package the tested simulator build
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/ipa-watch-71-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
+          test -f "$APP/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 71
+          mkdir -p "$RUNNER_TEMP/beta71-sim"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/beta71-sim/IPA-Watch-build-71-simulator.zip"
+          unzip -tq "$RUNNER_TEMP/beta71-sim/IPA-Watch-build-71-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-build-71-simulator
+          path: ${{ runner.temp }}/beta71-sim/
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
