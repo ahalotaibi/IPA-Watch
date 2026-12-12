@@ -907,19 +907,21 @@ test('web About version line matches the iOS marketing version and build', async
 
 test('the release page keeps bilingual calls to action and real screenshots', async () => {
   const html = await readFile(new URL('../web/landing.html', import.meta.url), 'utf8');
-  assert.match(html, /<title>IPA Watch 1\.3\.1 \| Sideloaded App Update Tracker<\/title>/);
+  const feed = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
+  const latest = feed.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app').versions[0];
+  const expected = latest.downloadURL;
+  const releaseRoot = 'https://github.com/ahalotaibi/IPA-Watch/releases/download/';
+  assert.equal(expected, releaseRoot + 'v' + latest.version + '/IPA-Watch-' + latest.version + '-unsigned.ipa');
+  assert.ok(html.includes('<title>IPA Watch ' + latest.version + ' | Sideloaded App Update Tracker</title>'));
   assert.match(html, /id="lang-en"[^>]+checked>/);
   assert.match(html, /class="page-ar" lang="ar" dir="rtl"/);
   const header = html.match(/<header class="release-nav"[^>]*>[\s\S]*?<\/header>/)?.[0];
   assert.match(header, /release-brand[\s\S]*language-card[\s\S]*release-web/);
-  const feed = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
-  const latest = feed.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app').versions[0];
-  const expected = latest.downloadURL;
-  assert.match(expected, /^https:\/\/github\.com\/ahalotaibi\/IPA-Watch\/releases\/download\/v1\.3\.1\/IPA-Watch-1\.3\.1-build-[0-9]+-unsigned\.ipa$/);
   assert.deepEqual([...html.matchAll(/<a class="button primary" href="([^"]+)">/g)].map(m => m[1]), [expected, expected]);
   assert.match(header, /href="https:\/\/ahalotaibi\.github\.io\/IPA-Watch\/"/);
-  assert.match(html, /Available now · Version 1\.3\.1/);
-  assert.doesNotMatch(html, /not published yet|while 1\.3\.1 is being prepared/);
+  assert.ok(html.includes('Available now · Version ' + latest.version));
+  assert.ok(html.includes('متوفر الآن · الإصدار ' + latest.version));
+  assert.doesNotMatch(html, /not published yet|is being prepared/);
   for (const scheme of ['sidestore://source?url=', 'altstore-classic://source?url=', 'feather://source/']) {
     assert.equal(html.split('href="' + scheme).length - 1, 2, scheme);
   }
@@ -931,8 +933,8 @@ test('the release page keeps bilingual calls to action and real screenshots', as
     assert.ok(image.byteLength > 1000, name);
     assert.ok(html.includes('./landing/' + name), name);
   }
-  assert.equal(latest.version, '1.3.1');
-  assert.ok(expected.endsWith('-build-' + latest.buildVersion + '-unsigned.ipa'));
+  assert.match(latest.version, /^\d+\.\d+\.\d+$/);
+  assert.match(latest.buildVersion, /^\d+$/);
   const galleries = [...html.matchAll(/class="screen-grid release-screens">([\s\S]*?)<\/div>/g)];
   assert.equal(galleries.length, 2);
   for (const [, gallery] of galleries) {
