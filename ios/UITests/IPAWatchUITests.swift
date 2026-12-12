@@ -804,7 +804,8 @@ final class IPAWatchUITests: XCTestCase {
     func testPersonalAIOptionsHideWhenDisabledWithAdvancedOpenOrClosed() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
         app.launch()
         app.buttons["ipa-watch-settings-tab"].tap()
         let toggle = app.switches["ipa-watch-personal-ai-toggle"]
@@ -813,13 +814,21 @@ final class IPAWatchUITests: XCTestCase {
         let save = app.buttons["ipa-watch-personal-ai-save"]
         let test = app.buttons["ipa-watch-personal-ai-test"]
         let key = app.secureTextFields["ipa-watch-ai-key"]
+        func tapSwitchControl() {
+            // SwiftUI exposes the whole labeled row as a Switch. Its midpoint
+            // is on the label side, not on the trailing UISwitch control.
+            let width = toggle.frame.width
+            let x = width > 100 ? 1 - 26 / width : 0.5
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+        }
+
         reveal(toggle, in: app)
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(details.exists)
 
         for openAdvanced in [true, false] {
             reveal(toggle, in: app, swipeTowardsTop: true)
-            toggle.tap()
+            tapSwitchControl()
             waitForValue("1", on: toggle)
             reveal(details, in: app)
             if details.value as? String == "Collapsed" { details.tap() }
@@ -830,7 +839,7 @@ final class IPAWatchUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["Custom"].waitForExistence(timeout: 5))
             }
             reveal(toggle, in: app, swipeTowardsTop: true)
-            toggle.tap()
+            tapSwitchControl()
             waitForValue("0", on: toggle)
             XCTAssertTrue(details.waitForNonExistence(timeout: 5))
             XCTAssertFalse(advanced.exists)
