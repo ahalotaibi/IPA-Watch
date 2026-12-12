@@ -29,7 +29,9 @@ struct IPAWatchApp: App {
             defaults.set(false, forKey: "ipa-watch-periodic")
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [UpdateFixtureProtocol.self]
-            return WatchStore(defaults: defaults, releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
+            let fixtureSession = URLSession(configuration: configuration)
+            return WatchStore(defaults: defaults, releaseClient: ReleaseClient(session: fixtureSession),
+                              websiteClient: WebsiteClient(session: fixtureSession))
         }
         if ProcessInfo.processInfo.arguments.contains("--test-badge") {
             let configuration = URLSessionConfiguration.ephemeral
@@ -2251,21 +2253,55 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
 }
 
 private final class UpdateFixtureProtocol: URLProtocol {
+    private static let keyReachReleasePath = "/repos/ahalotaibi/keyreach-releases/releases"
+    private static let keyReachAsset = "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.1/KeyReach-1.0.1-unsigned.ipa"
+    // Minimal synthetic IPA; only the actual bundle ID, marketing version and build are represented.
+    private static let keyReachIPA = Data(base64Encoded: "UEsDBBQAAAAIAMZqjF14QuHBjgAAALoAAAAfAAAAUGF5bG9hZC9LZXlSZWFjaC5hcHAvSW5mby5wbGlzdEsqyMksLjEwuMLIxMzCysbOES8g7OzmVJqXkpPqkllckJNY6ZeYmxovIAQT9UxJzSvJTMtMLYoXkIIJBmfkF5WEpRYVZ+bnBZcUZealxwvwwySh4hHeqZVBqYnJGfECgimpZXrZqZVFIK5eUmpJYqihnoGeYZCxGYeguk1kdklHHwMYMDJCaAZOBlQwEQBQSwECFAAUAAAACADGaoxdeELhwY4AAAC6AAAAHwAAAAAAAAAAAAAAgAEAAAAAUGF5bG9hZC9LZXlSZWFjaC5hcHAvSW5mby5wbGlzdFBLBQYAAAAAAQABAE0AAADLAAAAAAA=")!
+
     override class func canInit(with request: URLRequest) -> Bool {
-        guard let url = request.url, url.host == "api.github.com" else { return false }
-        return ["/repos/ipa-watch-fixture/test-app/releases", "/repos/ahalotaibi/keyreach-releases/releases"].contains(url.path)
+        guard let url = request.url else { return false }
+        if url.absoluteString == keyReachAsset { return true }
+        return url.host == "api.github.com" &&
+            ["/repos/ipa-watch-fixture/test-app/releases", keyReachReleasePath].contains(url.path)
     }
+
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() {
-        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200,
-            httpVersion: nil, headerFields: ["Content-Type": "application/json"]) else { return }
-        let payload = url.path == "/repos/ahalotaibi/keyreach-releases/releases"
-            ? #"[{"tag_name":"v1.0.1","html_url":"https://github.com/ahalotaibi/KeyReach-Releases/releases/tag/v1.0.1","draft":false,"prerelease":false,"assets":[]}]"#
-            : #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/test-app/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
+
+    private func send(_ url: URL, status: Int, headers: [String: String], data: Data) {
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                             headerFields: headers) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(payload.utf8))
+        client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        if url.absoluteString == Self.keyReachAsset {
+            let archive = Self.keyReachIPA
+            let bounds = request.value(forHTTPHeaderField: "Range")?.dropFirst(6)
+                .split(separator: "-").compactMap { Int($0) } ?? []
+            guard bounds.count == 2, bounds[0] >= 0, bounds[1] >= bounds[0], bounds[1] < archive.count else {
+                send(url, status: 416, headers: [:], data: Data())
+                return
+            }
+            let part = archive.subdata(in: bounds[0]..<(bounds[1] + 1))
+            send(url, status: 206, headers: ["Content-Length": String(part.count),
+                 "Content-Range": "bytes \(bounds[0])-\(bounds[1])/\(archive.count)"], data: part)
+            return
+        }
+        let payload = url.path == Self.keyReachReleasePath
+            ? #"[{"tag_name":"v1.0.1","html_url":"https://github.com/ahalotaibi/KeyReach-Releases/releases/tag/v1.0.1","draft":false,"prerelease":false,"assets":[{"name":"KeyReach-1.0.1-unsigned.ipa","browser_download_url":"\#(Self.keyReachAsset)"}]}]"#
+            : #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/test-app/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
+        send(url, status: 200, headers: ["Content-Type": "application/json"], data: Data(payload.utf8))
+    }
+
     override func stopLoading() {}
 }
 #endif
