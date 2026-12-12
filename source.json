@@ -21,6 +21,16 @@
       ],
       "versions": [
         {
+          "version": "1.3.2",
+          "buildVersion": "73",
+          "date": "2026-12-12",
+          "localizedDescription": "Fixed Mark as Installed, clarified update verification, improved source selection, and added optional personal-key AI search.",
+          "downloadURL": "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.2/IPA-Watch-1.3.2-unsigned.ipa",
+          "size": 5402134,
+          "minOSVersion": "16.0",
+          "sha256": "c57d9afa26fa4577c2321ed121e14372e21e83219cc3804d55bf111de6381207"
+        },
+        {
           "version": "1.3.1",
           "buildVersion": "65",
           "date": "2026-12-10",
