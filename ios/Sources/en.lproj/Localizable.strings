@@ -519,3 +519,4 @@
 "whats-new-132-installed" = "Fixed Mark as Installed so confirmed updates save correctly.";
 "whats-new-132-verification" = "Matching versions with no build number are shown as a note, not a failed check.";
 "whats-new-132-sources" = "Removed duplicate source results. Your current source stays in place if no verified alternative is found.";
+"whats-new-132-ai" = "Optional AI Search: use your own key for OpenRouter, Gemini, or a custom provider. Regular search still works without it.";

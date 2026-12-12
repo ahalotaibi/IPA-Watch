@@ -813,7 +813,7 @@ final class IPAWatchUITests: XCTestCase {
         reveal(version, in: app)
         XCTAssertEqual(version.value as? String, "1.3.2")
         XCTAssertFalse(app.descendants(matching: .any)["ipa-watch-build-number"].firstMatch.exists)
-        let notes = app.buttons["What’s New"]
+        let notes = app.buttons["ipa-watch-whats-new"]
         reveal(notes, in: app)
         notes.tap()
         XCTAssertTrue(app.staticTexts["Fixed Mark as Installed so confirmed updates save correctly."].waitForExistence(timeout: 5))

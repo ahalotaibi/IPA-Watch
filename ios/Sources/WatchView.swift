@@ -400,6 +400,7 @@ struct WatchView: View {
                     Text("whats-new-132-installed")
                     Text("whats-new-132-verification")
                     Text("whats-new-132-sources")
+                    Text("whats-new-132-ai")
                 }
                 .navigationTitle("whats-new")
                 .toolbar {
@@ -1941,6 +1942,7 @@ struct WatchView: View {
                 }
                 #endif
                 Button("whats-new") { presentingWhatsNew = true }
+                    .accessibilityIdentifier("ipa-watch-whats-new")
             }
             Button {
                 Task { await checkForSelfUpdate(manual: true) }
