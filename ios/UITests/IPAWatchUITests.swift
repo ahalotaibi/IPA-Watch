@@ -801,6 +801,24 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertEqual(search.value as? String, "TubeHaus")
     }
 
+    func testPublic132AboutOmitsBuildAndShowsReleaseNotes() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ipa-watch-language", "en"]
+        app.launch()
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let version = app.descendants(matching: .any)["ipa-watch-app-version"].firstMatch
+        reveal(version, in: app)
+        XCTAssertEqual(version.value as? String, "1.3.2")
+        XCTAssertFalse(app.descendants(matching: .any)["ipa-watch-build-number"].firstMatch.exists)
+        let notes = app.buttons["What’s New"]
+        reveal(notes, in: app)
+        notes.tap()
+        XCTAssertTrue(app.staticTexts["Fixed Mark as Installed so confirmed updates save correctly."].waitForExistence(timeout: 5))
+    }
+
     func testAboutShowsVersionAndSeparateBuild() {
         continueAfterFailure = false
         let app = XCUIApplication()

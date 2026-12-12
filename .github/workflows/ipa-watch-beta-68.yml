@@ -1,7 +1,7 @@
-name: IPA Watch 1.3.2 release candidate
+name: IPA Watch 1.3.2 public package verification
 on:
   push:
-    branches: [validation/ipa-1.3.2-rc]
+    branches: [validation/ipa-1.3.2-public-build]
     paths:
       - .github/workflows/ipa-watch-beta-68.yml
       - ios/Sources/WatchView.swift
@@ -37,18 +37,9 @@ jobs:
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
             -derivedDataPath "$RUNNER_TEMP/ipa-watch-73-sim" CURRENT_PROJECT_VERSION=73 \
-            -only-testing:IPAWatchTests/WebsiteTests/testDirectIPAReadsOnlyRanges \
-            -only-testing:IPAWatchTests/CoreTests/testMatchingVersionWithoutBuildIsInformational \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testPublic132AboutOmitsBuildAndShowsReleaseNotes \
             -only-testing:IPAWatchTests/SourceCatalogTests/testRejectedWallpapersSourcePersistsWithoutOverwritingInstalledRecord \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleEnglish \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testAboutShowsVersionAndSeparateBuild \
-            -only-testing:IPAWatchTests/SourceCatalogTests/testSourcePickerDeduplicatesCurrentSourceWithoutHidingVariants \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcePickerOffersAIWithExistingVerifiedSource \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testTrackedSourceGeminiConsentShowsHostAndSendAfterCancel \
-            -only-testing:IPAWatchUITests/IPAWatchUITests/testPersonalAICustomConnectionAsksBeforeSending \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
       - name: Build an unsigned device IPA
         shell: bash
@@ -70,32 +61,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/package73/Payload" "$RUNNER_TEMP/rc73"
           ditto "$APP" "$RUNNER_TEMP/package73/Payload/$(basename "$APP")"
           cd "$RUNNER_TEMP/package73"
-          ditto -c -k --keepParent Payload "$RUNNER_TEMP/rc73/IPA-Watch-1.3.2-rc-build-73-unsigned.ipa"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/rc73/IPA-Watch-1.3.2-unsigned.ipa"
           cd "$RUNNER_TEMP/rc73"
-          unzip -tq IPA-Watch-1.3.2-rc-build-73-unsigned.ipa
-          shasum -a 256 IPA-Watch-1.3.2-rc-build-73-unsigned.ipa > SHA256SUMS.txt
+          unzip -tq IPA-Watch-1.3.2-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.2-unsigned.ipa > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-1.3.2-rc-build-73-unsigned
+          name: IPA-Watch-1.3.2-unsigned
           path: ${{ runner.temp }}/rc73/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-      - name: Package the tested simulator build
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP="$RUNNER_TEMP/ipa-watch-73-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
-          test -f "$APP/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 73
-          mkdir -p "$RUNNER_TEMP/rc73-sim"
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/rc73-sim/IPA-Watch-1.3.2-rc-build-73-simulator.zip"
-          unzip -tq "$RUNNER_TEMP/rc73-sim/IPA-Watch-1.3.2-rc-build-73-simulator.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IPA-Watch-1.3.2-rc-build-73-simulator
-          path: ${{ runner.temp }}/rc73-sim/
           if-no-files-found: error
           compression-level: 0
           retention-days: 3

@@ -397,8 +397,9 @@ struct WatchView: View {
             NavigationStack {
                 List {
                     LabeledContent("app-version", value: appVersionDisplay)
-                    Text("whats-new-checks")
-                    Text("whats-new-search")
+                    Text("whats-new-132-installed")
+                    Text("whats-new-132-verification")
+                    Text("whats-new-132-sources")
                 }
                 .navigationTitle("whats-new")
                 .toolbar {
@@ -1929,6 +1930,7 @@ struct WatchView: View {
                     .accessibilityLabel(Text("app-version"))
                     .accessibilityValue(Text(verbatim: appVersionDisplay))
                     .accessibilityIdentifier("ipa-watch-app-version")
+                #if IPAWATCH_SHOW_BUILD_NUMBER
                 if let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
                    !build.isEmpty {
                     LabeledContent("ipa-watch-build-number") { Text(verbatim: build) }
@@ -1937,6 +1939,7 @@ struct WatchView: View {
                         .accessibilityValue(Text(verbatim: build))
                         .accessibilityIdentifier("ipa-watch-build-number")
                 }
+                #endif
                 Button("whats-new") { presentingWhatsNew = true }
             }
             Button {
