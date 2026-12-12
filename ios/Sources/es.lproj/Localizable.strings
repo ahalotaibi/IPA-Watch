@@ -391,3 +391,6 @@
 "whats-new-132-verification" = "Si coincide la versión pero falta la compilación, se muestra un aviso, no un error.";
 "whats-new-132-sources" = "Se quitaron las fuentes duplicadas. Si no hay una alternativa verificada, se conserva la fuente actual.";
 "whats-new-132-ai" = "La búsqueda con IA es opcional. Usa tu propia clave de OpenRouter, Gemini o un proveedor personalizado. La búsqueda normal funciona sin clave.";
+
+"whats-new-133-gitlab" = "Se corrigió la verificación de actualizaciones con redirecciones de GitLab, como VyseTV.";
+"whats-new-133-keyreach" = "Sigue KeyReach desde las apps destacadas para recibir futuras actualizaciones.";

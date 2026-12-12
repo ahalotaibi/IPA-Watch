@@ -391,3 +391,6 @@
 "whats-new-132-verification" = "버전이 같고 빌드 번호가 없으면 검사 실패 대신 안내로 표시합니다.";
 "whats-new-132-sources" = "중복 소스를 제거했습니다. 검증된 대체 소스가 없으면 현재 소스를 유지합니다.";
 "whats-new-132-ai" = "AI 검색은 선택 사항입니다. OpenRouter, Gemini 또는 사용자 지정 제공업체의 키를 사용하세요. 일반 검색은 키 없이도 작동합니다.";
+
+"whats-new-133-gitlab" = "VyseTV처럼 리디렉션되는 GitLab 다운로드의 업데이트 확인을 수정했습니다.";
+"whats-new-133-keyreach" = "추천 앱에서 KeyReach를 추적해 이후 업데이트를 확인할 수 있습니다.";

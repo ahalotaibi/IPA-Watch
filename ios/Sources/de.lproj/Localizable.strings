@@ -391,3 +391,6 @@
 "whats-new-132-verification" = "Stimmt die Version überein, fehlt aber die Build-Nummer, erscheint ein Hinweis statt eines Prüffehlers.";
 "whats-new-132-sources" = "Doppelte Quellen wurden entfernt. Ohne verifizierte Alternative bleibt die aktuelle Quelle erhalten.";
 "whats-new-132-ai" = "Die KI-Suche ist optional. Verwende deinen eigenen Schlüssel für OpenRouter, Gemini oder einen anderen Anbieter. Die normale Suche funktioniert auch ohne Schlüssel.";
+
+"whats-new-133-gitlab" = "Die Prüfung von GitLab-Updates mit Weiterleitung wurde korrigiert, etwa bei VyseTV.";
+"whats-new-133-keyreach" = "KeyReach lässt sich unter Empfohlene Apps verfolgen.";

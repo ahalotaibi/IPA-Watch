@@ -391,3 +391,6 @@
 "whats-new-132-verification" = "バージョンが一致してビルド番号が不明な場合は、失敗ではなく注記として表示します。";
 "whats-new-132-sources" = "重複するソースを除外しました。検証済みの代替がない場合は、現在のソースを維持します。";
 "whats-new-132-ai" = "AI検索は任意です。OpenRouter、Gemini、またはカスタムプロバイダのキーを使用できます。通常の検索にキーは不要です。";
+
+"whats-new-133-gitlab" = "VyseTV など、リダイレクトされる GitLab ダウンロードの更新確認を修正しました。";
+"whats-new-133-keyreach" = "おすすめアプリから KeyReach の今後の更新を追跡できます。";

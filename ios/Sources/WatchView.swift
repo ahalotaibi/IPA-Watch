@@ -397,10 +397,8 @@ struct WatchView: View {
             NavigationStack {
                 List {
                     LabeledContent("app-version", value: appVersionDisplay)
-                    Text("whats-new-132-installed")
-                    Text("whats-new-132-verification")
-                    Text("whats-new-132-sources")
-                    Text("whats-new-132-ai")
+                    Text("whats-new-133-gitlab")
+                    Text("whats-new-133-keyreach")
                 }
                 .navigationTitle("whats-new")
                 .toolbar {

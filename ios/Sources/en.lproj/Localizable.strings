@@ -520,3 +520,6 @@
 "whats-new-132-verification" = "Matching versions with no build number are shown as a note, not a failed check.";
 "whats-new-132-sources" = "Removed duplicate source results. Your current source stays in place if no verified alternative is found.";
 "whats-new-132-ai" = "Optional AI Search: use your own key for OpenRouter, Gemini, or a custom provider. Regular search still works without it.";
+
+"whats-new-133-gitlab" = "Fixed update verification for redirected GitLab downloads such as VyseTV.";
+"whats-new-133-keyreach" = "Track KeyReach from Featured Apps and follow its future releases.";
