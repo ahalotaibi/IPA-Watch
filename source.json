@@ -67,6 +67,31 @@
           "NSLocalNetworkUsageDescription": "IPA Watch uses the local network to pair with this iPhone and read installed app versions."
         }
       }
+    },
+    {
+      "name": "KeyReach",
+      "bundleIdentifier": "dev.keyreach.beta",
+      "developerName": "3amer al3otaibi",
+      "subtitle": "Arabic and English keyboard for iPhone.",
+      "localizedDescription": "Switch languages with a swipe, use 20 Kuwaiti stickers, save favorites, translate selected text on supported iPhones, and customize the keyboard with Aurora and Neon themes.",
+      "iconURL": "https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/web/catalog/keyreach.png",
+      "category": "utilities",
+      "versions": [
+        {
+          "version": "1.0.1",
+          "buildVersion": "36",
+          "date": "2026-12-12",
+          "localizedDescription": "Adds the creator credit and links to X, Reddit, and GitHub.",
+          "downloadURL": "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.1/KeyReach-1.0.1-unsigned.ipa",
+          "size": 2576910,
+          "minOSVersion": "17.0",
+          "sha256": "81b12113dbc559d394487b2089655672e383fae31736a28f1afee65d1692a5dc"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
     }
   ],
   "news": []
