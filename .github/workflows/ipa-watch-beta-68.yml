@@ -1,7 +1,7 @@
-name: IPA Watch Build 71 unsigned beta
+name: IPA Watch Build 72 unsigned beta
 on:
   push:
-    branches: [validation/ipa-beta-71]
+    branches: [validation/ipa-beta-72]
     paths:
       - .github/workflows/ipa-watch-beta-68.yml
       - ios/Sources/WatchView.swift
@@ -16,6 +16,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Apply the reviewed Build 72 source changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --check --include='ios/**' IPA-Watch-Build72.patch
+          git apply --include='ios/**' IPA-Watch-Build72.patch
+          git diff --check
       - name: Check the three About link destinations
         shell: bash
         run: |
@@ -36,8 +43,11 @@ jobs:
           xcrun simctl bootstatus "$SIM" -b
           xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO \
-            -derivedDataPath "$RUNNER_TEMP/ipa-watch-71-sim" CURRENT_PROJECT_VERSION=71 \
+            -derivedDataPath "$RUNNER_TEMP/ipa-watch-72-sim" CURRENT_PROJECT_VERSION=72 \
             -only-testing:IPAWatchTests/WebsiteTests/testDirectIPAReadsOnlyRanges \
+            -only-testing:IPAWatchTests/CoreTests/testMatchingVersionWithoutBuildIsInformational \
+            -only-testing:IPAWatchTests/SourceCatalogTests/testSourcePickerDeduplicatesCurrentSourceWithoutHidingVariants \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcePickerOffersAIWithExistingVerifiedSource \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMarkInstalledFromUpdatesCanCancelThenConfirm \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest \
@@ -49,29 +59,29 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
-            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-71" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=71 build
-          APP="$(find "$RUNNER_TEMP/ipa-watch-71/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
+            -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/ipa-watch-72" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CURRENT_PROJECT_VERSION=72 build
+          APP="$(find "$RUNNER_TEMP/ipa-watch-72/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" -type d -print -quit)"
           test -n "$APP" && test -f "$APP/Info.plist"
           PLIST="$APP/Info.plist"
-          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 71 ]]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 71" "$PLIST"
+          if [[ "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" != 72 ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 72" "$PLIST"
           fi
-          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 71
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST")" = 72
           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")"
           lipo "$APP/$BIN" -verify_arch arm64
-          mkdir -p "$RUNNER_TEMP/package71/Payload" "$RUNNER_TEMP/beta71"
-          ditto "$APP" "$RUNNER_TEMP/package71/Payload/$(basename "$APP")"
-          cd "$RUNNER_TEMP/package71"
-          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta71/IPA-Watch-build-71-unsigned.ipa"
-          cd "$RUNNER_TEMP/beta71"
-          unzip -tq IPA-Watch-build-71-unsigned.ipa
-          shasum -a 256 IPA-Watch-build-71-unsigned.ipa > SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/package72/Payload" "$RUNNER_TEMP/beta72"
+          ditto "$APP" "$RUNNER_TEMP/package72/Payload/$(basename "$APP")"
+          cd "$RUNNER_TEMP/package72"
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/beta72/IPA-Watch-build-72-unsigned.ipa"
+          cd "$RUNNER_TEMP/beta72"
+          unzip -tq IPA-Watch-build-72-unsigned.ipa
+          shasum -a 256 IPA-Watch-build-72-unsigned.ipa > SHA256SUMS.txt
           shasum -a 256 -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build-71-unsigned
-          path: ${{ runner.temp }}/beta71/
+          name: IPA-Watch-build-72-unsigned
+          path: ${{ runner.temp }}/beta72/
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -79,16 +89,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP="$RUNNER_TEMP/ipa-watch-71-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
+          APP="$RUNNER_TEMP/ipa-watch-72-sim/Build/Products/Debug-iphonesimulator/IPAWatch.app"
           test -f "$APP/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 71
-          mkdir -p "$RUNNER_TEMP/beta71-sim"
-          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/beta71-sim/IPA-Watch-build-71-simulator.zip"
-          unzip -tq "$RUNNER_TEMP/beta71-sim/IPA-Watch-build-71-simulator.zip"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 72
+          mkdir -p "$RUNNER_TEMP/beta72-sim"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/beta72-sim/IPA-Watch-build-72-simulator.zip"
+          unzip -tq "$RUNNER_TEMP/beta72-sim/IPA-Watch-build-72-simulator.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build-71-simulator
-          path: ${{ runner.temp }}/beta71-sim/
+          name: IPA-Watch-build-72-simulator
+          path: ${{ runner.temp }}/beta72-sim/
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
