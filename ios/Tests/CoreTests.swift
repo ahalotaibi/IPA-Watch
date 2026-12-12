@@ -463,6 +463,12 @@ extension CoreTests {
 }
 
 extension CoreTests {
+    func testKeyReachGitHubReleaseOffersUpdate() throws {
+        let url = try XCTUnwrap(URL(string: "https://github.com/ahalotaibi/KeyReach-Releases/releases/tag/v1.0.1"))
+        let keyReach = TrackedApp(repo: "ahalotaibi/keyreach-releases", installed: "1.0", latest: nil)
+        XCTAssertEqual(keyReach.comparison(with: Release(tag: "v1.0.1", url: url, assets: [])), .update)
+    }
+
     func testAndariumVersionAndBuild() throws {
         XCTAssertEqual(VersionParts("v1.2")?.version, "1.2")
         XCTAssertEqual(VersionParts("andarium-1.2")?.version, "1.2")

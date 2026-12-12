@@ -891,6 +891,7 @@ struct WatchView: View {
         ("MovieBoxPro", "com.xd.mbp31", "https://www.movieboxpro.app/ipa"),
         ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),
         ("Andarium", "", "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/source.json"),
+        ("KeyReach", "dev.keyreach.beta", "https://github.com/ahalotaibi/KeyReach-Releases"),
         ("TubeHaus", "", "https://github.com/biolend83/tubehaus"),
         ("rootshell", "", "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662"),
         ("iCTRL", "", "https://github.com/OpenMinis/iCTRL"),
@@ -909,7 +910,7 @@ struct WatchView: View {
         ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")
     ]
 
-    private let featuredNames = ["Andarium", "TubeHaus"]
+    private let featuredNames = ["KeyReach", "Andarium", "TubeHaus"]
 
     private let suggestedGroups = [
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent"]),
@@ -1323,7 +1324,7 @@ struct WatchView: View {
                 (!bundleID.isEmpty && item.bundleId?.lowercased() == bundleID.lowercased() ||
                  !repo.isEmpty && item.repo == repo)
         }
-        let bundledIcons = ["Harbor": "HarborSuggestedIcon", "MovieBoxPro": "MovieBoxProSuggestedIcon", "Minis": "MinisSuggestedIcon"]
+        let bundledIcons = ["Harbor": "HarborSuggestedIcon", "MovieBoxPro": "MovieBoxProSuggestedIcon", "Minis": "MinisSuggestedIcon", "KeyReach": "KeyReachSuggestedIcon"]
         let inlineIcon = iconApp?.iconData.flatMap { UIImage(data: $0) }
             ?? bundledIcons[name].flatMap { UIImage(named: $0) }
         let iconURL = suggestedCatalogIcons[name].flatMap { publicURL($0) }

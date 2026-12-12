@@ -25,6 +25,23 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testFeaturedShowsKeyReachWithTrackAction() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora"]
+        app.launch()
+        let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        add.tap()
+        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"]
+        reveal(featured, in: app)
+        featured.tap()
+        XCTAssertTrue(app.staticTexts["KeyReach"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Track App"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Carlizu"].exists)
+    }
+
     func testAddOpensWithSavedGeminiAndLighthouseWithoutSendingAnyRequest() {
         continueAfterFailure = false
         let app = XCUIApplication()
