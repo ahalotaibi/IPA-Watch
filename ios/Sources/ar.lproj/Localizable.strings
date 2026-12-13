@@ -7,6 +7,7 @@
 "refresh" = "افحص الكل";
 "check" = "افحص";
 "checking" = "جارٍ الفحص…";
+"check-complete" = "اكتمل الفحص";
 "remove" = "إزالة";
 "open" = "افتح الإصدار";
 "update" = "يتوفر تحديث";
@@ -87,6 +88,8 @@
 "website-open" = "افتح المصدر";
 "appearance-settings" = "المظهر";
 "about-settings" = "حول التطبيق";
+"about-github-star" = "عطنا نجمة";
+"about-share-app" = "شارك IPA Watch";
 "app-version" = "إصدار التطبيق";
 "aurora-theme" = "ثيم أورورا";
 "theme-selection" = "الثيم";
@@ -142,7 +145,7 @@
 "origin-inventory" = "قائمة التطبيقات المثبّتة";
 "origin-empty" = "ما فيه تطبيقات من هذا المصدر.";
 
-"buildUnverified" = "الإصدار مطابق — رقم البناء غير مؤكّد";
+"buildUnverified" = "الإصدار مطابق، رقم البناء غير متاح";
 "base-installed" = "إصدار التطبيق الأساسي المثبّت";
 "tweak-installed" = "إصدار التعديل المثبّت";
 "tweak-build" = "رقم بناء التعديل المثبّت";
@@ -309,7 +312,8 @@
 
 "suggested-social" = "التواصل الاجتماعي";
 
-"suggested-entertainment" = "الترفيه والسيارة";
+"suggested-entertainment" = "الترفيه";
+"suggested-car" = "السيارة";
 
 "suggested-archived" = "مؤرشف";
 
@@ -435,16 +439,106 @@
 "theme-neon-horizon" = "أفق سايبربانك";
 "theme-snow" = "ثلج";
 "theme-lighthouse" = "المنارة";
+"theme-glass" = "صورتك";
 
 "lighthouse-accent" = "لون تمييز المنارة";
 "lighthouse-accent-gold" = "ذهبي";
 "lighthouse-accent-blue" = "أزرق فاتح";
-"catalog-app-not-found" = "المصدر لا يحتوي على التطبيق المطابق أو إصداره.";
+"catalog-app-not-found" = "المصدر الحالي ما يعرض التطبيق المطابق أو إصداره.";
 
 "self-update-title" = "في تحديث جديد لـ IPA Watch";
 "self-update-view" = "حدّث";
+"self-update-download" = "نزّل IPA غير موقّع";
+"self-update-release-notes" = "ملاحظات الإصدار";
 "self-update-dismiss" = "بعدين";
+"private-update-url" = "رابط التحديث التجريبي الخاص";
+"private-update-note" = "للتجربة فقط. الصق رابط HTTPS الخاص، وبعدها افحص التحديث أو أعد فتح التطبيق. امسح الرابط للرجوع إلى الإصدارات العامة.";
+"private-update-invalid" = "أدخل رابط HTTPS صالح لملف التحديث.";
 "self-update-compare %@ %@" = "نسختك الحالية: %1$@\nالتحديث المتوفر: %2$@\n\nاستخدم نفس برنامج التوقيع والشهادة عشان تحدّث فوق نسختك.";
 "self-update-check" = "تحقق من التحديث";
 "self-update-none" = "ما لقينا إصدار عام أحدث.";
 "self-update-error" = "تعذّر فحص التحديث. جرّب مرة ثانية.";
+
+"Download IPA (2.7.0)" = "تحميل IPA (2.7.0)";
+"snow-lighting" = "إضاءة ثيم الثلج";
+"snow-lighting-day" = "نهار";
+"snow-lighting-night" = "ليل";
+
+"catalog-search-saved" = "من مصادرك";
+"catalog-search-github" = "ابحث في GitHub";
+
+"whats-new" = "شنو الجديد؟";
+"whats-new-checks" = "تقدر تستأنف «افحص الكل» بعد الانقطاع وتشوف تقدم الفحص مع كل تطبيق.";
+"whats-new-search" = "تقدر تبحث في السورسات المحفوظة وفي GitHub من صفحة «إضافة». راجع هوية التطبيق قبل متابعته.";
+"catalog-source-review" = "فيه أكثر من سورس محفوظ مطابق. راجع سورس التحديث قبل إعادة المحاولة.";
+"catalog-search-identity-review" = "الهوية تحتاج مراجعة";
+"ai-search-fallback" = "بحث احتياطي";
+"personal-ai-settings" = "البحث بالذكاء الاصطناعي";
+"personal-ai-toggle" = "استخدم مفتاحك";
+"personal-ai-provider" = "المزوّد";
+"personal-ai-model" = "الموديل المجاني";
+"personal-ai-help" = "يرتّب روابط GitHub العامة المعروفة بطلب منك. لا يتصفح الويب.";
+"personal-ai-key" = "مفتاح OpenRouter";
+"personal-ai-key-saved" = "انحفظ المفتاح على هالجهاز.";
+"personal-ai-key-storage" = "تعذّر تحديث المفتاح في Keychain.";
+"personal-ai-test" = "اختبر الاتصال";
+"personal-ai-test-ok" = "نجح الاتصال.";
+"personal-ai-clear" = "امسح مفتاح API";
+"openrouter-key-invalid" = "تأكد من مفتاح OpenRouter.";
+"openrouter-unavailable" = "موديل OpenRouter المجاني غير متاح حاليًا.";
+"personal-ai-custom" = "مزوّد مخصّص";
+"personal-ai-custom-help" = "استخدم عنوان HTTPS تملكه أو تثق فيه، وراجع تسعيره وخصوصيته. المفتاح اختياري.";
+"personal-ai-custom-base" = "العنوان الأساسي (HTTPS)";
+"personal-ai-custom-model" = "معرّف الموديل";
+"personal-ai-host" = "المضيف";
+"personal-ai-invalid" = "أدخل عنوان HTTPS ومعرّف موديل صحيحين، أو تأكد من المفتاح.";
+"personal-ai-confirm-required" = "أكّد المشروع أو المضيف قبل إرسال الطلب.";
+"personal-ai-confirm-title" = "تأكيد طلب الذكاء الاصطناعي";
+"personal-ai-confirm-free" = "المشروع بدون فوترة — أرسل";
+"personal-ai-confirm-custom" = "أثق بهذا المضيف — أرسل";
+"personal-ai-confirm-free-message %@" = "أرسل طلبًا واحدًا إلى %@ فقط إذا كان مفتاحك لمشروع غير مربوط بالفوترة. IPA Watch ما يقدر يتحقق من الفوترة.";
+"personal-ai-confirm-custom-message %@" = "ترسل طلبًا واحدًا إلى %@؟ تسعير الخدمة وخصوصيتها مسؤوليتك. IPA Watch ما يقدر يضمن إنها مجانية.";
+"source-link-catalog-identity" = "هالكتالوج ما قدر يؤكد التطبيق والإصدار اللي اخترته. سورس التحديث الحالي ظل محفوظ.";
+"ai-search-scope" = "البحث يشمل مستودعات GitHub العامة وروابط المطوّرين المذكورة فيها والكتالوجات المحفوظة. بعض مواقع المطوّرين ممكن ما تظهر.";
+"ai-no-trusted-alternative" = "ما لقينا سورس بديل نقدر نتحقق منه. السورس الحالي ظل محفوظ.";
+
+"ai-app-search" = "بحث عن تطبيق بالذكاء الاصطناعي";
+"ai-app-manual-add" = "إضافة يدوية";
+"ai-app-release" = "صفحة الإصدار";
+"ai-app-identity-unverified" = "معرّف الحزمة غير متحقق";
+"ai-app-catalog" = "كتالوج طرف ثالث";
+"ai-app-search-failed" = "تعذّر إكمال بحث الذكاء الاصطناعي. حاول مرة ثانية أو ابحث في GitHub.";
+"personal-ai-key-untested" = "المفتاح محفوظ · لم يُختبر";
+"personal-ai-not-tested" = "لم يُختبر";
+"ai-app-ipa-link" = "رابط تنزيل IPA";
+"personal-ai-cancel" = "إلغاء";
+
+"current-update-source" = "المصدر الحالي";
+
+"installed-build-optional-help" = "رقم البناء اختياري. اتركه فارغًا إذا لم تعرفه.";
+"install-confirm-version-changed" = "تغيّر التحديث. أغلق النافذة وأعد فحص التطبيق.";
+"install-confirm-package-unverified" = "تعذّر التحقق من ملف IPA. تحقّق من المصدر أو أدخل الإصدار المثبّت من تفاصيل التطبيق.";
+"ipa-watch-build-number" = "رقم البناء";
+"ipa-last-verified-version" = "آخر إصدار ورقم بناء تحقّقنا منهما";
+"ipa-previous-release" = "آخر إصدار شافه البرنامج";
+"whats-new-132-installed" = "إذا حدّثت تطبيق، زر «تحديد كمثبّت» يحفظ الإصدار اليديد بعد التأكيد.";
+"whats-new-132-verification" = "إذا الإصدار مطابق ورقم البناء مو متوفر، يطلع كملاحظة بدل ما ينحسب فشل بالفحص.";
+"whats-new-132-sources" = "نتائج البحث عن المصادر بدون تكرار. المصدر الحالي يظل مثل ما هو إذا ما لقينا بديل موثوق.";
+"whats-new-132-ai" = "البحث بالذكاء الاصطناعي اختياري. تقدر تستخدم مفتاحك لـOpenRouter أو Gemini أو مزوّد خاص. البحث العادي يشتغل بدونه.";
+
+"whats-new-133-gitlab" = "إصلاح التحقّق من تحديثات GitLab عند تحويل رابط التحميل، مثل VyseTV.";
+"whats-new-133-keyreach" = "تابع KeyReach من التطبيقات المميّزة لتصلك تحديثاته القادمة.";
+
+"glass-appearance" = "مظهر الزجاج";
+"glass-dark" = "غامق";
+"glass-light" = "فاتح";
+"glass-choose-photo" = "اختَر صورتك";
+"glass-change-photo" = "غيّر صورة الخلفية";
+"glass-reset-photo" = "احذف صورة الخلفية";
+"glass-photo-error" = "تعذّر تغيير صورة الخلفية.";
+
+"liquid-expand" = "أظهِر الخيارات";
+"liquid-collapse" = "أخفِ الخيارات";
+
+"whats-new-134-appearance" = "خلّ صورتك خلفية للتطبيق بزجاج فاتح أو غامق. اختيار لون أورورا يغيّر الثيم بالكامل.";
+"whats-new-134-actions" = "غيّر الثيم أو أضف تطبيق أو مصدر بدون ما تتحرك صفحة الإضافة. الفحص الشامل صار يوضّح التقدّم والاكتمال.";

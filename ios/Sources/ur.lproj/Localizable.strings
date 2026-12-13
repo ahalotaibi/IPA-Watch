@@ -7,6 +7,7 @@
 "refresh" = "سب چیک کریں";
 "check" = "چیک کریں";
 "checking" = "چیک ہو رہا ہے…";
+"check-complete" = "جانچ مکمل";
 "remove" = "ہٹائیں";
 "open" = "ریلیز کھولیں";
 "update" = "اپ ڈیٹ دستیاب ہے";
@@ -87,6 +88,8 @@
 "website-open" = "اوپن سورس";
 "appearance-settings" = "ظاہری شکل";
 "about-settings" = "کے بارے میں";
+"about-github-star" = "ہمیں ایک اسٹار دیں";
+"about-share-app" = "IPA Watch شیئر کریں";
 "app-version" = "ایپ ورژن";
 "aurora-theme" = "ارورہ تھیم";
 "theme-selection" = "تھیم";
@@ -262,7 +265,8 @@
 "suggested-tools" = "اوزار";
 "suggested-signing" = "سائڈ لوڈ اور دستخط کرنا";
 "suggested-social" = "سوشل میڈیا";
-"suggested-entertainment" = "تفریح اور کار";
+"suggested-entertainment" = "تفریح";
+"suggested-car" = "کار";
 "suggested-archived" = "محفوظ شدہ";
 "suggested-open-app-store" = "App Store کھولیں۔";
 "suggested-featured" = "نمایاں ایپس";
@@ -372,8 +376,34 @@
 "theme-neon-horizon" = "سائبر پنک افق";
 "theme-snow" = "برف";
 "theme-lighthouse" = "منارہ";
+"theme-glass" = "آپ کی تصویر";
 
 "lighthouse-accent" = "لائٹ ہاؤس کا نمایاں رنگ";
 "lighthouse-accent-gold" = "سنہری";
 "lighthouse-accent-blue" = "ہلکا نیلا";
 "catalog-app-not-found" = "اس ذریعے میں متعلقہ ایپ یا اس کا ورژن دستیاب نہیں۔";
+
+"snow-lighting" = "برف تھیم کی روشنی";
+"snow-lighting-day" = "دن";
+"snow-lighting-night" = "رات";
+"ipa-watch-build-number" = "بلڈ نمبر";
+"ipa-last-verified-version" = "آخری تصدیق شدہ IPA ورژن اور بلڈ";
+"ipa-previous-release" = "پہلے دیکھا گیا اجرا";
+"whats-new-132-installed" = "انسٹال شدہ نشان زد کرنے پر تصدیق شدہ اپ ڈیٹ اب درست طور پر محفوظ ہوتی ہے۔";
+"whats-new-132-verification" = "نسخہ ملنے اور بلڈ نمبر نہ ہونے پر ناکام جانچ کے بجائے اطلاع دکھائی جاتی ہے۔";
+"whats-new-132-sources" = "نقل شدہ ذرائع ہٹا دیے گئے ہیں۔ تصدیق شدہ متبادل نہ ہو تو موجودہ ذریعہ برقرار رہتا ہے۔";
+"whats-new-132-ai" = "AI تلاش اختیاری ہے۔ OpenRouter، Gemini یا کسی حسب ضرورت فراہم کنندہ کی اپنی کلید استعمال کریں۔ عام تلاش اس کے بغیر بھی کام کرتی ہے۔";
+
+"whats-new-133-gitlab" = "VyseTV جیسے GitLab ڈاؤن لوڈ کے ری ڈائریکٹ ہونے پر اپ ڈیٹ کی تصدیق درست کی گئی ہے۔";
+"whats-new-133-keyreach" = "آئندہ اپ ڈیٹس کے لیے نمایاں ایپس سے KeyReach کو فالو کریں۔";
+
+"glass-appearance" = "شیشے کی شکل";
+"glass-dark" = "گہرا";
+"glass-light" = "ہلکا";
+"glass-choose-photo" = "اپنی تصویر منتخب کریں";
+"glass-change-photo" = "پس منظر کی تصویر بدلیں";
+"glass-reset-photo" = "پس منظر کی تصویر ہٹائیں";
+"glass-photo-error" = "پس منظر کی تصویر تبدیل نہیں ہو سکی۔";
+
+"liquid-expand" = "اختیارات دکھائیں";
+"liquid-collapse" = "اختیارات چھپائیں";

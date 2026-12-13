@@ -7,6 +7,7 @@
 "refresh" = "모두 확인";
 "check" = "확인";
 "checking" = "확인 중…";
+"check-complete" = "확인 완료";
 "remove" = "삭제";
 "open" = "릴리스 열기";
 "update" = "업데이트 가능";
@@ -87,6 +88,8 @@
 "website-open" = "오픈 소스";
 "appearance-settings" = "모습";
 "about-settings" = "정보";
+"about-github-star" = "별표를 눌러 주세요";
+"about-share-app" = "IPA Watch 공유";
 "app-version" = "앱 버전";
 "aurora-theme" = "오로라 테마";
 "theme-selection" = "주제";
@@ -262,7 +265,8 @@
 "suggested-tools" = "도구";
 "suggested-signing" = "사이드로드 및 서명";
 "suggested-social" = "소셜 미디어";
-"suggested-entertainment" = "엔터테인먼트 및 자동차";
+"suggested-entertainment" = "엔터테인먼트";
+"suggested-car" = "자동차";
 "suggested-archived" = "보관됨";
 "suggested-open-app-store" = "App Store 열기";
 "suggested-featured" = "추천 앱";
@@ -372,8 +376,34 @@
 "theme-neon-horizon" = "사이버펑크 지평선";
 "theme-snow" = "눈";
 "theme-lighthouse" = "등대";
+"theme-glass" = "내 사진";
 
 "lighthouse-accent" = "등대 강조 색상";
 "lighthouse-accent-gold" = "골드";
 "lighthouse-accent-blue" = "하늘색";
 "catalog-app-not-found" = "이 출처에 일치하는 앱 또는 버전이 없습니다.";
+
+"snow-lighting" = "눈 테마 조명";
+"snow-lighting-day" = "낮";
+"snow-lighting-night" = "밤";
+"ipa-watch-build-number" = "빌드 번호";
+"ipa-last-verified-version" = "마지막으로 확인한 IPA 버전 및 빌드";
+"ipa-previous-release" = "이전에 확인한 릴리스";
+"whats-new-132-installed" = "설치됨으로 표시에서 확인한 업데이트가 올바르게 저장되도록 수정했습니다.";
+"whats-new-132-verification" = "버전이 같고 빌드 번호가 없으면 검사 실패 대신 안내로 표시합니다.";
+"whats-new-132-sources" = "중복 소스를 제거했습니다. 검증된 대체 소스가 없으면 현재 소스를 유지합니다.";
+"whats-new-132-ai" = "AI 검색은 선택 사항입니다. OpenRouter, Gemini 또는 사용자 지정 제공업체의 키를 사용하세요. 일반 검색은 키 없이도 작동합니다.";
+
+"whats-new-133-gitlab" = "VyseTV처럼 리디렉션되는 GitLab 다운로드의 업데이트 확인을 수정했습니다.";
+"whats-new-133-keyreach" = "추천 앱에서 KeyReach를 추적해 이후 업데이트를 확인할 수 있습니다.";
+
+"glass-appearance" = "글래스 모양";
+"glass-dark" = "어둡게";
+"glass-light" = "밝게";
+"glass-choose-photo" = "내 사진 선택";
+"glass-change-photo" = "배경 사진 변경";
+"glass-reset-photo" = "배경 사진 제거";
+"glass-photo-error" = "배경 사진을 변경할 수 없습니다.";
+
+"liquid-expand" = "옵션 표시";
+"liquid-collapse" = "옵션 숨기기";

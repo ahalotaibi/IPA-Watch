@@ -1,4 +1,3 @@
-// Keep these in step with MARKETING_VERSION and CURRENT_PROJECT_VERSION in ios/project.yml.
-export const appVersion = '1.3.0';
-export const appBuild = '53';
-export const appVersionDisplay = `${appVersion} (${appBuild})`;
+// Public About intentionally shows the marketing version only.
+export const appVersion = '1.3.4';
+export const appVersionDisplay = appVersion;

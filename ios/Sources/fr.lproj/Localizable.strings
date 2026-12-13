@@ -7,6 +7,7 @@
 "refresh" = "Tout vérifier";
 "check" = "Vérifier";
 "checking" = "Vérification…";
+"check-complete" = "Vérification terminée";
 "remove" = "Retirer";
 "open" = "Version ouverte";
 "update" = "Mise à jour disponible";
@@ -87,6 +88,8 @@
 "website-open" = "Source ouverte";
 "appearance-settings" = "Apparence";
 "about-settings" = "À propos";
+"about-github-star" = "Donnez-nous une étoile";
+"about-share-app" = "Partager IPA Watch";
 "app-version" = "Version de l'application";
 "aurora-theme" = "Thème Aurore";
 "theme-selection" = "Thème";
@@ -262,7 +265,8 @@
 "suggested-tools" = "Outils";
 "suggested-signing" = "Chargement latéral et signature";
 "suggested-social" = "Réseaux sociaux";
-"suggested-entertainment" = "Divertissement et voiture";
+"suggested-entertainment" = "Divertissement";
+"suggested-car" = "Voiture";
 "suggested-archived" = "Archivé";
 "suggested-open-app-store" = "Ouvrir App Store";
 "suggested-featured" = "Applications en vedette";
@@ -372,8 +376,34 @@
 "theme-neon-horizon" = "Horizon cyberpunk";
 "theme-snow" = "Neige";
 "theme-lighthouse" = "Phare";
+"theme-glass" = "Votre photo";
 
 "lighthouse-accent" = "Couleur du phare";
 "lighthouse-accent-gold" = "Doré";
 "lighthouse-accent-blue" = "Bleu clair";
 "catalog-app-not-found" = "Cette source ne contient pas l’app correspondante ou sa version.";
+
+"snow-lighting" = "Éclairage du thème Neige";
+"snow-lighting-day" = "Jour";
+"snow-lighting-night" = "Nuit";
+"ipa-watch-build-number" = "Numéro de build";
+"ipa-last-verified-version" = "Dernière version et build IPA vérifiés";
+"ipa-previous-release" = "Version détectée précédemment";
+"whats-new-132-installed" = "La confirmation d’une mise à jour avec Marquer comme installée est désormais enregistrée.";
+"whats-new-132-verification" = "Une version identique sans numéro de build affiche une information, pas une erreur.";
+"whats-new-132-sources" = "Les sources en double ont été retirées. La source actuelle reste en place sans alternative vérifiée.";
+"whats-new-132-ai" = "La recherche par IA est facultative. Utilisez votre propre clé OpenRouter, Gemini ou d’un fournisseur personnalisé. La recherche standard fonctionne sans clé.";
+
+"whats-new-133-gitlab" = "La vérification des mises à jour GitLab avec redirection a été corrigée, notamment pour VyseTV.";
+"whats-new-133-keyreach" = "Suivez KeyReach depuis les apps en vedette pour voir ses prochaines mises à jour.";
+
+"glass-appearance" = "Aspect du verre";
+"glass-dark" = "Sombre";
+"glass-light" = "Clair";
+"glass-choose-photo" = "Choisir votre photo";
+"glass-change-photo" = "Modifier la photo de fond";
+"glass-reset-photo" = "Supprimer la photo de fond";
+"glass-photo-error" = "Impossible de modifier la photo de fond.";
+
+"liquid-expand" = "Afficher les options";
+"liquid-collapse" = "Masquer les options";

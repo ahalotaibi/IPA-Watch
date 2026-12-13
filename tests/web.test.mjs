@@ -868,7 +868,7 @@ test('folder and About labels are translated and match the iOS strings', async (
   const languages = ['en', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'hi', 'ur'];
   const folderKeys = ['options', 'new', 'edit', 'empty', 'back', 'rename', 'name', 'delete', 'move', 'main', 'save', 'cancel',
     'search', 'searchEmpty', 'alsoIn',
-    'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment'];
+    'suggested-featured', 'suggested-tools', 'suggested-signing', 'suggested-social', 'suggested-entertainment', 'suggested-car'];
   const iosKeys = { back: 'my-apps', save: 'save-source', cancel: 'cancel-source', main: 'folder-main-list',
     search: 'search-apps', searchEmpty: 'catalog-search-empty', alsoIn: 'folder-also-in' };
   for (const language of languages) {
@@ -896,13 +896,13 @@ test('folder and About labels are translated and match the iOS strings', async (
   }
 });
 
-test('web About version line matches the iOS marketing version and build', async () => {
+test('web About shows the public iOS marketing version without a build number', async () => {
   const project = await readFile(new URL('../ios/project.yml', import.meta.url), 'utf8');
   const version = project.match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
   const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
   assert.ok(version && build);
-  assert.equal(appVersionDisplay, version + ' (' + build + ')');
-  assert.equal(appVersionDisplay, '1.3.0 (53)');
+  assert.equal(appVersionDisplay, version);
+  assert.doesNotMatch(appVersionDisplay, /[()]/);
 });
 
 test('the release page keeps bilingual calls to action and real screenshots', async () => {
@@ -1082,8 +1082,9 @@ test('web catalog groups place tool and featured apps in the intended folders wi
   for (const [name, id] of [['CastCar', '6834363699'], ['Carlizu', '6818243651'], ['CarScreen', '6824029240']]) {
     assert.ok(app.includes("['" + name + "', ['App Store', 'https://apps.apple.com/app/id" + id + "']]"));
   }
-  assert.equal((group('entertainment').match(/'CarScreen'/g) ?? []).length, 1);
-  assert.doesNotMatch(group('entertainment'), /CarScreen \(TestFlight\)/);
+  assert.equal((group('car').match(/'CarScreen'/g) ?? []).length, 1);
+  assert.doesNotMatch(group('entertainment'), /CarScreen/);
+  assert.doesNotMatch(group('car'), /CarScreen \(TestFlight\)/);
   assert.match(app, /name === 'CarScreen' \? \['TestFlight', 'https:\/\/testflight\.apple\.com\/join\/qhSC25jc'\]/);
   assert.match(app, /\['APTV', \['Website', 'https:\/\/aptv\.app\/'\]\]/);
   assert.match(app, /suggestedReferences\.get\(name\)/);

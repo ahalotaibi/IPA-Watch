@@ -10,6 +10,8 @@ struct WebsiteRelease {
     var manifest: URL?
     var checked = Date()
     var build: String? = nil
+    var iconData: Data? = nil
+    var verifiedPackage: VerifiedPackage? = nil
 }
 
 func isAppStoreURL(_ url: URL) -> Bool {
@@ -159,6 +161,26 @@ func websitePage(_ html: String, url: URL) -> WebsiteRelease {
     return result
 }
 
+// Keep bounded archive reads bounded across redirects (e.g. GitLab's latest release link).
+private final class PackageRangeRedirects: NSObject, URLSessionTaskDelegate {
+    let range: String
+
+    init(_ range: String) { self.range = range }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let url = request.url, publicURL(url.absoluteString) != nil else {
+            completionHandler(nil)
+            return
+        }
+        var redirected = request
+        redirected.setValue(range, forHTTPHeaderField: "Range")
+        redirected.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        redirected.cachePolicy = .reloadIgnoringLocalCacheData
+        completionHandler(redirected)
+    }
+}
+
 @MainActor
 final class WebsiteClient {
     private let session: URLSession
@@ -201,15 +223,28 @@ final class WebsiteClient {
         return (page, WebsiteRelease(name: websiteText(listing["trackName"]), version: version, bundleID: bundleID))
     }
 
+    private var rateLimitedHosts: [String: Date] = [:]
+
     private func response(_ url: URL, method: String = "GET", range: String? = nil,
                           limit: Int = 2 * 1024 * 1024, skipRedirectedIPA: Bool = false) async throws -> (Data, HTTPURLResponse) {
+        if let host = url.host, let retryAt = rateLimitedHosts[host], retryAt > .now {
+            throw WebsiteError.unavailable
+        }
         var request = URLRequest(url: url, timeoutInterval: 12)
         request.httpMethod = method
         request.setValue(range, forHTTPHeaderField: "Range")
-        let (bytes, response) = try await session.bytes(for: request)
+        if range != nil {
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+        let (bytes, response) = try await session.bytes(for: request, delegate: range.map { PackageRangeRedirects($0) })
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse, let final = http.url,
               publicURL(final.absoluteString) != nil else { throw WebsiteError.unavailable }
+        if let host = url.host, let limit = RateLimit(response: http, message: "", now: .now), limit.limited {
+            rateLimitedHosts[host] = limit.retryAt
+            throw WebsiteError.unavailable
+        }
         if range != nil, http.statusCode == 200 || http.statusCode == 416 { throw WebsiteError.rangeUnavailable }
         guard range == nil ? http.statusCode == 200 : http.statusCode == 206 else { throw WebsiteError.unavailable }
         if method == "HEAD" || (skipRedirectedIPA && isIPAURL(final)) { return (Data(), http) }
@@ -283,9 +318,21 @@ final class WebsiteClient {
             if found.version == packageVersion { found.build = websiteText(info["CFBundleVersion"]) }
             found.name = websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"]) ?? found.name
             found.bundleID = websiteText(info["CFBundleIdentifier"])
+            if let version = packageVersion, version == found.version,
+               let build = buildNumber(info["CFBundleVersion"]), let bundle = found.bundleID {
+                found.verifiedPackage = VerifiedPackage(bundleID: bundle, version: version, build: build, assetURL: asset.url)
+            }
         }
         found.checked = .now
         return found
+    }
+
+    func packagePresentation(_ asset: Release.Asset) async throws -> WebsiteRelease {
+        let (info, icon) = try await remotePackage(asset.url, includeIcon: true)
+        return WebsiteRelease(name: websiteText(info["CFBundleDisplayName"] ?? info["CFBundleName"]),
+                              version: declaredVersion(info["CFBundleShortVersionString"]),
+                              bundleID: websiteText(info["CFBundleIdentifier"]),
+                              build: buildNumber(info["CFBundleVersion"]), iconData: icon)
     }
 
     func verifyPackage(_ asset: Release.Asset) async throws -> VerifiedPackage {
@@ -341,16 +388,30 @@ final class WebsiteClient {
         return result
     }
 
-    // Rebuild just the Info.plist ZIP entry in memory, so a check never downloads the whole IPA.
     private func remotePlist(_ url: URL, nestedPath: String? = nil) async throws -> [String: Any] {
-        let (_, headers) = try await response(url, method: "HEAD")
-        guard let length = headers.value(forHTTPHeaderField: "Content-Length"),
-              let size = Int(length), size >= 22 else { throw WebsiteError.unavailable }
+        let (info, _) = try await remotePackage(url, nestedPath: nestedPath)
+        return info
+    }
+
+    // Extract only bounded ZIP entries; never fetch the entire package for discovery.
+    private func remotePackage(_ url: URL, nestedPath: String? = nil, includeIcon: Bool = false)
+      async throws -> ([String: Any], Data?) {
+        // Some redirected downloads treat HEAD differently from GET. Read a
+        // single byte to establish the bounded archive size and validator.
+        let (probe, headers) = try await response(url, range: "bytes=0-0", limit: 1)
+        let prefix = "bytes 0-0/"
+        guard probe.count == 1,
+              let contentRange = headers.value(forHTTPHeaderField: "Content-Range"),
+              contentRange.hasPrefix(prefix),
+              let size = Int(contentRange.dropFirst(prefix.count)), size >= 22
+        else { throw WebsiteError.invalid }
+        // Use the same resolved release asset throughout this check, without changing the saved source.
+        guard let resolved = headers.url, publicURL(resolved.absoluteString) != nil else { throw WebsiteError.invalid }
         let etag = headers.value(forHTTPHeaderField: "ETag")
         func read(_ offset: Int, _ length: Int) async throws -> Data {
             guard offset >= 0, length > 0, offset <= size - length else { throw WebsiteError.invalid }
             let end = offset + length - 1
-            let (data, http) = try await response(url, range: "bytes=\(offset)-\(end)", limit: length)
+            let (data, http) = try await response(resolved, range: "bytes=\(offset)-\(end)", limit: length)
             guard data.count == length, http.value(forHTTPHeaderField: "Content-Range") == "bytes \(offset)-\(end)/\(size)",
                   etag == nil || http.value(forHTTPHeaderField: "ETag") == nil ||
                     etag == http.value(forHTTPHeaderField: "ETag") else { throw WebsiteError.invalid }
@@ -367,7 +428,36 @@ final class WebsiteClient {
         guard count > 0, count <= 30_000, directorySize <= 4 * 1024 * 1024,
               directoryOffset + directorySize <= tailStart + footer else { throw WebsiteError.invalid }
         let directory = try await read(directoryOffset, directorySize)
+        func extractEntry(_ filename: String, cursor: Int, end: Int) async throws -> Data {
+            let flags = zipNumber(directory, cursor + 8, 2)
+            let compressed = zipNumber(directory, cursor + 20, 4)
+            let uncompressed = zipNumber(directory, cursor + 24, 4)
+            let localOffset = zipNumber(directory, cursor + 42, 4)
+            guard flags & 1 == 0, compressed <= 2 * 1024 * 1024, uncompressed <= 2 * 1024 * 1024 else {
+                throw WebsiteError.invalid
+            }
+            let header = try await read(localOffset, 30)
+            guard zipNumber(header, 0, 4) == 0x04034b50 else { throw WebsiteError.invalid }
+            let length = 30 + zipNumber(header, 26, 2) + zipNumber(header, 28, 2) + compressed + (flags & 8 != 0 ? 16 : 0)
+            guard localOffset + length <= directoryOffset + 4 else { throw WebsiteError.invalid }
+            var zip = try await read(localOffset, length)
+            var entry = directory.subdata(in: cursor..<end)
+            zipWrite(0, at: 42, width: 4, to: &entry)
+            var footer = Data(repeating: 0, count: 22)
+            zipWrite(0x06054b50, at: 0, width: 4, to: &footer)
+            zipWrite(1, at: 8, width: 2, to: &footer)
+            zipWrite(1, at: 10, width: 2, to: &footer)
+            zipWrite(entry.count, at: 12, width: 4, to: &footer)
+            zipWrite(zip.count, at: 16, width: 4, to: &footer)
+            zip.append(entry)
+            zip.append(footer)
+            let archive = try Archive(data: zip, accessMode: .read)
+            guard let entry = archive[filename] else { throw WebsiteError.invalid }
+            return try IPAMetadata.extract(archive, entry, limit: 2 * 1024 * 1024)
+        }
         var cursor = 0
+        var plist: (filename: String, start: Int, end: Int)?
+        var icons: [(filename: String, start: Int, end: Int)] = []
         for _ in 0..<count {
             guard cursor + 46 <= directory.count, zipNumber(directory, cursor, 4) == 0x02014b50 else {
                 throw WebsiteError.invalid
@@ -378,39 +468,36 @@ final class WebsiteClient {
             let filename = String(decoding: directory[(cursor + 46)..<(cursor + 46 + nameLength)], as: UTF8.self)
             let matches = nestedPath.map { $0 == filename } ??
                 (filename.range(of: #"^Payload/[^/]+\.app/Info\.plist$"#, options: [.regularExpression, .caseInsensitive]) != nil)
-            if matches {
-                let flags = zipNumber(directory, cursor + 8, 2)
-                let compressed = zipNumber(directory, cursor + 20, 4)
-                let uncompressed = zipNumber(directory, cursor + 24, 4)
-                let localOffset = zipNumber(directory, cursor + 42, 4)
-                guard flags & 1 == 0, compressed <= 2 * 1024 * 1024, uncompressed <= 2 * 1024 * 1024 else {
-                    throw WebsiteError.invalid
-                }
-                let header = try await read(localOffset, 30)
-                guard zipNumber(header, 0, 4) == 0x04034b50 else { throw WebsiteError.invalid }
-                let length = 30 + zipNumber(header, 26, 2) + zipNumber(header, 28, 2) + compressed + (flags & 8 != 0 ? 16 : 0)
-                guard localOffset + length <= directoryOffset + 4 else { throw WebsiteError.invalid }
-                var zip = try await read(localOffset, length)
-                var entry = directory.subdata(in: cursor..<end)
-                zipWrite(0, at: 42, width: 4, to: &entry)
-                var footer = Data(repeating: 0, count: 22)
-                zipWrite(0x06054b50, at: 0, width: 4, to: &footer)
-                zipWrite(1, at: 8, width: 2, to: &footer)
-                zipWrite(1, at: 10, width: 2, to: &footer)
-                zipWrite(entry.count, at: 12, width: 4, to: &footer)
-                zipWrite(zip.count, at: 16, width: 4, to: &footer)
-                zip.append(entry)
-                zip.append(footer)
-                let archive = try Archive(data: zip, accessMode: .read)
-                guard let entry = archive[filename],
-                      let info = try PropertyListSerialization.propertyList(
-                        from: IPAMetadata.extract(archive, entry, limit: 2 * 1024 * 1024),
-                        options: [], format: nil) as? [String: Any] else { throw WebsiteError.invalid }
-                return info
+            if matches && plist == nil {
+                plist = (filename, cursor, end)
+                if !includeIcon { break }
+            } else if includeIcon && filename.lowercased().hasSuffix(".png"),
+                      filename.split(separator: "/").count == 3, filename.hasPrefix("Payload/") {
+                icons.append((filename, cursor, end))
             }
             cursor = end
         }
-        throw WebsiteError.invalid
+        guard let plist else { throw WebsiteError.invalid }
+        let data = try await extractEntry(plist.filename, cursor: plist.start, end: plist.end)
+        guard let info = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+                as? [String: Any] else { throw WebsiteError.invalid }
+        guard includeIcon else { return (info, nil) }
+        let folder = String(plist.filename.dropLast("Info.plist".count))
+        let primary = (info["CFBundleIcons"] as? [String: Any])?["CFBundlePrimaryIcon"] as? [String: Any]
+        let names = ((info["CFBundleIconFiles"] as? [String] ?? []) +
+            (primary?["CFBundleIconFiles"] as? [String] ?? []) +
+            [info["CFBundleIconFile"] as? String, primary?["CFBundleIconName"] as? String].compactMap { $0 })
+            .map { $0.lowercased().replacingOccurrences(of: ".png", with: "") }
+        for icon in icons.lazy.filter({ candidate in
+            guard candidate.filename.hasPrefix(folder) else { return false }
+            let file = candidate.filename.dropFirst(folder.count).lowercased().dropLast(4)
+            return names.contains { file == $0 || file.hasPrefix($0 + "@") || file.hasPrefix($0 + "~") } ||
+                file.hasPrefix("appicon")
+        }).prefix(3) {
+            if let bytes = try? await extractEntry(icon.filename, cursor: icon.start, end: icon.end),
+               bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) { return (info, bytes) }
+        }
+        return (info, nil)
     }
 }
 

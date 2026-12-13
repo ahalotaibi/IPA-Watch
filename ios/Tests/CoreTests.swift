@@ -4,11 +4,58 @@ import UIKit
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    @MainActor
+    func testMatchingVersionWithoutBuildIsInformational() throws {
+        let suite = "ipawatch-build-info-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = try XCTUnwrap(URL(string: "https://example.org/"))
+        let release = Release(tag: "1.1.1", url: url, assets: [], build: "14")
+        var app = TrackedApp(repo: "", installed: "1.1.1", latest: release,
+                             provider: .website, sourceURL: url)
+        let store = WatchStore(defaults: defaults)
+        XCTAssertEqual(app.comparison(with: release), .buildUnverified)
+        XCTAssertNil(store.checkReviewReason(app))
+        XCTAssertFalse(app.hasUpdate)
+        app.installedBuild = "13"
+        XCTAssertTrue(app.hasUpdate)
+        app.installedBuild = "14"
+        XCTAssertEqual(app.comparison(with: release), .current)
+    }
+
     func testWatchThemeIncludesLighthouse() {
         let themes = WatchTheme.allCases
         XCTAssertTrue(themes.contains(.lighthouse), "WatchTheme should include lighthouse case")
-        XCTAssertEqual(themes, [.system, .aurora, .snow, .lighthouse])
+        XCTAssertEqual(themes, [.system, .aurora, .snow, .lighthouse, .glass])
         XCTAssertEqual(WatchTheme.lighthouse.rawValue, "lighthouse")
+    }
+
+    @MainActor
+    func testLighthouseIsNewDefaultButSavedSystemAndLegacyAreKept() {
+        XCTAssertEqual(WatchView.resolveTheme(selection: "", legacyAuroraEnabled: nil), .lighthouse)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "system", legacyAuroraEnabled: nil), .system)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "", legacyAuroraEnabled: true), .aurora)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "", legacyAuroraEnabled: false), .system)
+    }
+
+    func testGlassIsAStandalonePersistedTheme() {
+        XCTAssertEqual(WatchView.resolveTheme(selection: "glass", legacyAuroraEnabled: true), .glass)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "lighthouse", legacyAuroraEnabled: false), .lighthouse)
+        XCTAssertEqual(WatchView.resolveTheme(selection: "", legacyAuroraEnabled: true), .aurora)
+    }
+
+    @MainActor
+    func testGlassBackgroundPhotoDownsamplesForLocalStorage() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 2200), format: {
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            return f
+        }()).image { ctx in ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 2200)) }
+        let original = try XCTUnwrap(image.pngData())
+        let jpeg = try GlassPhotoDisk.resizedJPEG(original)
+        let resized = try XCTUnwrap(UIImage(data: jpeg))
+        XCTAssertEqual(resized.size.height, 1920)
+        XCTAssertThrowsError(try GlassPhotoDisk.resizedJPEG(Data()))
     }
 
     func testLighthousePaletteColors() {
@@ -444,6 +491,12 @@ extension CoreTests {
 }
 
 extension CoreTests {
+    func testKeyReachGitHubReleaseOffersUpdate() throws {
+        let url = try XCTUnwrap(URL(string: "https://github.com/ahalotaibi/KeyReach-Releases/releases/tag/v1.0.1"))
+        let keyReach = TrackedApp(repo: "ahalotaibi/keyreach-releases", installed: "1.0", latest: nil)
+        XCTAssertEqual(keyReach.comparison(with: Release(tag: "v1.0.1", url: url, assets: [])), .update)
+    }
+
     func testAndariumVersionAndBuild() throws {
         XCTAssertEqual(VersionParts("v1.2")?.version, "1.2")
         XCTAssertEqual(VersionParts("andarium-1.2")?.version, "1.2")
@@ -511,6 +564,18 @@ extension CoreTests {
 }
 
 extension CoreTests {
+    func testExpandedSearchUsesCatalogNameBundleAndDeveloper() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/catalog.json"))
+        let data = Data(#"{"name":"Catalog","apps":[{"name":"Example App","bundleIdentifier":"org.example.app","developerName":"Example Team","iconURL":"https://example.com/icon.png","version":"1.2","downloadURL":"https://example.com/App.ipa"},{"name":"Example App (Clone)","bundleIdentifier":"org.example.clone","version":"1.0","downloadURL":"https://example.com/Clone.ipa"}]}"#.utf8)
+        let apps = try sourceApps(data, url: url)
+        XCTAssertEqual(matchingCatalogApps(apps, query: "example-app").first?.bundleId, "org.example.app")
+        XCTAssertEqual(matchingCatalogApps(apps, query: "ORG.EXAMPLE.CLONE").map(\.bundleId), ["org.example.clone"])
+        XCTAssertEqual(matchingCatalogApps(apps, query: "example team").first?.iconURL?.absoluteString,
+                       "https://example.com/icon.png")
+        XCTAssertTrue(matchingCatalogApps(apps, query: "   ").isEmpty)
+        XCTAssertFalse(apps.contains(where: \.inMyApps))
+    }
+
     func testDiscoveryRequiresMatchingBundleAndAppName() {
         let app = TrackedApp(repo: "", installed: "", latest: nil, provider: .ipa, name: "VidGrab",
                              bundleId: "com.t4mag0.vidgrab", developerName: "T4MAG0")

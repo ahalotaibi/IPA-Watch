@@ -7,6 +7,7 @@
 "refresh" = "Comprobar todo";
 "check" = "Comprobar";
 "checking" = "Comprobando…";
+"check-complete" = "Comprobación completada";
 "remove" = "Eliminar";
 "open" = "Ver versión";
 "update" = "Actualización disponible";
@@ -87,6 +88,8 @@
 "website-open" = "Código abierto";
 "appearance-settings" = "Apariencia";
 "about-settings" = "Acerca de";
+"about-github-star" = "Danos una estrella";
+"about-share-app" = "Compartir IPA Watch";
 "app-version" = "Versión de la aplicación";
 "aurora-theme" = "tema aurora";
 "theme-selection" = "Tema";
@@ -262,7 +265,8 @@
 "suggested-tools" = "Herramientas";
 "suggested-signing" = "Carga lateral y firma";
 "suggested-social" = "Redes Sociales";
-"suggested-entertainment" = "Entretenimiento y coche";
+"suggested-entertainment" = "Entretenimiento";
+"suggested-car" = "Coche";
 "suggested-archived" = "Archivado";
 "suggested-open-app-store" = "Abrir App Store";
 "suggested-featured" = "Aplicaciones destacadas";
@@ -372,8 +376,34 @@
 "theme-neon-horizon" = "Horizonte cyberpunk";
 "theme-snow" = "Nieve";
 "theme-lighthouse" = "Faro";
+"theme-glass" = "Tu foto";
 
 "lighthouse-accent" = "Color de acento del faro";
 "lighthouse-accent-gold" = "Dorado";
 "lighthouse-accent-blue" = "Azul claro";
 "catalog-app-not-found" = "Esta fuente no incluye la aplicación correspondiente o su versión.";
+
+"snow-lighting" = "Iluminación de Nieve";
+"snow-lighting-day" = "Día";
+"snow-lighting-night" = "Noche";
+"ipa-watch-build-number" = "Número de compilación";
+"ipa-last-verified-version" = "Última versión y compilación IPA verificadas";
+"ipa-previous-release" = "Versión detectada anteriormente";
+"whats-new-132-installed" = "Se corrigió el guardado al confirmar una actualización con Marcar como instalada.";
+"whats-new-132-verification" = "Si coincide la versión pero falta la compilación, se muestra un aviso, no un error.";
+"whats-new-132-sources" = "Se quitaron las fuentes duplicadas. Si no hay una alternativa verificada, se conserva la fuente actual.";
+"whats-new-132-ai" = "La búsqueda con IA es opcional. Usa tu propia clave de OpenRouter, Gemini o un proveedor personalizado. La búsqueda normal funciona sin clave.";
+
+"whats-new-133-gitlab" = "Se corrigió la verificación de actualizaciones con redirecciones de GitLab, como VyseTV.";
+"whats-new-133-keyreach" = "Sigue KeyReach desde las apps destacadas para recibir futuras actualizaciones.";
+
+"glass-appearance" = "Apariencia del cristal";
+"glass-dark" = "Oscuro";
+"glass-light" = "Claro";
+"glass-choose-photo" = "Elige tu foto";
+"glass-change-photo" = "Cambiar imagen de fondo";
+"glass-reset-photo" = "Eliminar imagen de fondo";
+"glass-photo-error" = "No se pudo cambiar la imagen de fondo.";
+
+"liquid-expand" = "Mostrar opciones";
+"liquid-collapse" = "Ocultar opciones";

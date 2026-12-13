@@ -126,6 +126,31 @@ final class SourceClient {
     }
 }
 
+/// One Check All round shares each exact metadata result, including errors.
+@MainActor
+final class CheckSnapshot<Key: Hashable, Value> {
+    private let load: @MainActor (Key) async throws -> Value
+    private var requests: [Key: Task<Value, Error>] = [:]
+
+    init(load: @escaping @MainActor (Key) async throws -> Value) {
+        self.load = load
+    }
+
+    func read(_ key: Key) async throws -> Value {
+        if let request = requests[key] { return try await request.value }
+        let request = Task { try await load(key) }
+        requests[key] = request
+        return try await request.value
+    }
+
+    func cancel() {
+        for request in requests.values { request.cancel() }
+    }
+}
+
+typealias CheckCatalogBatch = CheckSnapshot<URL, [TrackedApp]>
+typealias CheckPackageBatch = CheckSnapshot<Release.Asset, VerifiedPackage>
+
 struct IPAMetadata {
     let name: String
     let bundleId: String

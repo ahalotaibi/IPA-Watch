@@ -21,6 +21,16 @@
       ],
       "versions": [
         {
+          "version": "1.3.4",
+          "buildVersion": "90",
+          "date": "2026-12-13",
+          "localizedDescription": "Your Photo theme, glass controls, improved Aurora colors and clearer update checks.",
+          "downloadURL": "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.4/IPA-Watch-1.3.4-unsigned.ipa",
+          "size": 6591045,
+          "minOSVersion": "16.0",
+          "sha256": "dbe59dd7ad21c357a744cb7f3300f97416bec89533a20ac5c29f50db6d4c3a5e"
+        },
+        {
           "version": "1.3.3",
           "buildVersion": "76",
           "date": "2026-12-12",

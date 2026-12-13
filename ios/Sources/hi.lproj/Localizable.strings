@@ -7,6 +7,7 @@
 "refresh" = "सभी जाँचें";
 "check" = "जाँचें";
 "checking" = "जाँच रहे हैं…";
+"check-complete" = "जाँच पूरी हुई";
 "remove" = "हटाएँ";
 "open" = "रिलीज़ खोलें";
 "update" = "अपडेट उपलब्ध है";
@@ -87,6 +88,8 @@
 "website-open" = "खुला स्त्रोत";
 "appearance-settings" = "उपस्थिति";
 "about-settings" = "के बारे में";
+"about-github-star" = "हमें एक स्टार दें";
+"about-share-app" = "IPA Watch साझा करें";
 "app-version" = "एप्लिकेशन वेरीज़न";
 "aurora-theme" = "अरोरा थीम";
 "theme-selection" = "विषय";
@@ -262,7 +265,8 @@
 "suggested-tools" = "औजार";
 "suggested-signing" = "साइडलोड और हस्ताक्षर";
 "suggested-social" = "सोशल मीडिया";
-"suggested-entertainment" = "मनोरंजन एवं कार";
+"suggested-entertainment" = "मनोरंजन";
+"suggested-car" = "कार";
 "suggested-archived" = "संग्रहीत";
 "suggested-open-app-store" = "App Store खोलें";
 "suggested-featured" = "दिखाए गए ऐप्स";
@@ -372,8 +376,34 @@
 "theme-neon-horizon" = "साइबरपंक क्षितिज";
 "theme-snow" = "बर्फ़";
 "theme-lighthouse" = "लाइटहाउस";
+"theme-glass" = "आपकी फ़ोटो";
 
 "lighthouse-accent" = "लाइटहाउस का रंग";
 "lighthouse-accent-gold" = "सुनहरा";
 "lighthouse-accent-blue" = "हल्का नीला";
 "catalog-app-not-found" = "इस स्रोत में मेल खाने वाला ऐप या उसका संस्करण नहीं है।";
+
+"snow-lighting" = "स्नो थीम की रोशनी";
+"snow-lighting-day" = "दिन";
+"snow-lighting-night" = "रात";
+"ipa-watch-build-number" = "बिल्ड नंबर";
+"ipa-last-verified-version" = "पिछला सत्यापित IPA संस्करण और बिल्ड";
+"ipa-previous-release" = "पहले देखा गया रिलीज़";
+"whats-new-132-installed" = "इंस्टॉल किया गया चिह्नित करने पर पुष्टि किए गए अपडेट अब सही ढंग से सहेजे जाते हैं।";
+"whats-new-132-verification" = "वर्ज़न मिलने पर बिल्ड नंबर न हो तो उसे जाँच की विफलता के बजाय सूचना माना जाता है।";
+"whats-new-132-sources" = "डुप्लिकेट स्रोत हटाए गए। सत्यापित विकल्प न मिलने पर मौजूदा स्रोत नहीं बदलता।";
+"whats-new-132-ai" = "AI खोज वैकल्पिक है। OpenRouter, Gemini या कस्टम प्रदाता की अपनी कुंजी इस्तेमाल करें। सामान्य खोज बिना कुंजी भी काम करती है।";
+
+"whats-new-133-gitlab" = "VyseTV जैसे GitLab डाउनलोड के रीडायरेक्ट होने पर अपडेट की जाँच ठीक की गई।";
+"whats-new-133-keyreach" = "आने वाले अपडेट के लिए चुनिंदा ऐप्स से KeyReach को फ़ॉलो करें।";
+
+"glass-appearance" = "ग्लास का रूप";
+"glass-dark" = "गहरा";
+"glass-light" = "हल्का";
+"glass-choose-photo" = "अपनी फ़ोटो चुनें";
+"glass-change-photo" = "पृष्ठभूमि की फ़ोटो बदलें";
+"glass-reset-photo" = "पृष्ठभूमि की फ़ोटो हटाएँ";
+"glass-photo-error" = "पृष्ठभूमि की फ़ोटो नहीं बदली जा सकी।";
+
+"liquid-expand" = "विकल्प दिखाएँ";
+"liquid-collapse" = "विकल्प छिपाएँ";

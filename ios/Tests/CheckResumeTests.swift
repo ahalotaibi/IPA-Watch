@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import IPAWatch
 
 final class CheckResumeTests: XCTestCase {
@@ -14,11 +15,12 @@ final class CheckResumeTests: XCTestCase {
     }
 
     @MainActor
-    private func makeStore(_ defaults: UserDefaults) -> WatchStore {
+    private func makeStore(_ defaults: UserDefaults, background: CheckBackgroundExecution? = nil) -> WatchStore {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CheckResumeFixtureProtocol.self]
         let client = ReleaseClient(session: URLSession(configuration: configuration))
-        return WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), releaseClient: client)
+        return WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), releaseClient: client,
+                          checkBackground: background)
     }
 
     @MainActor
@@ -66,10 +68,12 @@ final class CheckResumeTests: XCTestCase {
         CheckResumeFixtureProtocol.delay = 0.3
         let store = makeStore(defaults)
 
-        async let first: Void = store.checkAll()
+        async let first: Bool = store.checkAll()
         try await Task.sleep(for: .milliseconds(100))
-        async let second: Void = store.checkAll()
-        _ = await (first, second)
+        async let second: Bool = store.checkAll()
+        let completion = await (first, second)
+        XCTAssertTrue(completion.0)
+        XCTAssertFalse(completion.1)
 
         for app in apps {
             XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: app.id), 1)
@@ -85,7 +89,8 @@ final class CheckResumeTests: XCTestCase {
         defaults.set(try JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
         defaults.set(false, forKey: "ipa-watch-periodic")
         CheckResumeFixtureProtocol.reset()
-        CheckResumeFixtureProtocol.delay = 0.25
+        CheckResumeFixtureProtocol.delay = 0.6
+        CheckResumeFixtureProtocol.delayByRepo = [apps[1].id: 0.05, apps[2].id: 0.1]
         let store = makeStore(defaults)
 
         let task = Task { await store.checkAll() }
@@ -100,7 +105,12 @@ final class CheckResumeTests: XCTestCase {
         XCTAssertTrue(saved.active)
         XCTAssertGreaterThanOrEqual(saved.completed, 2)
         XCTAssertLessThan(saved.completed, apps.count)
-        let finished = Array(apps.prefix(saved.completed))
+        let data = try XCTUnwrap(defaults.data(forKey: "ipa-watch-check-session"))
+        let persisted = try JSONDecoder().decode(WatchStore.CheckSession.self, from: data)
+        let completedIDs = Set(persisted.completedIDs)
+        XCTAssertEqual(completedIDs.count, saved.completed)
+        XCTAssertFalse(completedIDs.contains(apps[0].id), "A slow first item must not hold up later items.")
+        let finished = apps.filter { completedIDs.contains($0.id) }
         let before = Dictionary(uniqueKeysWithValues: finished.map {
             ($0.id, CheckResumeFixtureProtocol.requestCount(repo: $0.id))
         })
@@ -118,14 +128,141 @@ final class CheckResumeTests: XCTestCase {
             XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: app.id), before[app.id] ?? -1,
                            "\(app.id) was requested again after it had already finished.")
         }
-        for (offset, app) in apps.dropFirst(saved.completed).enumerated() {
+        for app in apps where !completedIDs.contains(app.id) {
             let count = CheckResumeFixtureProtocol.requestCount(repo: app.id)
-            // The request that was in flight when the task was cancelled may run
-            // once while resuming; every later app must be requested exactly once.
-            XCTAssertLessThanOrEqual(count, offset == 0 ? 2 : 1,
-                                     "\(app.id) was requested too many times when resuming.")
-            XCTAssertGreaterThanOrEqual(count, 1)
+            XCTAssertTrue((1...2).contains(count), "\(app.id) should resume once if unfinished.")
         }
+        XCTAssertEqual(CheckResumeFixtureProtocol.peakRequests, 4)
+    }
+
+    @MainActor
+    func testManualCheckExpiresAndRestartsOnlyUnfinishedRecords() async throws {
+        let defaults = try makeDefaults()
+        let apps = makeApps(5)
+        defaults.set(try JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
+        defaults.set(false, forKey: "ipa-watch-periodic")
+        CheckResumeFixtureProtocol.reset()
+        CheckResumeFixtureProtocol.delay = 0.4
+        CheckResumeFixtureProtocol.delayByRepo = [apps[0].id: 0.02]
+        var expiration: (() -> Void)?
+        var beginCount = 0
+        var ended: [UIBackgroundTaskIdentifier] = []
+        let token = UIBackgroundTaskIdentifier(rawValue: 41)
+        let background = CheckBackgroundExecution(begin: { handler in
+            beginCount += 1
+            expiration = handler
+            return token
+        }, end: { ended.append($0) })
+        let store = makeStore(defaults, background: background)
+        let check = Task { await store.checkAll() }
+        for _ in 0..<100 where store.checkProgress?.completed != 1 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(beginCount, 1)
+        XCTAssertEqual(store.checkProgress?.completed, 1)
+        store.setActive(false)
+        try XCTUnwrap(expiration)()
+        XCTAssertEqual(ended, [token])
+        await check.value
+        XCTAssertEqual(store.checkProgress?.completed, 1)
+        XCTAssertEqual(ended, [token])
+        let checkpoint = try XCTUnwrap(defaults.data(forKey: "ipa-watch-check-session"))
+        let saved = try JSONDecoder().decode(WatchStore.CheckSession.self, from: checkpoint)
+        XCTAssertEqual(saved.completedIDs, [apps[0].id])
+        XCTAssertEqual(saved.remainingIDs, Array(apps.dropFirst()).map(\.id))
+        CheckResumeFixtureProtocol.delay = 0.01
+        store.setActive(true)
+        for _ in 0..<200 where ended.count < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(store.checkProgress?.completed, apps.count)
+        XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[0].id), 1)
+        XCTAssertEqual(beginCount, 2)
+        XCTAssertEqual(ended, [token, token])
+    }
+
+    @MainActor
+    func testRepeatedPackageMetadataBenchmarkAcross25Records() async throws {
+        let slow = try XCTUnwrap(URL(string: "https://slow.example.com/App.ipa"))
+        let failing = try XCTUnwrap(URL(string: "https://offline.example.com/App.ipa"))
+        let fast = try XCTUnwrap(URL(string: "https://fast.example.com/App.ipa"))
+        let records: [Release.Asset] = (0..<25).map { index in
+            if index < 12 { return .init(name: "App.ipa", url: slow) }
+            if index < 17 { return .init(name: "App.ipa", url: failing) }
+            if index < 22 { return .init(name: "App.ipa", url: fast) }
+            return .init(name: "App.ipa", url: fast, digest: "variant-\(index)")
+        }
+        var baseline: [TimeInterval] = []
+        var optimized: [TimeInterval] = []
+        for _ in 0..<3 {
+            for reuse in [false, true] {
+                var loads = 0
+                let inspect: @MainActor (Release.Asset) async throws -> VerifiedPackage = { asset in
+                    loads += 1
+                    try await Task.sleep(for: .milliseconds(asset.url == slow ? 90 : 20))
+                    if asset.url == failing { throw URLError(.timedOut) }
+                    return VerifiedPackage(bundleID: "com.example.fixture", version: "2.0", build: "3", assetURL: asset.url)
+                }
+                let batch = CheckPackageBatch(load: inspect)
+                let start = Date()
+                var outcomes: [Bool] = []
+                for offset in stride(from: 0, to: records.count, by: 4) {
+                    let slice = Array(records[offset..<min(offset + 4, records.count)])
+                    let wave = await withTaskGroup(of: (Int, Bool).self, returning: [Bool].self) { group in
+                        for (index, asset) in slice.enumerated() {
+                            group.addTask {
+                                let package: VerifiedPackage?
+                                if reuse { package = try? await batch.read(asset) }
+                                else { package = try? await inspect(asset) }
+                                return (index, package?.bundleID == "com.example.fixture" && package?.build == "3")
+                            }
+                        }
+                        var values = Array(repeating: false, count: slice.count)
+                        for await (index, found) in group { values[index] = found }
+                        return values
+                    }
+                    outcomes.append(contentsOf: wave)
+                }
+                let elapsed = Date().timeIntervalSince(start)
+                XCTAssertEqual(outcomes, records.map { $0.url != failing })
+                XCTAssertEqual(loads, reuse ? 6 : 25)
+                if reuse { optimized.append(elapsed) } else { baseline.append(elapsed) }
+            }
+        }
+        let before = baseline.sorted()[1]
+        let after = optimized.sorted()[1]
+        print("CHECK ALL METADATA FIXTURE: 25 records, 25 → 6 requests, median \(before)s → \(after)s")
+        XCTAssertLessThan(after, before)
+    }
+
+    @MainActor
+    func testBatchReusesSuccessfulAndFailedCatalogFetchesButNextBatchRetries() async throws {
+        let url = try XCTUnwrap(URL(string: "https://example.com/apps.json"))
+        let failing = try XCTUnwrap(URL(string: "https://example.com/offline.json"))
+        let app = makeApps(1)[0]
+        var counts: [URL: Int] = [:]
+        let load: @MainActor (URL) async throws -> [TrackedApp] = { url in
+            counts[url, default: 0] += 1
+            try await Task.sleep(for: .milliseconds(20))
+            if url == failing { throw URLError(.timedOut) }
+            return [app]
+        }
+        let batch = CheckCatalogBatch(load: load)
+        async let first = batch.read(url)
+        async let second = batch.read(url)
+        let concurrent = try await (first, second)
+        let later = try await batch.read(url)
+        XCTAssertEqual([concurrent.0[0].id, concurrent.1[0].id, later[0].id], [app.id, app.id, app.id])
+        for _ in 0..<2 {
+            do {
+                _ = try await batch.read(failing)
+                XCTFail("The catalog should fail without a second request.")
+            } catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
+        }
+        XCTAssertEqual(counts[url], 1)
+        XCTAssertEqual(counts[failing], 1)
+        _ = try await CheckCatalogBatch(load: load).read(url)
+        XCTAssertEqual(counts[url], 2)
     }
 }
 
@@ -144,6 +281,27 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var counts: [String: Int] = [:]
     static var delay: TimeInterval = 0
+    static var delayByRepo: [String: TimeInterval] = [:]
+    private static var current = 0
+    private static var peak = 0
+    private var running = false
+    private var stopped = false
+
+    static var peakRequests: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return peak
+    }
+
+    private func finishRequest() -> Bool {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        if running {
+            running = false
+            Self.current -= 1
+        }
+        return !stopped
+    }
 
     static func requestCount(repo: String) -> Int {
         lock.lock()
@@ -155,10 +313,11 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
         lock.lock()
         counts.removeAll()
         delay = 0
+        delayByRepo = [:]
+        current = 0
+        peak = 0
         lock.unlock()
     }
-
-    private var stopped = false
 
     override class func canInit(with request: URLRequest) -> Bool {
         guard let url = request.url, url.host == "api.github.com" else { return false }
@@ -174,10 +333,14 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
         }
         Self.lock.lock()
         Self.counts[url.path, default: 0] += 1
-        let delay = Self.delay
+        let repo = url.path.split(separator: "/").dropFirst().dropLast().joined(separator: "/")
+        let delay = Self.delayByRepo[repo] ?? Self.delay
+        running = true
+        Self.current += 1
+        Self.peak = max(Self.peak, Self.current)
         Self.lock.unlock()
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, !self.stopped else { return }
+            guard let self, self.finishRequest() else { return }
             let name = url.path.split(separator: "/").dropLast().last.map(String.init) ?? "resume-1"
             let payload = #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/\#(name)/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
             guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
@@ -191,5 +354,13 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
         }
     }
 
-    override func stopLoading() { stopped = true }
+    override func stopLoading() {
+        Self.lock.lock()
+        stopped = true
+        if running {
+            running = false
+            Self.current -= 1
+        }
+        Self.lock.unlock()
+    }
 }

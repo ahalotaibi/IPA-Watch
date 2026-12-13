@@ -7,6 +7,7 @@
 "refresh" = "Check all";
 "check" = "Check";
 "checking" = "Checking…";
+"check-complete" = "Check complete";
 "remove" = "Remove";
 "open" = "Open release";
 "update" = "Update available";
@@ -87,6 +88,8 @@
 "website-open" = "Open source";
 "appearance-settings" = "Appearance";
 "about-settings" = "About";
+"about-github-star" = "Give us a Star";
+"about-share-app" = "Share IPA Watch";
 "app-version" = "App version";
 "aurora-theme" = "Aurora theme";
 "theme-selection" = "Theme";
@@ -140,7 +143,7 @@
 "origin-inventory" = "Installed inventory";
 "origin-empty" = "No apps from this source.";
 
-"buildUnverified" = "Version matches — build unverified";
+"buildUnverified" = "Version matches; build number unavailable";
 "base-installed" = "Installed base app version";
 "tweak-installed" = "Installed tweak version";
 "tweak-build" = "Installed tweak build";
@@ -307,7 +310,8 @@
 
 "suggested-social" = "Social Media";
 
-"suggested-entertainment" = "Entertainment & Car";
+"suggested-entertainment" = "Entertainment";
+"suggested-car" = "Car";
 
 "suggested-archived" = "Archived";
 
@@ -433,16 +437,105 @@
 "theme-neon-horizon" = "Cyberpunk Horizon";
 "theme-snow" = "Snow";
 "theme-lighthouse" = "Lighthouse";
+"theme-glass" = "Your Photo";
 
 "lighthouse-accent" = "Lighthouse accent";
 "lighthouse-accent-gold" = "Gold";
 "lighthouse-accent-blue" = "Light blue";
-"catalog-app-not-found" = "This source does not list the matching app or version.";
+"catalog-app-not-found" = "The current source does not list a matching app or version.";
 
 "self-update-title" = "IPA Watch update available";
 "self-update-view" = "Update";
+"self-update-download" = "Download IPA (Unsigned)";
+"self-update-release-notes" = "Release Notes";
 "self-update-dismiss" = "Later";
+"private-update-url" = "Private test manifest URL";
+"private-update-note" = "Test build only. Paste your private HTTPS manifest, then use Check for Update or restart IPA Watch. Clear this field to return to the public release feed.";
+"private-update-invalid" = "Enter a valid private HTTPS manifest URL.";
 "self-update-compare %@ %@" = "Current version: %1$@\nUpdate available: %2$@\n\nUse the same signing app and certificate to update in place.";
 "self-update-check" = "Check for Update";
 "self-update-none" = "No newer public version found.";
 "self-update-error" = "Could not check for an update. Try again.";
+
+"snow-lighting" = "Snow lighting";
+"snow-lighting-day" = "Day";
+"snow-lighting-night" = "Night";
+
+"catalog-search-saved" = "From your sources";
+"catalog-search-github" = "Search GitHub";
+
+"whats-new" = "What’s New";
+"whats-new-checks" = "Check All can resume an interrupted check and shows progress as apps finish.";
+"whats-new-search" = "Add can search saved catalogs and look up apps on GitHub. Review the identity before tracking.";
+"catalog-source-review" = "Multiple saved sources match. Review your update source before trying again.";
+"catalog-search-identity-review" = "Identity needs review";
+"ai-search-fallback" = "Fallback search";
+"personal-ai-settings" = "AI Search";
+"personal-ai-toggle" = "Use your API key";
+"personal-ai-provider" = "Provider";
+"personal-ai-model" = "Free model";
+"personal-ai-help" = "Ranks known public GitHub links when you request a fallback search. It does not browse the web.";
+"personal-ai-key" = "OpenRouter API key";
+"personal-ai-key-saved" = "Key saved on this device.";
+"personal-ai-key-storage" = "Could not update the key in Keychain.";
+"personal-ai-test" = "Test connection";
+"personal-ai-test-ok" = "Connection succeeded.";
+"personal-ai-clear" = "Remove API key";
+"openrouter-key-invalid" = "Check your OpenRouter API key.";
+"openrouter-unavailable" = "The free OpenRouter model is currently unavailable.";
+"personal-ai-custom" = "Custom";
+"personal-ai-custom-help" = "Use an HTTPS endpoint you own or trust. Check its pricing and privacy terms. A custom key is optional.";
+"personal-ai-custom-base" = "Base URL (HTTPS)";
+"personal-ai-custom-model" = "Model ID";
+"personal-ai-host" = "Host";
+"personal-ai-invalid" = "Enter a valid HTTPS base URL and model ID, or check the API key.";
+"personal-ai-confirm-required" = "Confirm the project or host before sending a request.";
+"personal-ai-confirm-title" = "Confirm AI request";
+"personal-ai-confirm-free" = "Project has no billing — send";
+"personal-ai-confirm-custom" = "I trust this host — send";
+"personal-ai-confirm-free-message %@" = "Send one request to %@ only if the API key belongs to a project with no billing attached. IPA Watch cannot verify billing.";
+"personal-ai-confirm-custom-message %@" = "Send one request to %@? You are responsible for this service’s pricing and privacy. IPA Watch cannot guarantee it is free.";
+"source-link-catalog-identity" = "This catalog no longer identifies the selected app and version. The update source was kept.";
+"ai-search-scope" = "This searches public GitHub repositories, developer links they list, and saved catalogs. Other developer sites may be missing.";
+"ai-no-trusted-alternative" = "No verified alternative source was found. The current source was kept.";
+
+"ai-app-search" = "AI App Search";
+"ai-app-manual-add" = "Manual Add";
+"ai-app-release" = "Release page";
+"ai-app-identity-unverified" = "Bundle ID unverified";
+"ai-app-catalog" = "Third-party catalog";
+"ai-app-search-failed" = "AI search could not finish. You can retry or use Search GitHub.";
+"personal-ai-key-untested" = "Key saved · Not tested";
+"personal-ai-not-tested" = "Not tested";
+"ai-app-ipa-link" = "IPA download link";
+"personal-ai-cancel" = "Cancel";
+
+"current-update-source" = "Current Source";
+
+"installed-build-optional-help" = "The build number is optional. Leave it blank if you don’t know it.";
+"install-confirm-version-changed" = "The update changed. Close this window and check the app again.";
+"install-confirm-package-unverified" = "This IPA could not be verified. Check its source or enter the installed version in App details.";
+"ipa-watch-build-number" = "Build number";
+"ipa-last-verified-version" = "Last verified IPA version and build";
+"ipa-previous-release" = "Previously seen release";
+"whats-new-132-installed" = "Fixed Mark as Installed so confirmed updates save correctly.";
+"whats-new-132-verification" = "Matching versions with no build number are shown as a note, not a failed check.";
+"whats-new-132-sources" = "Removed duplicate source results. Your current source stays in place if no verified alternative is found.";
+"whats-new-132-ai" = "Optional AI Search: use your own key for OpenRouter, Gemini, or a custom provider. Regular search still works without it.";
+
+"whats-new-133-gitlab" = "Fixed update verification for redirected GitLab downloads such as VyseTV.";
+"whats-new-133-keyreach" = "Track KeyReach from Featured Apps and follow its future releases.";
+
+"glass-appearance" = "Glass appearance";
+"glass-dark" = "Dark";
+"glass-light" = "Light";
+"glass-choose-photo" = "Choose Your Photo";
+"glass-change-photo" = "Change background photo";
+"glass-reset-photo" = "Remove background photo";
+"glass-photo-error" = "Couldn’t change the background photo.";
+
+"liquid-expand" = "Show options";
+"liquid-collapse" = "Hide options";
+
+"whats-new-134-appearance" = "Use your own photo as the background with light or dark glass. Aurora colors now recolor the whole theme.";
+"whats-new-134-actions" = "Open the theme chooser or add an app or source without shifting the Add page. Check All now shows clearer progress and completion.";

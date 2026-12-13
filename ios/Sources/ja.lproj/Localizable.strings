@@ -7,6 +7,7 @@
 "refresh" = "すべて確認";
 "check" = "確認";
 "checking" = "確認中…";
+"check-complete" = "確認完了";
 "remove" = "削除";
 "open" = "リリースを開く";
 "update" = "アップデートあり";
@@ -87,6 +88,8 @@
 "website-open" = "オープンソース";
 "appearance-settings" = "外観";
 "about-settings" = "について";
+"about-github-star" = "スターをお願いします";
+"about-share-app" = "IPA Watch を共有";
 "app-version" = "アプリのバージョン";
 "aurora-theme" = "オーロラのテーマ";
 "theme-selection" = "テーマ";
@@ -262,7 +265,8 @@
 "suggested-tools" = "ツール";
 "suggested-signing" = "サイドロードと署名";
 "suggested-social" = "ソーシャルメディア";
-"suggested-entertainment" = "エンターテイメントと車";
+"suggested-entertainment" = "エンターテイメント";
+"suggested-car" = "車";
 "suggested-archived" = "アーカイブ済み";
 "suggested-open-app-store" = "App Storeを開く";
 "suggested-featured" = "注目のアプリ";
@@ -372,8 +376,34 @@
 "theme-neon-horizon" = "サイバーパンクの地平線";
 "theme-snow" = "雪";
 "theme-lighthouse" = "灯台";
+"theme-glass" = "自分の写真";
 
 "lighthouse-accent" = "灯台のアクセントカラー";
 "lighthouse-accent-gold" = "ゴールド";
 "lighthouse-accent-blue" = "ライトブルー";
 "catalog-app-not-found" = "このソースに該当するアプリまたはそのバージョンがありません。";
+
+"snow-lighting" = "スノーの明るさ";
+"snow-lighting-day" = "昼";
+"snow-lighting-night" = "夜";
+"ipa-watch-build-number" = "ビルド番号";
+"ipa-last-verified-version" = "最後に検証したIPAのバージョンとビルド";
+"ipa-previous-release" = "前回確認したリリース";
+"whats-new-132-installed" = "「インストール済みにする」で確認した更新が正しく保存されるようになりました。";
+"whats-new-132-verification" = "バージョンが一致してビルド番号が不明な場合は、失敗ではなく注記として表示します。";
+"whats-new-132-sources" = "重複するソースを除外しました。検証済みの代替がない場合は、現在のソースを維持します。";
+"whats-new-132-ai" = "AI検索は任意です。OpenRouter、Gemini、またはカスタムプロバイダのキーを使用できます。通常の検索にキーは不要です。";
+
+"whats-new-133-gitlab" = "VyseTV など、リダイレクトされる GitLab ダウンロードの更新確認を修正しました。";
+"whats-new-133-keyreach" = "おすすめアプリから KeyReach の今後の更新を追跡できます。";
+
+"glass-appearance" = "ガラスの外観";
+"glass-dark" = "ダーク";
+"glass-light" = "ライト";
+"glass-choose-photo" = "写真を選択";
+"glass-change-photo" = "背景写真を変更";
+"glass-reset-photo" = "背景写真を削除";
+"glass-photo-error" = "背景写真を変更できませんでした。";
+
+"liquid-expand" = "オプションを表示";
+"liquid-collapse" = "オプションを非表示";
