@@ -98,6 +98,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.0.3",
+          "buildVersion": "53",
+          "date": "2026-12-14",
+          "localizedDescription": "Adds the optional Glass theme, realistic key previews, local Favorites folders, improved keyboard sizing, and a bilingual About page with update checks.",
+          "downloadURL": "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.3/KeyReach-1.0.3-unsigned.ipa",
+          "size": 2723955,
+          "minOSVersion": "17.0",
+          "sha256": "2552500d08c0ab33fefeb4800ae08390344afd383c2ffd051ccc787319902561"
+        },
+        {
           "version": "1.0.2",
           "buildVersion": "42",
           "date": "2026-12-12",
