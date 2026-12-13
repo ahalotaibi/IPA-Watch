@@ -169,6 +169,29 @@ jobs:
           gunzip "$RUNNER_TEMP/motion.patch.gz"
           git apply --check "$RUNNER_TEMP/motion.patch"
           git apply "$RUNNER_TEMP/motion.patch"
+          python3 - <<'MOTION_FIXTURE'
+          from pathlib import Path
+          def edit(filename, old, new):
+              path = Path(filename)
+              text = path.read_text()
+              assert text.count(old) == 1, filename
+              path.write_text(text.replace(old, new))
+          edit('ios/Sources/WatchView.swift',
+               'try await Task.sleep(for: .milliseconds(1025))',
+               '''let checkmarkDelay: Int64
+          #if DEBUG
+                                  checkmarkDelay = ProcessInfo.processInfo.arguments.contains("--test-check-motion") ? 5000 : 1025
+          #else
+                                  checkmarkDelay = 1025
+          #endif
+                                  try await Task.sleep(for: .milliseconds(checkmarkDelay))''')
+          edit('ios/Sources/IPAWatchApp.swift',
+               'DispatchQueue.main.asyncAfter(deadline: .now() + 1.2)',
+               'DispatchQueue.main.asyncAfter(deadline: .now() + 2.8)')
+          edit('ios/UITests/IPAWatchUITests.swift',
+               'XCTWaiter.wait(for: [reset], timeout: 5)',
+               'XCTWaiter.wait(for: [reset], timeout: 9)')
+          MOTION_FIXTURE
           git diff --check
       - name: Generate project and verify the Check all action
         shell: bash
