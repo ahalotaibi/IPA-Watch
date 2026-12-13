@@ -1,0 +1,1081 @@
+name: IPA Watch Glass device launch fix
+on:
+  push:
+    branches: [validation/glass-launch-82]
+permissions:
+  contents: read
+jobs:
+  check-motion:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ae34dea5adf1c764d7746a008fdc7c16a3ee1529
+          persist-credentials: false
+      - name: Apply motion patch to stable source
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode > "$RUNNER_TEMP/motion.patch.gz" <<'PATCH_GZIP'
+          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
+          sgMzcb9VIpJVGKogZWT6/wNtTYVd27gAAA==
+          PATCH_GZIP
+          gunzip "$RUNNER_TEMP/motion.patch.gz"
+          git apply --check "$RUNNER_TEMP/motion.patch"
+          git apply "$RUNNER_TEMP/motion.patch"
+          python3 - <<'MOTION_FIXTURE'
+          from pathlib import Path
+          def edit(file, old, new):
+              p = Path(file)
+              s = p.read_text()
+              assert s.count(old) == 1, (file, old[:85])
+              p.write_text(s.replace(old, new))
+          view = 'ios/Sources/WatchView.swift'
+          test = 'ios/UITests/IPAWatchUITests.swift'
+          edit(view, '@State private var manualCheckSucceeded = false', '''@State private var manualCheckSucceeded = false
+              @State private var manualCheckCompleted = false''')
+          edit(view, 'manualCheckSucceeded ? "check-complete" : ""', 'manualCheckCompleted ? "check-complete" : ""')
+          edit(view, 'manualCheckSucceeded = false\n        updateBadgeExpanded = false', 'manualCheckSucceeded = false\n        manualCheckCompleted = false\n        updateBadgeExpanded = false')
+          edit(view, 'manualCheckSucceeded = !checked.isEmpty && verified.count == checkedIDs.count', '''manualCheckCompleted = !checked.isEmpty && verified.count == checkedIDs.count
+                      manualCheckSucceeded = manualCheckCompleted''')
+          p = Path(test)
+          s = p.read_text()
+          start = s.index('        let running = XCTNSPredicateExpectation', s.index('    func testCheckAllShowsVerifiedCompletionAndUpdatesBadge'))
+          end = s.index('\n    }', start)
+          s = s[:start] + '''        checkAll.tap()
+                  let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Check complete"),
+                                                       object: checkAll)
+                  XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed)
+                  XCTAssertEqual(updates.value as? String, "1")
+                  XCTAssertTrue(app.staticTexts["ipa-watch-check-summary"].waitForExistence(timeout: 5))
+                  XCTAssertEqual(checkAll.value as? String, "Check complete")
+          '''.rstrip() + s[end:]
+          p.write_text(s)
+          MOTION_FIXTURE
+          python3 - <<'GLASS_79'
+          from pathlib import Path
+          p = Path('ios/Sources/WatchView.swift')
+          s = p.read_text()
+          def edit(old, new, expected=1):
+              global s
+              assert s.count(old) == expected, (old[:100], s.count(old))
+              s = s.replace(old, new)
+          
+          edit('    private var glassBase: Color { Color(red: 0.046, green: 0.067, blue: 0.105) }',
+               '    private var glassBase: Color { Color(red: 0.025, green: 0.066, blue: 0.106) }')
+          edit('''                glassBase
+                          RadialGradient(colors: [Color(red: 0.15, green: 0.30, blue: 0.40), .clear],
+                                         center: .topTrailing, startRadius: 6, endRadius: 410)
+                          RadialGradient(colors: [Color(red: 0.12, green: 0.15, blue: 0.26), .clear],
+                                         center: .bottomLeading, startRadius: 5, endRadius: 380)''',
+               '''                LinearGradient(colors: [Color(red: 0.04, green: 0.11, blue: 0.18), glassBase],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing)
+                          RadialGradient(colors: [Color(red: 0.13, green: 0.42, blue: 0.49),
+                                                  Color(red: 0.09, green: 0.24, blue: 0.35).opacity(0.66), .clear],
+                                         center: UnitPoint(x: 0.87, y: 0.25), startRadius: 14, endRadius: 330)
+                          RadialGradient(colors: [Color(red: 0.16, green: 0.30, blue: 0.53).opacity(0.82), .clear],
+                                         center: UnitPoint(x: 0.03, y: 0.72), startRadius: 5, endRadius: 310)
+                          RadialGradient(colors: [Color(red: 0.11, green: 0.31, blue: 0.39).opacity(0.79), .clear],
+                                         center: UnitPoint(x: 0.91, y: 1), startRadius: 8, endRadius: 240)''')
+          edit('''            shape.fill(.ultraThinMaterial)
+                          .overlay { shape.fill(glassBase.opacity(0.34)) }
+                          .overlay {
+                              shape.fill(LinearGradient(colors: [.white.opacity(highlight), .clear],
+                                                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                          }''',
+               '''            shape.fill(.ultraThinMaterial)
+                          .opacity(0.24)
+                          .overlay {
+                              shape.fill(LinearGradient(colors: [.white.opacity(highlight), .clear,
+                                                                 .black.opacity(0.055)],
+                                                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                          }
+                          .overlay {
+                              shape.stroke(LinearGradient(stops: [.init(color: .white.opacity(0.47), location: 0),
+                                                                  .init(color: .white.opacity(0.18), location: 0.28),
+                                                                  .init(color: .white.opacity(0.06), location: 0.73),
+                                                                  .init(color: .white.opacity(0.19), location: 1)],
+                                                          startPoint: .topLeading, endPoint: .bottomTrailing),
+                                           lineWidth: 0.8)
+                          }''')
+          edit('''            glassSurface(Rectangle(), highlight: 0.032)''',
+               '''            // Leave rows in the same open backdrop instead of piling up frosted panels.
+                      if reduceTransparency { glassOpaque } else { Color.clear }''')
+          edit('if theme == .glass { return glassOpaque.opacity(reduceTransparency ? 1 : 0.62) }',
+               'if theme == .glass { return reduceTransparency ? glassOpaque : Color.white.opacity(0.065) }')
+          edit('''                    if usesCustomTheme { Rectangle().fill(themeAccent.opacity(0.14)).frame(height: 0.5) }''',
+               '''                    if usesCustomTheme && theme != .glass {
+                                  Rectangle().fill(themeAccent.opacity(0.14)).frame(height: 0.5)
+                              }''')
+          edit('''            .background(page == target ? themeAccent.opacity(0.14) : .clear,
+                                  in: RoundedRectangle(cornerRadius: 14))''',
+               '''            .background {
+                          let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                          if theme == .glass {
+                              if page == target { glassSurface(shape, highlight: 0.095) }
+                          } else {
+                              shape.fill(page == target ? themeAccent.opacity(0.14) : .clear)
+                          }
+                      }''')
+          edit('''                        TextField("search-apps", text: $search)
+                                      .textInputAutocapitalization(.never)
+                                      .autocorrectionDisabled()
+                                      .accessibilityIdentifier("ipa-watch-search-apps")
+                                      .listRowBackground(themedListRowBackground)''',
+               '''                        if theme == .glass {
+                                      glassHomeSearch
+                                          .listRowBackground(Color.clear)
+                                          .listRowSeparator(.hidden)
+                                  } else {
+                                      TextField("search-apps", text: $search)
+                                          .textInputAutocapitalization(.never)
+                                          .autocorrectionDisabled()
+                                          .accessibilityIdentifier("ipa-watch-search-apps")
+                                          .listRowBackground(themedListRowBackground)
+                                  }''')
+          edit('''                            glassDashboard
+                                          .listRowBackground(Color.clear)''',
+               '''                            glassDashboard
+                                          .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 7, trailing: 16))
+                                          .listRowBackground(Color.clear)''')
+          edit('''                    checkActivity.listRowBackground(themedListRowBackground)''',
+               '''                    VStack(alignment: .leading, spacing: 6) {
+                                  if theme == .glass { checkActivity }
+                              }
+                              .listRowBackground(Color.clear)
+                              .listRowSeparator(.hidden)
+                              .listRowInsets(EdgeInsets(top: 5, leading: 20, bottom: 5, trailing: 20))
+                              if theme != .glass { checkActivity.listRowBackground(themedListRowBackground) }'''.replace('''                    VStack(alignment: .leading, spacing: 6) {
+                                  if theme == .glass { checkActivity }
+                              }
+                              .listRowBackground(Color.clear)
+                              .listRowSeparator(.hidden)
+                              .listRowInsets(EdgeInsets(top: 5, leading: 20, bottom: 5, trailing: 20))
+                              if theme != .glass { checkActivity.listRowBackground(themedListRowBackground) }''','''                    if theme == .glass {
+                                  checkActivity.listRowBackground(Color.clear)
+                              } else {
+                                  checkActivity.listRowBackground(themedListRowBackground)
+                              }'''))
+          edit('''        .padding(.horizontal, 12)
+                  .padding(.vertical, 16)
+                  .background {
+                      glassSurface(shape, highlight: 0.11)
+                  }
+                  .overlay {
+                      shape.strokeBorder(
+                          LinearGradient(colors: [.white.opacity(0.31), .white.opacity(0.07)],
+                                         startPoint: .top, endPoint: .bottom), lineWidth: 1
+                      )
+                      .allowsHitTesting(false)
+                  }''',
+               '''        .padding(6)
+                  .background { glassSurface(shape, highlight: 0.095) }''')
+          edit('''                .font(.title2.weight(.semibold))
+                          .monospacedDigit()
+                          .foregroundStyle(tint)''',
+               '''                .font(.title.bold())
+                          .monospacedDigit()
+                          .foregroundStyle(tint)''')
+          edit('''                .foregroundStyle(.secondary)
+                          .fixedSize(horizontal: false, vertical: true)
+                  }
+                  .padding(.horizontal, 4)
+                  .padding(.vertical, 7)
+                  .frame(maxWidth: .infinity, minHeight: 58)
+                  .background {
+                      // The three tints differentiate the metrics without adding three borders.
+                      if reduceTransparency {
+                          tile.fill(glassOpaque).overlay { tile.fill(tint.opacity(0.08)) }
+                      } else {
+                          tile.fill(LinearGradient(colors: [tint.opacity(0.14), tint.opacity(0.055)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+                      }
+                  }''',
+               '''                .foregroundStyle(.white.opacity(0.84))
+                          .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                          .minimumScaleFactor(0.83)
+                          .fixedSize(horizontal: false, vertical: true)
+                  }
+                  .padding(.horizontal, 3)
+                  .padding(.vertical, 7)
+                  .frame(maxWidth: .infinity)
+                  .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : 86)
+                  .background {
+                      if reduceTransparency {
+                          tile.fill(glassOpaque).overlay { tile.fill(tint.opacity(0.08)) }
+                      } else {
+                          tile.fill(LinearGradient(colors: [tint.opacity(0.135), tint.opacity(0.025)],
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+                              .overlay {
+                                  tile.strokeBorder(LinearGradient(colors: [tint.opacity(0.31), .clear,
+                                                                           .white.opacity(0.12)],
+                                                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                                                    lineWidth: 0.7)
+                              }
+                      }
+                  }''')
+          edit('''            if page == .apps {
+                          Picker("app-list", selection: $appList) {
+                              Text("my-apps").tag(AppList.installed)
+                              Text("sources-tab").tag(AppList.available)
+                          }.pickerStyle(.segmented)
+                              .accessibilityIdentifier("ipa-watch-app-list")
+                              .listRowBackground(themedListRowBackground)
+                      }''',
+               '''            if page == .apps {
+                          if theme == .glass {
+                              glassSourceTabs
+                                  .listRowBackground(Color.clear)
+                                  .listRowSeparator(.hidden)
+                          } else {
+                              Picker("app-list", selection: $appList) {
+                                  Text("my-apps").tag(AppList.installed)
+                                  Text("sources-tab").tag(AppList.available)
+                              }.pickerStyle(.segmented)
+                                  .accessibilityIdentifier("ipa-watch-app-list")
+                                  .listRowBackground(themedListRowBackground)
+                          }
+                      }''')
+          edit('    private var trackedSection: some View {', '''    private var glassHomeSearch: some View {
+                  let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+                  return HStack(spacing: 9) {
+                      Image(systemName: "magnifyingglass")
+                          .foregroundStyle(.white.opacity(0.73))
+                          .accessibilityHidden(true)
+                      TextField("search-apps", text: $search)
+                          .textInputAutocapitalization(.never)
+                          .autocorrectionDisabled()
+                          .accessibilityIdentifier("ipa-watch-search-apps")
+                  }
+                  .padding(.horizontal, 12)
+                  .frame(minHeight: 44)
+                  .background { glassSurface(shape, highlight: 0.054) }
+              }
+          
+              private var glassSourceTabs: some View {
+                  let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+                  return HStack(spacing: 5) {
+                      glassSourceTab(.installed, title: "my-apps", identifier: "ipa-watch-glass-my-apps")
+                      glassSourceTab(.available, title: "sources-tab", identifier: "ipa-watch-glass-sources")
+                  }
+                  .padding(4)
+                  .background { glassSurface(shape, highlight: 0.042) }
+                  .accessibilityElement(children: .contain)
+                  .accessibilityIdentifier("ipa-watch-app-list")
+              }
+          
+              private func glassSourceTab(_ value: AppList, title: LocalizedStringKey, identifier: String) -> some View {
+                  let selected = appList == value
+                  let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+                  return Button {
+                      withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.17)) { appList = value }
+                  } label: {
+                      Text(title)
+                          .font(.subheadline.weight(selected ? .semibold : .regular))
+                          .foregroundStyle(selected ? Color.white : Color.white.opacity(0.78))
+                          .frame(maxWidth: .infinity, minHeight: 44)
+                          .contentShape(shape)
+                          .background {
+                              if selected {
+                                  if reduceTransparency {
+                                      shape.fill(themeAccent.opacity(0.25))
+                                  } else {
+                                      glassSurface(shape, highlight: 0.12)
+                                  }
+                              }
+                          }
+                  }
+                  .buttonStyle(.plain)
+                  .accessibilityIdentifier(identifier)
+                  .accessibilityAddTraits(selected ? [.isSelected] : [])
+              }
+          
+              private var trackedSection: some View {''')
+          edit('''            if theme == .glass {
+                          glassSurface(shape)
+                      } else if let background = cardBackground {
+                          shape.fill(background)
+                      }
+                  }
+                  .overlay {
+                      if theme == .glass {
+                          shape.strokeBorder(.white.opacity(0.12)).allowsHitTesting(false)
+                      } else if usesCustomTheme {''','''            if theme == .glass {
+                          if reduceTransparency { shape.fill(glassOpaque) }
+                      } else if let background = cardBackground {
+                          shape.fill(background)
+                      }
+                  }
+                  .overlay {
+                      if usesCustomTheme && theme != .glass {''')
+          p.write_text(s)
+          
+          p = Path('ios/UITests/IPAWatchUITests.swift')
+          s = p.read_text()
+          edit('''        screenshot.name = "Glass-Home-Summary"
+                  screenshot.lifetime = .keepAlways
+                  add(screenshot)
+          
+                  app.buttons["ipa-watch-check-all"].tap()''',
+               '''        screenshot.name = "Glass-Home-Summary"
+                  screenshot.lifetime = .keepAlways
+                  add(screenshot)
+          
+                  let sources = app.buttons["ipa-watch-glass-sources"]
+                  let myApps = app.buttons["ipa-watch-glass-my-apps"]
+                  XCTAssertTrue(sources.waitForExistence(timeout: 5))
+                  sources.tap()
+                  XCTAssertTrue(sources.isSelected)
+                  myApps.tap()
+                  XCTAssertTrue(myApps.isSelected)
+          
+                  let addTab = elements["ipa-watch-add-tab"].firstMatch
+                  addTab.tap()
+                  XCTAssertTrue(app.textFields["ipa-watch-add-search"].waitForExistence(timeout: 6))
+                  let addScreenshot = XCTAttachment(screenshot: app.screenshot())
+                  addScreenshot.name = "Glass-Add"
+                  addScreenshot.lifetime = .keepAlways
+                  add(addScreenshot)
+                  settings.tap()
+                  XCTAssertTrue(picker.waitForExistence(timeout: 5))
+                  let settingsScreenshot = XCTAttachment(screenshot: app.screenshot())
+                  settingsScreenshot.name = "Glass-Settings"
+                  settingsScreenshot.lifetime = .keepAlways
+                  add(settingsScreenshot)
+                  home.tap()
+          
+                  app.buttons["ipa-watch-check-all"].tap()''')
+          p.write_text(s)
+          GLASS_79
+          python3 - <<'GLASS_80'
+          from pathlib import Path
+          p = Path('ios/Sources/WatchView.swift')
+          s = p.read_text()
+          def edit(old, new, expected=1):
+              global s
+              assert s.count(old) == expected, (old[:110], s.count(old))
+              s = s.replace(old, new)
+          edit('import AVFoundation','import AVFoundation\nimport PhotosUI\nimport ImageIO')
+          edit('    @AppStorage("ipa-watch-theme") private var themeSelection = ""',
+               '''    @AppStorage("ipa-watch-theme") private var themeSelection = ""
+              @AppStorage("ipa-watch-glass-light") private var glassLightSelection = false
+              @State private var glassPhotoSelection: PhotosPickerItem?
+              @State private var glassCustomPhoto: UIImage?
+              @State private var glassPhotoFailed = false
+              @State private var glassPhotoLoading = false''')
+          edit('    private var usesCustomTheme: Bool { theme != .system }','''    private var usesCustomTheme: Bool { theme != .system }
+              private var isGlassLight: Bool { theme == .glass && glassLightSelection }
+              private var glassInk: Color {
+                  isGlassLight ? Color(red: 0.06, green: 0.12, blue: 0.15) : .white
+              }''')
+          edit('        if theme == .glass { return Color(red: 0.72, green: 0.89, blue: 0.98) }','''        if theme == .glass {
+                      return isGlassLight ? Color(red: 0.13, green: 0.29, blue: 0.39)
+                          : Color(red: 0.76, green: 0.90, blue: 0.96)
+                  }''')
+          edit('''        .preferredColorScheme(isSnowDay ? .light : (usesCustomTheme ? .dark : nil))''',
+               '''        .preferredColorScheme(isSnowDay || isGlassLight ? .light : (usesCustomTheme ? .dark : nil))''')
+          edit('''        .onChange(of: scenePhase) { phase in
+                      if phase != .active {''',
+               '''        .task {
+                      if glassCustomPhoto == nil {
+                          glassCustomPhoto = GlassPhotoDisk.load()
+                      }
+                  }
+                  .task(id: glassPhotoSelection) {
+                      guard let item = glassPhotoSelection else { return }
+                      await loadGlassPhoto(item)
+                  }
+                  .onChange(of: scenePhase) { phase in
+                      if phase != .active {''')
+          edit('''                        } else if theme == .lighthouse {
+                                      Picker("lighthouse-accent"''',
+               '''                        } else if theme == .glass {
+                                      glassAppearanceSettings
+                                  } else if theme == .lighthouse {
+                                      Picker("lighthouse-accent"''')
+          start=s.index('    private var glassBase: Color')
+          stop=s.index('    @ViewBuilder\n    private var themeBarBackground:',start)
+          s=s[:start]+'''    private var glassBase: Color {
+                  isGlassLight ? Color(red: 0.83, green: 0.89, blue: 0.91) : Color(red: 0.035, green: 0.047, blue: 0.063)
+              }
+          
+              private var glassOpaque: Color {
+                  isGlassLight ? Color(red: 0.87, green: 0.92, blue: 0.93) : Color(red: 0.08, green: 0.10, blue: 0.13)
+              }
+          
+              @ViewBuilder
+              private var glassBackdrop: some View {
+                  if reduceTransparency {
+                      glassBase.ignoresSafeArea()
+                  } else if let photo = glassCustomPhoto {
+                      GeometryReader { frame in
+                          Image(uiImage: photo)
+                              .resizable().scaledToFill()
+                              .frame(width: frame.size.width, height: frame.size.height)
+                              .clipped()
+                              .overlay {
+                                  if isGlassLight {
+                                      LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.60)],
+                                                     startPoint: .top, endPoint: .bottom)
+                                  } else {
+                                      LinearGradient(colors: [.black.opacity(0.37), .black.opacity(0.67)],
+                                                     startPoint: .top, endPoint: .bottom)
+                                  }
+                              }
+                      }
+                      .ignoresSafeArea()
+                      .accessibilityHidden(true)
+                  } else {
+                      ZStack {
+                          glassBase
+                          RadialGradient(colors: isGlassLight ? [Color(red: 0.96, green: 0.99, blue: 0.99), .clear]
+                                            : [Color(red: 0.13, green: 0.20, blue: 0.25), .clear],
+                                         center: UnitPoint(x: 0.82, y: 0.24), startRadius: 12, endRadius: 345)
+                          RadialGradient(colors: isGlassLight ? [Color(red: 0.67, green: 0.80, blue: 0.83).opacity(0.66), .clear]
+                                            : [Color(red: 0.07, green: 0.13, blue: 0.22), .clear],
+                                         center: UnitPoint(x: 0.10, y: 0.80), startRadius: 5, endRadius: 310)
+                      }.ignoresSafeArea()
+                  }
+              }
+          
+              @ViewBuilder
+              private var glassAppearanceSettings: some View {
+                  Picker("glass-appearance", selection: $glassLightSelection) {
+                      Text("glass-dark").tag(false)
+                      Text("glass-light").tag(true)
+                  }
+                  .accessibilityIdentifier("ipa-watch-glass-appearance")
+                  PhotosPicker(selection: $glassPhotoSelection, matching: .images) {
+                      Label(LocalizedStringKey(glassCustomPhoto == nil ? "glass-choose-photo" : "glass-change-photo"),
+                            systemImage: "photo.on.rectangle")
+                  }
+                  .accessibilityIdentifier("ipa-watch-glass-choose-photo")
+                  .disabled(glassPhotoLoading)
+                  if glassPhotoLoading { ProgressView().controlSize(.small) }
+                  if glassCustomPhoto != nil {
+                      Button("glass-reset-photo", role: .destructive) {
+                          do {
+                              try GlassPhotoDisk.remove()
+                              glassPhotoSelection = nil
+                              glassCustomPhoto = nil
+                              glassPhotoFailed = false
+                          } catch { glassPhotoFailed = true }
+                      }
+                      .disabled(glassPhotoLoading)
+                      .accessibilityIdentifier("ipa-watch-glass-reset-photo")
+                  }
+                  if glassPhotoFailed {
+                      Text("glass-photo-error").font(.caption).foregroundStyle(.secondary)
+                  }
+              }
+          
+              @MainActor
+              private func loadGlassPhoto(_ item: PhotosPickerItem) async {
+                  glassPhotoLoading = true
+                  glassPhotoFailed = false
+                  defer { glassPhotoLoading = false }
+                  do {
+                      guard let original = try await item.loadTransferable(type: Data.self) else {
+                          throw CocoaError(.fileReadCorruptFile)
+                      }
+                      let resized = try await Task.detached(priority: .userInitiated) {
+                          try GlassPhotoDisk.resizedJPEG(original)
+                      }.value
+                      try Task.checkCancellation()
+                      try GlassPhotoDisk.save(resized)
+                      glassCustomPhoto = UIImage(data: resized)
+                  } catch is CancellationError {
+                      return
+                  } catch {
+                      glassPhotoFailed = true
+                  }
+                  glassPhotoSelection = nil
+              }
+          
+              private var themedFieldForeground: Color {
+                  usesCustomTheme && !isSnowDay && !isGlassLight ? .white : .primary
+              }
+          
+          '''+s[stop:]
+          edit('''                .opacity(0.24)
+                          .overlay {
+                              shape.fill(LinearGradient(colors: [.white.opacity(highlight), .clear,
+                                                                 .black.opacity(0.055)],''',
+               '''                .opacity(isGlassLight ? 0.32 : 0.25)
+                          .overlay {
+                              shape.fill(LinearGradient(colors: [.white.opacity(isGlassLight ? highlight * 1.35 : highlight),
+                                                                 .clear, .black.opacity(isGlassLight ? 0.025 : 0.065)],''')
+          edit('''        let installedTint = Color(red: 0.65, green: 0.82, blue: 0.98)
+                  let updatesTint = Color(red: 0.98, green: 0.83, blue: 0.60)
+                  let currentTint = Color(red: 0.65, green: 0.87, blue: 0.82)''',
+               '''        let installedTint = isGlassLight ? Color(red: 0.13, green: 0.31, blue: 0.49)
+                      : Color(red: 0.79, green: 0.87, blue: 0.97)
+                  let updatesTint = isGlassLight ? Color(red: 0.45, green: 0.28, blue: 0.12)
+                      : Color(red: 0.96, green: 0.88, blue: 0.75)
+                  let currentTint = isGlassLight ? Color(red: 0.08, green: 0.34, blue: 0.30)
+                      : Color(red: 0.77, green: 0.91, blue: 0.87)''')
+          edit('                .foregroundStyle(.white.opacity(0.84))','                .foregroundStyle(glassInk.opacity(0.84))')
+          edit('                .foregroundStyle(.white.opacity(0.73))','                .foregroundStyle(glassInk.opacity(0.73))')
+          edit('                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.78))',
+               '                .foregroundStyle(glassInk.opacity(selected ? 1 : 0.78))')
+          edit('tile.fill(LinearGradient(colors: [tint.opacity(0.135), tint.opacity(0.025)],',
+               'tile.fill(LinearGradient(colors: [tint.opacity(isGlassLight ? 0.09 : 0.11), tint.opacity(0.018)],')
+          edit('private struct IPAWatchSystemSearch: ViewModifier {','''// The system photo picker grants access to the selected image only. These bytes stay inside
+          // the app container and never go into releases, repositories, or network requests.
+          enum GlassPhotoDisk {
+              private static func location() throws -> URL {
+                  guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+                      throw CocoaError(.fileNoSuchFile)
+                  }
+                  return folder.appendingPathComponent("glass-background.jpg")
+              }
+          
+              static func resizedJPEG(_ bytes: Data) throws -> Data {
+                  guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                        let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                          kCGImageSourceCreateThumbnailFromImageAlways: true,
+                          kCGImageSourceCreateThumbnailWithTransform: true,
+                          kCGImageSourceThumbnailMaxPixelSize: 1920,
+                          kCGImageSourceShouldCacheImmediately: true
+                        ] as CFDictionary),
+                        let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.91) else {
+                      throw CocoaError(.fileReadCorruptFile)
+                  }
+                  return jpeg
+              }
+          
+              static func load() -> UIImage? {
+                  guard let url = try? location() else { return nil }
+                  return UIImage(contentsOfFile: url.path)
+              }
+          
+              static func save(_ bytes: Data) throws {
+                  let url = try location()
+                  try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                  try bytes.write(to: url, options: .atomic)
+              }
+          
+              static func remove() throws {
+                  let url = try location()
+                  if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+              }
+          }
+          
+          private struct IPAWatchSystemSearch: ViewModifier {''')
+          p.write_text(s)
+          
+          localizations = {'en': ['Glass appearance', 'Dark', 'Light', 'Choose background photo', 'Change background photo', 'Remove background photo', 'Couldn’t change the background photo.'],
+                           'ar': ['مظهر الزجاج', 'غامق', 'فاتح', 'اختر صورة الخلفية', 'غيّر صورة الخلفية', 'احذف صورة الخلفية', 'تعذّر تغيير صورة الخلفية.'],
+                           'de': ['Glasdarstellung', 'Dunkel', 'Hell', 'Hintergrundfoto wählen', 'Hintergrundfoto ändern', 'Hintergrundfoto entfernen', 'Das Hintergrundfoto konnte nicht geändert werden.'],
+                           'fr': ['Aspect du verre', 'Sombre', 'Clair', 'Choisir une photo de fond', 'Modifier la photo de fond', 'Supprimer la photo de fond', 'Impossible de modifier la photo de fond.'],
+                           'es': ['Apariencia del cristal', 'Oscuro', 'Claro', 'Elegir imagen de fondo', 'Cambiar imagen de fondo', 'Eliminar imagen de fondo', 'No se pudo cambiar la imagen de fondo.'],
+                           'ja': ['ガラスの外観', 'ダーク', 'ライト', '背景写真を選択', '背景写真を変更', '背景写真を削除', '背景写真を変更できませんでした。'],
+                           'ko': ['글래스 모양', '어둡게', '밝게', '배경 사진 선택', '배경 사진 변경', '배경 사진 제거', '배경 사진을 변경할 수 없습니다.'],
+                           'hi': ['ग्लास का रूप', 'गहरा', 'हल्का', 'पृष्ठभूमि की फ़ोटो चुनें', 'पृष्ठभूमि की फ़ोटो बदलें', 'पृष्ठभूमि की फ़ोटो हटाएँ', 'पृष्ठभूमि की फ़ोटो नहीं बदली जा सकी।'],
+                           'ur': ['شیشے کی شکل', 'گہرا', 'ہلکا', 'پس منظر کی تصویر چنیں', 'پس منظر کی تصویر بدلیں', 'پس منظر کی تصویر ہٹائیں', 'پس منظر کی تصویر تبدیل نہیں ہو سکی۔']}
+          keys=['glass-appearance','glass-dark','glass-light','glass-choose-photo','glass-change-photo','glass-reset-photo','glass-photo-error']
+          for lang, entries in localizations.items():
+              p = Path(f'ios/Sources/{lang}.lproj/Localizable.strings')
+              p.write_text(p.read_text()+'\n'+'\n'.join(f'"{k}" = "{v}";' for k,v in zip(keys,entries))+'\n')
+          
+          p = Path('ios/UITests/IPAWatchUITests.swift')
+          s = p.read_text()
+          edit('''        add(settingsScreenshot)
+                  home.tap()
+          
+                  app.buttons["ipa-watch-check-all"].tap()''',
+               '''        add(settingsScreenshot)
+                  XCTAssertTrue(elements["ipa-watch-glass-choose-photo"].firstMatch.waitForExistence(timeout: 5))
+                  let glassAppearance = elements["ipa-watch-glass-appearance"].firstMatch
+                  XCTAssertTrue(glassAppearance.waitForExistence(timeout: 5))
+                  glassAppearance.tap()
+                  let light = app.buttons["Light"].firstMatch
+                  XCTAssertTrue(light.waitForExistence(timeout: 5))
+                  light.tap()
+                  home.tap()
+                  XCTAssertTrue(summary.waitForExistence(timeout: 5))
+                  let lightScreenshot = XCTAttachment(screenshot: app.screenshot())
+                  lightScreenshot.name = "Glass-Light-Home"
+                  lightScreenshot.lifetime = .keepAlways
+                  add(lightScreenshot)
+          
+                  app.buttons["ipa-watch-check-all"].tap()''')
+          p.write_text(s)
+          p = Path('ios/Tests/CoreTests.swift')
+          s = p.read_text()
+          edit('    func testLighthousePaletteColors()', '''    @MainActor
+              func testGlassBackgroundPhotoDownsamplesForLocalStorage() throws {
+                  let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 2200), format: {
+                      let f = UIGraphicsImageRendererFormat()
+                      f.scale = 1
+                      return f
+                  }()).image { ctx in ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 2200)) }
+                  let original = try XCTUnwrap(image.pngData())
+                  let jpeg = try GlassPhotoDisk.resizedJPEG(original)
+                  let resized = try XCTUnwrap(UIImage(data: jpeg))
+                  XCTAssertEqual(resized.size.height, 1920)
+                  XCTAssertThrowsError(try GlassPhotoDisk.resizedJPEG(Data()))
+              }
+          
+              func testLighthousePaletteColors()''')
+          p.write_text(s)
+          GLASS_80
+          python3 - <<'GLASS_MIST'
+          from pathlib import Path
+          p = Path('ios/Sources/WatchView.swift')
+          s = p.read_text()
+          def edit(old, new):
+              global s
+              assert s.count(old) == 1, (old[:105], s.count(old))
+              s=s.replace(old,new)
+          edit('    @AppStorage("ipa-watch-glass-light") private var glassLightSelection = false',
+               '''    @AppStorage("ipa-watch-glass-light") private var glassLightSelection = false
+              @AppStorage("ipa-watch-glass-fog") private var glassFogEnabled = true''')
+          edit('        case .glass: glassBackdrop', '        case .glass: glassBackdrop(animateFog: true)')
+          edit('''            if theme == .lighthouse {
+                          LighthouseBackground(stillOnly: true)
+                      } else if theme == .snow''',
+               '''            if theme == .lighthouse {
+                          LighthouseBackground(stillOnly: true)
+                      } else if theme == .glass {
+                          // The active screen owns the moving mist; the root only supplies static chrome backdrop.
+                          glassBackdrop(animateFog: false)
+                      } else if theme == .snow''')
+          edit('    private var glassBackdrop: some View {','    private func glassBackdrop(animateFog: Bool) -> some View {')
+          edit('''                                               startPoint: .top, endPoint: .bottom)
+                                  }
+                              }
+                      }
+                      .ignoresSafeArea()
+                      .accessibilityHidden(true)'''.replace('                                               startPoint','                                           startPoint'),
+               '''                                           startPoint: .top, endPoint: .bottom)
+                                  }
+                              }
+                              .overlay {
+                                  if animateFog && glassFogEnabled {
+                                      GlassMountainMist(running: scenePhase == .active && !reduceMotion,
+                                                        light: isGlassLight)
+                                  }
+                              }
+                      }
+                      .ignoresSafeArea()
+                      .accessibilityHidden(true)''')
+          edit('''        if glassPhotoLoading { ProgressView().controlSize(.small) }
+                  if glassCustomPhoto != nil {''',
+               '''        if glassPhotoLoading { ProgressView().controlSize(.small) }
+                  Toggle("glass-moving-mist", isOn: $glassFogEnabled)
+                      .accessibilityIdentifier("ipa-watch-glass-moving-mist")
+                      .disabled(glassCustomPhoto == nil)
+                  if glassCustomPhoto != nil {''')
+          edit('private struct IPAWatchSystemSearch: ViewModifier {','''private struct GlassMountainMist: View {
+              let running: Bool
+              let light: Bool
+          
+              var body: some View {
+                  TimelineView(.animation(minimumInterval: 1.0 / 18.0, paused: !running)) { timeline in
+                      GeometryReader { proxy in
+                          let width = proxy.size.width
+                          let height = proxy.size.height
+                          let seconds = running ? timeline.date.timeIntervalSinceReferenceDate : 0
+                          ZStack {
+                              mist(w: width, h: height, x: 0.28, y: 0.61, size: 0.89,
+                                   elapsed: seconds, period: 49, phase: 0.2, opacity: light ? 0.16 : 0.125)
+                              mist(w: width, h: height, x: 0.64, y: 0.66, size: 1.02,
+                                   elapsed: seconds, period: 63, phase: 1.85, opacity: light ? 0.15 : 0.11)
+                              mist(w: width, h: height, x: 0.46, y: 0.73, size: 1.08,
+                                   elapsed: seconds, period: 71, phase: 3.2, opacity: light ? 0.13 : 0.09)
+                          }
+                          .frame(width: width, height: height)
+                          .clipped()
+                      }
+                  }
+                  .allowsHitTesting(false)
+                  .accessibilityHidden(true)
+              }
+          
+              private func mist(w: CGFloat, h: CGFloat, x: CGFloat, y: CGFloat, size: CGFloat,
+                                elapsed: Double, period: Double, phase: Double, opacity: Double) -> some View {
+                  let direction = (elapsed.truncatingRemainder(dividingBy: period) / period) * 2 * Double.pi + phase
+                  let drift = CGFloat(sin(direction)) * 0.12
+                  let lift = CGFloat(cos(direction)) * 0.013
+                  let radius = w * size / 2
+                  return RadialGradient(colors: [.white.opacity(opacity), .white.opacity(opacity * 0.54), .clear],
+                                        center: .center, startRadius: 0, endRadius: max(radius, 1))
+                      .frame(width: radius * 2, height: radius * 2)
+                      .scaleEffect(x: 1, y: 0.25, anchor: .center)
+                      .position(x: w * (x + drift), y: h * (y + lift))
+              }
+          }
+          
+          private struct IPAWatchSystemSearch: ViewModifier {''')
+          p.write_text(s)
+          
+          for lang, name in {'en':'Slow drifting mist','ar':'ضباب يتحرّك ببطء','de':'Langsam ziehender Nebel',
+                             'fr':'Brume en mouvement lent','es':'Niebla lenta','ko':'천천히 흐르는 안개',
+                             'ja':'ゆっくり流れる霧','hi':'धीरे बहती धुंध','ur':'آہستہ چلتی دھند'}.items():
+              p=Path(f'ios/Sources/{lang}.lproj/Localizable.strings')
+              p.write_text(p.read_text()+f'\n"glass-moving-mist" = "{name}";\n')
+          GLASS_MIST
+          python3 - <<'LAUNCH_CHECK'
+          from pathlib import Path
+          p = Path('ios/Sources/WatchView.swift')
+          s = p.read_text()
+          previous = '''        .task {
+                      if glassCustomPhoto == nil {
+                          glassCustomPhoto = GlassPhotoDisk.load()
+                      }
+                  }'''
+          assert s.count(previous) == 1
+          s = s.replace(previous, '''        .task(id: theme == .glass) {
+                      guard theme == .glass, glassCustomPhoto == nil else { return }
+                      // First render the static backdrop, before touching an optional image on disk.
+                      do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                      let data = await Task.detached(priority: .utility) {
+                          GlassPhotoDisk.loadData()
+                      }.value
+                      guard !Task.isCancelled, theme == .glass, glassCustomPhoto == nil,
+                            !glassPhotoLoading, let data else { return }
+                      glassCustomPhoto = UIImage(data: data)
+                  }''')
+          previous = '''    static func load() -> UIImage? {
+                  guard let url = try? location() else { return nil }
+                  return UIImage(contentsOfFile: url.path)
+              }'''
+          assert s.count(previous) == 1
+          s = s.replace(previous, '''    static func loadData() -> Data? {
+                  guard let url = try? location(),
+                        let bytes = try? Data(contentsOf: url, options: .mappedIfSafe),
+                        bytes.count <= 12 * 1024 * 1024 else { return nil }
+                  return bytes
+              }''')
+          p.write_text(s)
+          p = Path('ios/UITests/IPAWatchUITests.swift')
+          s = p.read_text()
+          anchor = '    func testOpeningAddAndSwitchingTabsKeepsAppRunning() {'
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, '''    func testReleaseColdLaunchWithGlassAndClassic() {
+                  continueAfterFailure = false
+                  let app = XCUIApplication()
+                  for (theme, light) in [("lighthouse", false), ("glass", false), ("glass", true)] {
+                      app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                             "-ipa-watch-language", "en", "-ipa-watch-periodic", "NO",
+                                             "-ipa-watch-theme", theme, "-ipa-watch-glass-light", light ? "YES" : "NO"]
+                      app.launch()
+                      XCTAssertTrue(app.buttons["ipa-watch-check-all"].firstMatch.waitForExistence(timeout: 12), theme)
+                      XCTAssertEqual(app.state, .runningForeground, theme)
+                      if theme == "glass" {
+                          XCTAssertTrue(app.descendants(matching: .any)["ipa-watch-glass-summary"].firstMatch.exists)
+                      }
+                      app.terminate()
+                  }
+              }
+
+          '''+anchor)
+          p.write_text(s)
+          LAUNCH_CHECK
+          python3 - <<'FIX_STACK'
+          from pathlib import Path
+          import re
+          from textwrap import dedent, indent
+          p = Path('ios/Sources/WatchView.swift')
+          s = p.read_text()
+          start = s.index('    private var appsPage: some View {')
+          end = s.index('    @State private var suggestedSearch', start)
+          block = s[start:end].strip()
+          match = re.fullmatch(r'private var appsPage: some View \{\n'
+                               r'        fixedThemePage\("IPA Watch", showsCheck: true\) \{\n'
+                               r'            NavigationStack \{\n(.*?)\n            \}\n        \}\n    \}', block, re.S)
+          assert match, 'Unexpected Home navigation shape'
+          content = dedent(match.group(1))
+          pos = content.index('\n.modifier(IPAWatchSystemSearch')
+          rows, chrome = content[:pos], content[pos:].lstrip('\n')
+          assert rows.startswith('List {') and rows.endswith('}')
+          rows = rows.replace('glassDashboard\n', 'AnyView(glassDashboard)\n').replace(
+              'dashboard.listRowBackground(', 'AnyView(dashboard).listRowBackground(')
+          rows = rows.replace('listRowBackground(themedListRowBackground)', 'listRowBackground(appsRowBackdrop)')
+          assert chrome.count('    themeBackground') == 1
+          chrome = chrome.replace('    themeBackground', '    appsPageBackdrop')
+          assert chrome.count('{ appFolderEditor }') == 1
+          chrome = chrome.replace('{ appFolderEditor }', '{ appsFolderEditorContent }')
+          chrome = chrome.replace('.modifier(IPAWatchSystemSearch', 'list\n    .modifier(IPAWatchSystemSearch',1)
+          chrome_lines=chrome.splitlines()
+          chrome = '\n'.join([chrome_lines[0], chrome_lines[1]] + ['    '+line for line in chrome_lines[2:]])
+          replacement = '''    private var appsPage: some View {
+                  fixedThemePage("IPA Watch", showsCheck: true) {
+                      WatchHomeNavigation(content: appsNavigationContent)
+                  }
+              }
+
+              // Keep the NavigationStack root and its chrome shallow. An opaque some View
+              // alone still carries the underlying associated type at runtime.
+              private var appsRowBackdrop: AnyView { AnyView(themedListRowBackground) }
+              private var appsPageBackdrop: AnyView { AnyView(themeBackground) }
+              private var appsFolderEditorContent: AnyView { AnyView(appFolderEditor) }
+
+              private var appsListContent: AnyView {
+                  let list = ''' + indent(rows, '        ').lstrip() + '''
+                  return AnyView(list)
+              }
+
+              private var appsNavigationContent: AnyView {
+                  let list = appsListContent
+                  let screen = ''' + indent(chrome, '        ').lstrip() + '''
+                  return AnyView(screen)
+              }
+
+          '''
+          s = s[:start] + replacement + s[end:]
+          anchor = 'private struct IPAWatchSystemSearch: ViewModifier {'
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, '''// A non-generic result stops the Swift runtime decoding the entire List,
+          // photo background, toolbars and editor tree inside NavigationStack.init.
+          private struct WatchHomeNavigation: View {
+              let content: AnyView
+
+              var body: some View {
+                  NavigationStack { content }
+              }
+          }
+
+          ''' + anchor)
+          assert 'WatchHomeNavigation(content: appsNavigationContent)' in s
+          assert 'let content: AnyView' in s
+          assert 'NavigationStack { content }' in s
+          assert 'private var appsListContent: AnyView' in s
+          p.write_text(s)
+          p = Path('ios/UITests/IPAWatchUITests.swift')
+          s = p.read_text()
+          before = '''            XCTAssertEqual(app.state, .runningForeground, theme)
+                      if theme == "glass" {
+                          XCTAssertTrue(app.descendants(matching: .any)["ipa-watch-glass-summary"].firstMatch.exists)
+                      }
+                      app.terminate()'''
+          assert s.count(before) == 1
+          s=s.replace(before, '''            XCTAssertEqual(app.state, .runningForeground, theme)
+                      let nodes = app.descendants(matching: .any)
+                      let summary = nodes["ipa-watch-glass-summary"].firstMatch
+                      if theme == "glass" { XCTAssertTrue(summary.exists) }
+                      let updates = nodes["ipa-watch-updates-tab"].firstMatch
+                      let home = nodes["ipa-watch-apps-tab"].firstMatch
+                      XCTAssertTrue(updates.waitForExistence(timeout: 5), theme)
+                      updates.tap()
+                      XCTAssertEqual(app.state, .runningForeground, theme)
+                      XCTAssertFalse(summary.exists, theme)
+                      XCTAssertTrue(home.waitForExistence(timeout: 5), theme)
+                      home.tap()
+                      XCTAssertTrue(app.buttons["ipa-watch-check-all"].firstMatch.waitForExistence(timeout: 5), theme)
+                      if theme == "glass" { XCTAssertTrue(summary.waitForExistence(timeout: 5)) }
+                      app.terminate()''')
+          p.write_text(s)
+          FIX_STACK
+          git diff --check
+      - name: Generate project and boot simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+          simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(groups,reverse=True) if ".iOS-" in runtime for d in groups[runtime] if d["name"].startswith("iPhone")))')"
+          xcrun simctl bootstatus "$simulator" -b
+      - name: Cold-launch the optimized app without Debug-only fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')"
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testReleaseColdLaunchWithGlassAndClassic \
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES ENABLE_DEBUG_DYLIB=NO -resultBundlePath "$RUNNER_TEMP/launch.xcresult"
+      - name: Package unsigned Build 82
+        shell: bash
+        run: |
+          set -euxo pipefail
+          build_dir="$RUNNER_TEMP/ipa-watch-build"
+          xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_DEBUG_DYLIB=NO CURRENT_PROJECT_VERSION=82
+          app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
+          plist="$app/Info.plist"
+          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" != 82 ]]; then
+            /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 82' "$plist"
+          fi
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = 82
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 1.3.3
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = org.ipawatch.app
+          lipo "$app/IPAWatch" -verify_arch arm64
+          test -x "$app/IPAWatch"
+          test -s "$app/lighthouse-loop.mp4"
+          /usr/bin/otool -L "$app/IPAWatch" | awk '
+            NR > 1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// && $1 !~ /^@rpath\/libswift[A-Za-z0-9_]+\.dylib$/ {
+              print "Unexpected device dependency: " $1; failed=1
+            }
+            END { exit failed }
+          '
+          plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw "$plist" | grep -Fx org.ipawatch.app.refresh
+          mkdir -p dist/Payload
+          ditto "$app" dist/Payload/IPAWatch.app
+          cd dist
+          /usr/bin/zip -q -r IPA-Watch-1.3.3-build-82-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.3-build-82-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.3-build-82-unsigned.ipa > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-1.3.3-build-82-unsigned
+          path: |
+            dist/IPA-Watch-1.3.3-build-82-unsigned.ipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: IPA-Watch-motion-test-diagnostics
+          path: |
+            ${{ runner.temp }}/launch.xcresult
+          if-no-files-found: ignore
