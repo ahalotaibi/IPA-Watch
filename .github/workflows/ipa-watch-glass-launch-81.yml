@@ -949,7 +949,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testReleaseColdLaunchWithGlassAndClassic \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
-            CODE_SIGNING_ALLOWED=NO ENABLE_DEBUG_DYLIB=NO -resultBundlePath "$RUNNER_TEMP/launch.xcresult"
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES ENABLE_DEBUG_DYLIB=NO -resultBundlePath "$RUNNER_TEMP/launch.xcresult"
       - name: Package unsigned Build 81
         shell: bash
         run: |
