@@ -1,0 +1,209 @@
+name: IPA Watch Water theme validation
+on:
+  push:
+    branches: [validation/water-theme-91]
+permissions:
+  contents: read
+concurrency:
+  group: ipa-watch-water-91
+  cancel-in-progress: false
+jobs:
+  check-motion:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6e46f0aa0b0684247db6ef573f55d006a4b7fcbc
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Apply the Water beta patch to the official release source
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 --decode > "$RUNNER_TEMP/water.patch.gz" <<'PATCH_GZIP'
+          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
+          F0wKOFIldAAA
+          PATCH_GZIP
+          gunzip "$RUNNER_TEMP/water.patch.gz"
+          git apply --check "$RUNNER_TEMP/water.patch"
+          git apply "$RUNNER_TEMP/water.patch"
+          git diff --check
+          node --test tests/*.test.*
+      - name: Generate project and boot simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+          simulator="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in sorted(groups,reverse=True) if ".iOS-" in runtime for d in groups[runtime] if d["name"].startswith("iPhone")))')"
+          xcrun simctl bootstatus "$simulator" -b
+      - name: Cold-launch the optimized app without Debug-only fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')"
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -configuration Release \
+            -destination "platform=iOS Simulator,id=$simulator" -parallel-testing-enabled NO \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testReleaseColdLaunchWithGlassAndClassic \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSinglePhotoSpansSafeAreaAndContent \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testWaterThemeAcrossTabsAndAfterRelaunch \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFreshThemeAndChooserOrder \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testLiquidAddKeepsSearchAndOpensBothExistingActions \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAuroraColorRecolorsHomeAndAddAndPersists \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testLiquidThemeDetailSelectionPersists \
+            -only-testing:IPAWatchTests/CoreTests/testLighthouseIsNewDefaultButSavedSystemAndLegacyAreKept \
+            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES ENABLE_DEBUG_DYLIB=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=IPA_WATCH_RELEASE_QA -resultBundlePath "$RUNNER_TEMP/launch.xcresult"
+      - name: Package unsigned Water beta
+        shell: bash
+        run: |
+          set -euxo pipefail
+          build_dir="$RUNNER_TEMP/ipa-watch-build"
+          xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_DEBUG_DYLIB=NO CURRENT_PROJECT_VERSION=91
+          app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
+          plist="$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = 91
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 1.3.4
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = org.ipawatch.app
+          lipo "$app/IPAWatch" -verify_arch arm64
+          test -x "$app/IPAWatch"
+          test -s "$app/lighthouse-loop.mp4"
+          /usr/bin/otool -L "$app/IPAWatch" | awk '
+            NR > 1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// && $1 !~ /^@rpath\/libswift[A-Za-z0-9_]+\.dylib$/ {
+              print "Unexpected device dependency: " $1; failed=1
+            }
+            END { exit failed }
+          '
+          plutil -extract BGTaskSchedulerPermittedIdentifiers.0 raw "$plist" | grep -Fx org.ipawatch.app.refresh
+          mkdir -p dist/Payload
+          ditto "$app" dist/Payload/IPAWatch.app
+          cd dist
+          /usr/bin/zip -q -r IPA-Watch-1.3.4-build-91-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.4-build-91-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.4-build-91-unsigned.ipa > SHA256SUMS.txt
+          shasum -a 256 -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-1.3.4-build-91-unsigned
+          path: |
+            dist/IPA-Watch-1.3.4-build-91-unsigned.ipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Export Settings launch screenshots
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d "$RUNNER_TEMP/launch.xcresult" ]]; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/launch.xcresult" --output-path "$RUNNER_TEMP/settings-launch-proof"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-build-91-water-proof
+          path: ${{ runner.temp }}/settings-launch-proof
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: IPA-Watch-motion-test-diagnostics
+          path: |
+            ${{ runner.temp }}/launch.xcresult
+          if-no-files-found: ignore
