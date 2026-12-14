@@ -1,0 +1,138 @@
+name: Sync KeyReach releases to 3amer Repo
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: keyreach-catalog-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'ahalotaibi/IPA-Watch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify official IPA and update only the KeyReach listing
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import io
+          import json
+          import os
+          import plistlib
+          import re
+          import urllib.error
+          import urllib.request
+          import zipfile
+
+          API = "https://api.github.com/repos/ahalotaibi"
+          RELEASES = "https://github.com/ahalotaibi/KeyReach-Releases/releases/download"
+          CATALOG = f"{API}/IPA-Watch/contents/source.json"
+          BUNDLE_ID = "dev.keyreach.beta"
+          MAX_ASSET = 64 * 1024 * 1024
+
+
+          def api(url, token=None, payload=None):
+              headers = {"Accept": "application/vnd.github+json", "User-Agent": "3amer-Repo-KeyReach-Sync"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              body = None
+              if payload is not None:
+                  headers["Content-Type"] = "application/json"
+                  body = json.dumps(payload).encode()
+              request = urllib.request.Request(url, data=body, headers=headers, method="PUT" if body else "GET")
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+
+          def version_tuple(value):
+              if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,8}(\.[0-9]{1,8}){2}", value):
+                  raise ValueError("Expected a stable numeric version (x.y.z)")
+              return tuple(map(int, value.split(".")))
+
+
+          def row_text(row):
+              first, *rest = json.dumps(row, ensure_ascii=False, indent=2).splitlines()
+              return "\n".join([first, *("        " + line for line in rest)])
+
+
+          def prepare(original, release):
+              expected, prefix = release["tag_name"][1:], release["tag_name"][:1]
+              if prefix != "v" or release["draft"] or release["prerelease"]:
+                  raise ValueError("Release is not a stable v-prefixed release")
+              candidate = version_tuple(expected)
+              parsed = json.loads(original)
+              keyreach, = [app for app in parsed["apps"] if app.get("bundleIdentifier") == BUNDLE_ID]
+              versions = keyreach["versions"]
+              if candidate <= max(version_tuple(entry["version"]) for entry in versions):
+                  return None
+              asset_name = f"KeyReach-{expected}-unsigned.ipa"
+              matches = [a for a in release["assets"] if a["name"] == asset_name and a["state"] == "uploaded"]
+              if not matches:
+                  print(f"Waiting for release asset {asset_name}")
+                  return None
+              asset, = matches
+              url = f"{RELEASES}/v{expected}/{asset_name}"
+              if asset["browser_download_url"] != url or not (0 < asset["size"] <= MAX_ASSET):
+                  raise ValueError("Invalid release asset URL or size")
+              with urllib.request.urlopen(url, timeout=60) as response:
+                  ipa = response.read(MAX_ASSET + 1)
+              sha = hashlib.sha256(ipa).hexdigest()
+              if len(ipa) != asset["size"] or asset.get("digest") != "sha256:" + sha:
+                  raise ValueError("Release file did not match its size or digest")
+              with zipfile.ZipFile(io.BytesIO(ipa)) as archive:
+                  info = plistlib.loads(archive.read("Payload/KeyReach.app/Info.plist"))
+                  ext = plistlib.loads(archive.read("Payload/KeyReach.app/PlugIns/KeyReachKeyboard.appex/Info.plist"))
+              build, minimum = info["CFBundleVersion"], info["MinimumOSVersion"]
+              for plist, bundle in ((info, BUNDLE_ID), (ext, BUNDLE_ID + ".keyboard")):
+                  if (plist["CFBundleIdentifier"], plist["CFBundleShortVersionString"], plist["CFBundleVersion"]) != (bundle, expected, build):
+                      raise ValueError("IPA app or keyboard does not match the release")
+              if not re.fullmatch(r"\d+(\.\d+){0,2}", build) or not re.fullmatch(r"\d+(\.\d+){1,2}", minimum):
+                  raise ValueError("Unexpected metadata format")
+              entry = {
+                  "version": expected, "buildVersion": build, "date": release["published_at"][:10],
+                  "localizedDescription": f"KeyReach {expected}. See the GitHub release for full release notes.",
+                  "downloadURL": url, "size": len(ipa), "minOSVersion": minimum, "sha256": sha,
+              }
+              anchor = row_text(versions[0])
+              if original.count(anchor) != 1:
+                  raise ValueError("Unexpected catalog layout; no changes made")
+              updated = original.replace(anchor, row_text(entry) + ",\n        " + anchor, 1)
+              versions.insert(0, entry)
+              if json.loads(updated) != parsed:
+                  raise ValueError("Changes extend beyond the new KeyReach entry")
+              return updated
+
+
+          def main():
+              token = os.environ["GH_TOKEN"]
+              release = api(f"{API}/KeyReach-Releases/releases/latest")
+              for attempt in range(3):
+                  catalog = api(CATALOG + "?ref=main", token)
+                  original = base64.b64decode(catalog["content"]).decode("utf-8")
+                  updated = prepare(original, release)
+                  if updated is None:
+                      print("No new KeyReach release to add.")
+                      return
+                  try:
+                      change = api(CATALOG, token, {
+                          "branch": "main", "sha": catalog["sha"],
+                          "content": base64.b64encode(updated.encode("utf-8")).decode("ascii"),
+                          "message": f"List KeyReach {release['tag_name'][1:]} in 3amer Repo",
+                      })
+                  except urllib.error.HTTPError as error:
+                      if error.code == 409 and attempt < 2:
+                          continue
+                      raise
+                  print("Published:", change["commit"]["html_url"])
+                  return
+
+
+          if __name__ == "__main__":
+              main()
+          PY
