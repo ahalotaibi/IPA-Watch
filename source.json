@@ -98,6 +98,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.0.4",
+          "buildVersion": "59",
+          "date": "2026-12-14",
+          "localizedDescription": "Name saved links without changing their URLs, organize Favorites in a Windows-style folder grid without duplicates, and enjoy clearer sticker previews, a new standalone Kuwaiti sticker, and save confirmations.",
+          "downloadURL": "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.4/KeyReach-1.0.4-unsigned.ipa",
+          "size": 2746681,
+          "minOSVersion": "17.0",
+          "sha256": "ee1edb33be86373b4e995dc893e31a0a4ecf5c333b788c7e9fc251034353733d"
+        },
+        {
           "version": "1.0.3",
           "buildVersion": "53",
           "date": "2026-12-14",
