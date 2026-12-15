@@ -108,6 +108,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.0.5",
+          "buildVersion": "1",
+          "date": "2026-12-15",
+          "localizedDescription": "Reorder Favorites folders, saved items, and themes. Adds Mac Silver, floating tool icons, paired Glass highlights, and a redesigned home and release notes.",
+          "downloadURL": "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.5/KeyReach-1.0.5-unsigned.ipa",
+          "size": 2795381,
+          "minOSVersion": "17.0",
+          "sha256": "75bbe3dc7d99e107464ffda77d6b3a4070b637e413fe5e4946e4ee0e124e76e7"
+        },
+        {
           "version": "1.0.4",
           "buildVersion": "59",
           "date": "2026-12-14",
