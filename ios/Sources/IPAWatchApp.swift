@@ -2351,7 +2351,8 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
         Self.requestCounts[url.path, default: 0] += 1
         Self.lock.unlock()
         // Slow enough that the UI can observe an in-flight batch and a resume.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        let delay: TimeInterval = ProcessInfo.processInfo.arguments.contains("--test-check-resume-slow") ? 3 : 0.8
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, !self.stopped else { return }
             let name = url.path.split(separator: "/").dropLast().last.map(String.init) ?? "resume-1"
             let payload = #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/\#(name)/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#

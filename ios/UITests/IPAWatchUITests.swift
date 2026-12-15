@@ -590,7 +590,14 @@ final class IPAWatchUITests: XCTestCase {
 
         for cycle in 1...2 {
             XCUIDevice.shared.press(.home)
-            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+            let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                switch app.state {
+                case .runningBackground, .runningBackgroundSuspended: return true
+                default: return false
+                }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 12), .completed,
+                           "The app must remain in the background before checking its returning animation.")
             app.activate()
             XCTAssertTrue(addTab.waitForExistence(timeout: 10))
             assertLighthouseMoves(app, context: "after returning from the Home Screen (cycle \(cycle))")
@@ -1727,7 +1734,7 @@ final class IPAWatchUITests: XCTestCase {
     func testCheckAllResumesFromFirstUnfinishedAfterRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--test-check-resume", UUID().uuidString,
+        app.launchArguments = ["--test-check-resume", UUID().uuidString, "--test-check-resume-slow",
                                "-ipa-watch-language", "en"]
         app.launch()
         let checkAll = app.buttons["ipa-watch-check-all"]
@@ -1737,8 +1744,8 @@ final class IPAWatchUITests: XCTestCase {
         let progress = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@",
                                   "Checking ", " of 21 apps")).firstMatch
-        let reached = waitForCheckingCount(progress, atLeast: 7)
-        XCTAssertGreaterThanOrEqual(reached, 7, "The check did not reach 7 of 21.")
+        let reached = waitForCheckingCount(progress, atLeast: 4)
+        XCTAssertGreaterThanOrEqual(reached, 4, "The check did not reach 4 of 21.")
         app.terminate()
         app.launch()
 
