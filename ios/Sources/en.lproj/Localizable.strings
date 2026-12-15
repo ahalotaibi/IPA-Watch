@@ -543,7 +543,7 @@
 "check-sources-progress" = "Refreshing sources: %d of %d";
 "check-sources-finished" = "Sources refreshed: %d of %d";
 
-"whats-new-beta-heading" = "New in this beta";
+"whats-new-beta-heading" = "New in %@ (Beta)";
 "whats-new-beta-folders-title" = "Folders with counts";
 "whats-new-beta-folders-detail" = "Open folders in My Apps and Sources without leaving the list. See how many apps are inside before you open one.";
 "whats-new-beta-checks-title" = "Check All in the background";

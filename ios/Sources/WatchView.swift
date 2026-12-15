@@ -523,10 +523,9 @@ struct WatchView: View {
     private func whatsNewRow(_ feature: String, icon: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.title3)
                 .foregroundStyle(themeAccent)
-                .frame(width: 36, height: 36)
-                .background(themeAccent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+                .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: WatchLanguage.text("whats-new-beta-" + feature + "-title"))
@@ -552,15 +551,13 @@ struct WatchView: View {
                         whatsNewRow("downloads", icon: "arrow.down.circle")
                         whatsNewRow("speed", icon: "speedometer")
                     } header: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: WatchLanguage.text("whats-new-beta-heading"))
-                                .font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                            if !appVersionDisplay.isEmpty {
-                                Text(verbatim: appVersionDisplay).font(.subheadline)
-                            }
-                        }
-                        .textCase(nil)
+                        let version = appVersionDisplay
+                        Text(verbatim: version.isEmpty
+                             ? WatchLanguage.text("whats-new")
+                             : String(format: WatchLanguage.text("whats-new-beta-heading"), version))
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                            .textCase(nil)
                     }
                 }
                 .listStyle(.insetGrouped)
