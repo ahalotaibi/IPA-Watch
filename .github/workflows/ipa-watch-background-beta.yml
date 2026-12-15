@@ -37,16 +37,16 @@ jobs:
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -sdk iphoneos -destination generic/platform=iOS \
             -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            ENABLE_DEBUG_DYLIB=NO CURRENT_PROJECT_VERSION=93
+            ENABLE_DEBUG_DYLIB=NO CURRENT_PROJECT_VERSION=94
           mkdir -p dist/Payload
           cp -R "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/IPAWatch.app" dist/Payload/
           cd dist
-          /usr/bin/zip -q -r IPA-Watch-1.3.4-build93-background-unsigned.ipa Payload
-          /usr/bin/unzip -tq IPA-Watch-1.3.4-build93-background-unsigned.ipa
-          shasum -a 256 IPA-Watch-1.3.4-build93-background-unsigned.ipa > SHA256SUMS.txt
+          /usr/bin/zip -q -r IPA-Watch-1.3.4-build94-background-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.4-build94-background-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.4-build94-background-unsigned.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-build93-background
+          name: IPA-Watch-build94-background
           path: |
             dist/*.ipa
             dist/SHA256SUMS.txt

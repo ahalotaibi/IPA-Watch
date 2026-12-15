@@ -2896,12 +2896,21 @@ struct WatchView: View {
                 let label = checkingSources
                     ? String(format: WatchLanguage.text("check-sources-progress"), done, total)
                     : nil
-                ProgressView(value: Double(done), total: Double(max(total, 1))) {
+                ProgressView(value: Double(progress.overallCompleted), total: Double(max(progress.overallTotal, 1))) {
                     if let label { Text(verbatim: label) }
                     else { Text("Checking \(position) of \(progress.total) apps") }
                 }
                 .accessibilityLabel(label.map { Text(verbatim: $0) } ?? Text("Checking \(position) of \(progress.total) apps"))
                 .accessibilityIdentifier("ipa-watch-check-progress")
+                if progress.catalogTotal > 0 && !checkingSources {
+                    Text(verbatim: String(format: WatchLanguage.text("check-sources-progress"),
+                                          progress.catalogsCompleted, progress.catalogTotal))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if position == progress.total - 1, store.pending.count == 1,
+                   let id = store.pending.first, let last = store.apps.first(where: { $0.id == id }) {
+                    Text(verbatim: last.displayName).font(.caption).foregroundStyle(.secondary)
+                }
             } else if progress.total == 0 && progress.skippedIDs.isEmpty {
                 Text("check-no-apps").foregroundStyle(.secondary)
             } else {

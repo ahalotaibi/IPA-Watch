@@ -218,6 +218,37 @@ final class CheckResumeTests: XCTestCase {
     }
 
     @MainActor
+    func testCatalogUsesIdleSlotBeforeSlowAppEnds() async throws {
+        let defaults = try makeDefaults()
+        let url = try XCTUnwrap(URL(string: "https://example.com/parallel.json"))
+        let catalog = catalogEntry("Catalog", version: "1", url: url)
+        let apps = makeApps(5)
+        defaults.set(try JSONEncoder().encode(apps + [catalog]), forKey: "ipa-watch-v1")
+        defaults.set(false, forKey: "ipa-watch-periodic")
+        CheckResumeFixtureProtocol.reset()
+        CheckResumeFixtureProtocol.delay = 0.05
+        CheckResumeFixtureProtocol.delayByRepo = [apps[0].id: 1.5]
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CheckResumeFixtureProtocol.self]
+        let store = WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(),
+                               releaseClient: ReleaseClient(session: URLSession(configuration: configuration)),
+                               catalogLoader: { _, _ in [catalog] })
+        let check = Task { await store.checkAll() }
+        for _ in 0..<100 where store.checkProgress?.catalogsCompleted != 1 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let interim = try XCTUnwrap(store.checkProgress)
+        XCTAssertTrue(interim.active)
+        XCTAssertEqual(interim.catalogsCompleted, 1)
+        XCTAssertLessThan(interim.completed, apps.count)
+        XCTAssertEqual(interim.overallTotal, 6)
+        XCTAssertEqual(interim.overallCompleted, interim.completed + 1)
+        let completed = await check.value
+        XCTAssertTrue(completed)
+        XCTAssertEqual(store.checkProgress?.overallCompleted, 6)
+    }
+
+    @MainActor
     func testReopenedCheckResumesOnlyUnfinishedCatalogsAfterAppsFinish() async throws {
         let defaults = try makeDefaults()
         let doneURL = try XCTUnwrap(URL(string: "https://example.com/done.json"))

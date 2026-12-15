@@ -221,6 +221,8 @@ final class WatchStore: ObservableObject {
         var catalogTotal = 0
         var catalogsCompleted = 0
         var catalogsFailed = 0
+        var overallCompleted: Int { completed + catalogsCompleted }
+        var overallTotal: Int { total + catalogTotal }
     }
 
     /// A check queue that survives backgrounding and relaunches. Completed IDs
@@ -1976,6 +1978,21 @@ final class WatchStore: ObservableObject {
         checkBackground.end(id)
     }
 
+    private enum CheckWorkItem: Sendable {
+        case app(String)
+        case catalog(URL)
+    }
+
+    private func runCheckWorkItem(_ item: CheckWorkItem, refresh: Bool,
+                                  catalogBatch: CheckCatalogBatch, packageBatch: CheckPackageBatch) async {
+        switch item {
+        case .app(let id):
+            await checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+        case .catalog(let url):
+            await refreshQueuedCatalog(url, batch: catalogBatch)
+        }
+    }
+
     private func performCheckSession(_ initial: CheckSession) async -> Bool {
         checkingAll = true
         persist(initial)
@@ -1996,31 +2013,25 @@ final class WatchStore: ObservableObject {
         let packageBatch = CheckPackageBatch { [websites] asset in
             try await websites.verifyPackage(asset)
         }
-        var queue = initial.remainingIDs.makeIterator()
+        // Apps get first choice of all four slots. As soon as every app has
+        // been dispatched, idle slots refresh sources while slower apps finish.
+        // Catalog and app checks share the same URL snapshot.
+        let items = initial.remainingIDs.map(CheckWorkItem.app) +
+            initial.remainingCatalogURLs.map(CheckWorkItem.catalog)
+        var queue = items.makeIterator()
         await withTaskCancellationHandler {
             await withTaskGroup(of: Void.self) { group in
                 for _ in 0..<4 {
-                    guard let id = queue.next() else { break }
+                    guard let item = queue.next() else { break }
                     group.addTaskUnlessCancelled {
-                        await self.checkQueuedApp(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+                        await self.runCheckWorkItem(item, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
                     }
                 }
                 while await group.next() != nil {
-                    if !Task.isCancelled, let nextID = queue.next() {
+                    if !Task.isCancelled, let item = queue.next() {
                         group.addTaskUnlessCancelled {
-                            await self.checkQueuedApp(nextID, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+                            await self.runCheckWorkItem(item, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
                         }
-                    }
-                }
-            }
-            // Tracked apps retain priority. Reuse their catalog fetches and
-            // refresh sources without tracked apps in bounded parallel waves.
-            for offset in stride(from: 0, to: initial.remainingCatalogURLs.count, by: 3) {
-                guard !Task.isCancelled else { break }
-                let catalogs = initial.remainingCatalogURLs.dropFirst(offset).prefix(3)
-                await withTaskGroup(of: Void.self) { group in
-                    for url in catalogs {
-                        group.addTaskUnlessCancelled { await self.refreshQueuedCatalog(url, batch: catalogBatch) }
                     }
                 }
             }
@@ -2094,8 +2105,8 @@ final class WatchStore: ObservableObject {
         }
         checkProgress = session.progress
         if #available(iOS 26.0, *), continuedCheckID != nil {
-            ManualCheckContinuation.shared.report(completed: session.completedIDs.count + (session.completedCatalogURLs?.count ?? 0),
-                                                  total: session.orderedIDs.count + (session.catalogURLs?.count ?? 0))
+            ManualCheckContinuation.shared.report(completed: session.progress.overallCompleted,
+                                                  total: session.progress.overallTotal)
         }
     }
 
