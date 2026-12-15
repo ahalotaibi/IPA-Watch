@@ -124,56 +124,40 @@ private struct IPAWatchSystemSearch: ViewModifier {
 struct WatchView: View {
     private static let tubeHausDownloadURL = URL(string: "https://github.com/biolend83/tubehaus/releases/download/app-v2.7.0/TubeHaus-2.7.0-ipad.ipa")!
 
-    @State private var tubeHausDownloadTask: Task<Void, Never>?
-    @State private var tubeHausDownloadFailed = false
+    @ObservedObject private var ipaDownloads = BackgroundIPADownloads.shared
+    @State private var downloadsStartedHere: Set<URL> = []
 
     private var tubeHausDownloadLink: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Button { downloadTubeHausForSharing() } label: {
-                Label("Download IPA (2.7.0)", systemImage: "arrow.down.circle")
-            }
-            .buttonStyle(.borderless)
-            .disabled(tubeHausDownloadTask != nil)
-            .accessibilityIdentifier("ipa-watch-tubehaus-download")
-
-            if tubeHausDownloadTask != nil {
-                ProgressView { Text("downloading-ipa") }
-                    .accessibilityIdentifier("ipa-watch-tubehaus-progress")
-                Button("version-cancel") { tubeHausDownloadTask?.cancel() }
-                    .buttonStyle(.borderless)
-            } else if tubeHausDownloadFailed {
-                Text("download-failed")
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("ipa-watch-tubehaus-download-error")
+        let asset = Release.Asset(name: "TubeHaus-2.7.0-ipad.ipa", url: Self.tubeHausDownloadURL)
+        return VStack(alignment: .leading, spacing: 5) {
+            if let transfer = ipaDownloads.transfers[asset.url] {
+                switch transfer.status {
+                case .downloading(let received, let total):
+                    transferProgress(asset, received: received, total: total)
+                        .accessibilityIdentifier("ipa-watch-tubehaus-progress")
+                case .ready(let file):
+                    readyIPAButton(file)
+                case .failed:
+                    Text("download-failed")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-tubehaus-download-error")
+                    tubeHausStartButton(asset)
+                }
+            } else {
+                tubeHausStartButton(asset)
             }
         }
     }
 
-    @MainActor
-    private func downloadTubeHausForSharing() {
-        guard tubeHausDownloadTask == nil, presentation == nil else { return }
-        tubeHausDownloadFailed = false
-        let asset = Release.Asset(name: "TubeHaus-2.7.0-ipad.ipa", url: Self.tubeHausDownloadURL)
-        tubeHausDownloadTask = Task {
-            defer { tubeHausDownloadTask = nil }
-            do {
-                let file = try await downloadIPA(asset)
-                var handedOff = false
-                defer {
-                    if !handedOff { try? FileManager.default.removeItem(at: file) }
-                }
-                _ = try await Task.detached { try IPAMetadata.read(file) }.value
-                try Task.checkCancellation()
-                guard presentation == nil else {
-                    tubeHausDownloadFailed = true
-                    return
-                }
-                presentation = .shareIPA(file)
-                handedOff = true
-            } catch {
-                if !Task.isCancelled { tubeHausDownloadFailed = true }
-            }
+    private func tubeHausStartButton(_ asset: Release.Asset) -> some View {
+        Button {
+            downloadsStartedHere.insert(asset.url)
+            ipaDownloads.start(asset, installer: .share)
+        } label: {
+            Label("Download IPA (2.7.0)", systemImage: "arrow.down.circle")
         }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("ipa-watch-tubehaus-download")
     }
 
     private enum Field: Hashable { case repository, version, token, bulk, source, website, discoveryBundle, addSearch, personalAIKey, personalAIBase, personalAIModel }
@@ -376,8 +360,6 @@ struct WatchView: View {
     @State private var sourceConflict = false
     @State private var downloadTasks: [URL: Task<Void, Never>] = [:]
     @State private var expandedAppDetailID: String?
-    @State private var downloadProgress: [URL: (received: Int64, total: Int64)] = [:]
-    @State private var downloadErrors: [URL: (message: String, installer: SigningInstaller)] = [:]
     @AppStorage("ipa-watch-self-update-dismissed") private var dismissedSelfUpdate = ""
     @State private var selfUpdate: SelfUpdate?
     @State private var presentingSelfUpdate = false
@@ -499,6 +481,12 @@ struct WatchView: View {
 
     private var updateRoot: some View {
         themedRoot
+        .onReceive(ipaDownloads.$finishedDownload) { completed in
+            guard let completed, downloadsStartedHere.remove(completed) != nil,
+                  scenePhase == .active, presentation == nil,
+                  case .ready(let file)? = ipaDownloads.transfers[completed]?.status else { return }
+            showDownloadedIPA(file, assetURL: completed)
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active, Date() >= nextSelfUpdateCheck else { return }
             #if DEBUG
@@ -2902,10 +2890,17 @@ struct WatchView: View {
         if let progress = store.checkProgress {
             if progress.active {
                 let position = progress.completed
-                ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
-                    Text("Checking \(position) of \(progress.total) apps")
+                let checkingSources = progress.catalogTotal > 0 && position == progress.total
+                let done = checkingSources ? progress.catalogsCompleted : position
+                let total = checkingSources ? progress.catalogTotal : progress.total
+                let label = checkingSources
+                    ? String(format: WatchLanguage.text("check-sources-progress"), done, total)
+                    : nil
+                ProgressView(value: Double(done), total: Double(max(total, 1))) {
+                    if let label { Text(verbatim: label) }
+                    else { Text("Checking \(position) of \(progress.total) apps") }
                 }
-                .accessibilityLabel("Checking \(position) of \(progress.total) apps")
+                .accessibilityLabel(label.map { Text(verbatim: $0) } ?? Text("Checking \(position) of \(progress.total) apps"))
                 .accessibilityIdentifier("ipa-watch-check-progress")
             } else if progress.total == 0 && progress.skippedIDs.isEmpty {
                 Text("check-no-apps").foregroundStyle(.secondary)
@@ -2957,6 +2952,11 @@ struct WatchView: View {
                     }.accessibilityIdentifier("ipa-watch-check-skipped")
                 }
             }
+        }
+        if let progress = store.checkProgress, !progress.active, progress.catalogTotal > 0 {
+            Text(verbatim: String(format: WatchLanguage.text("check-sources-finished"),
+                                  progress.catalogsCompleted - progress.catalogsFailed, progress.catalogTotal))
+                .font(.caption).foregroundStyle(.secondary)
         }
         if let checked = store.lastSuccessfulCheck {
             LabeledContent("check-last-success", value: checked.formatted(date: .abbreviated, time: .shortened))
@@ -4589,9 +4589,11 @@ struct WatchView: View {
 
     @ViewBuilder
     private func downloadButton(_ asset: Release.Asset, appID: String, version: String?, simple: Bool = false, action: LocalizedStringKey = "update") -> some View {
-        if simple, let preferred = SigningInstaller.allCases.first(where: { String(describing: $0) == signer }) {
+        if case .ready(let file)? = ipaDownloads.transfers[asset.url]?.status {
+            readyIPAButton(file)
+        } else if simple, let preferred = SigningInstaller.allCases.first(where: { String(describing: $0) == signer }) {
             Button(action) { startDownload(asset, appID: appID, using: preferred) }
-                .buttonStyle(.borderless).disabled(downloadTasks[asset.url] != nil)
+                .buttonStyle(.borderless).disabled(isDownloadingIPA(asset.url))
         } else {
         Menu {
             ForEach(SigningInstaller.allCases, id: \.self) { installer in
@@ -4601,11 +4603,11 @@ struct WatchView: View {
                 }
             }
         } label: {
-            if downloadTasks[asset.url] != nil { ProgressView() }
+            if isDownloadingIPA(asset.url) { ProgressView() }
             else if simple { Text(action).fontWeight(.semibold) }
             else { Label("Install \(asset.name)", systemImage: "square.and.arrow.down") }
         }
-        .disabled(downloadTasks[asset.url] != nil)
+        .disabled(isDownloadingIPA(asset.url))
         .accessibilityHint(Text("choose-installer"))
         }
     }
@@ -4825,15 +4827,14 @@ struct WatchView: View {
         return installer.sourceLink(for: catalog)
     }
 
+    private func isDownloadingIPA(_ url: URL) -> Bool {
+        downloadTasks[url] != nil || ipaDownloads.transfers[url]?.status.isDownloading == true
+    }
+
     private func startDownload(_ asset: Release.Asset, appID: String, using installer: SigningInstaller) {
-        guard downloadTasks[asset.url] == nil else { return }
-        downloadErrors[asset.url] = nil
-        downloadProgress[asset.url] = (0, 0)
+        guard !isDownloadingIPA(asset.url) else { return }
         downloadTasks[asset.url] = Task {
-            defer {
-                downloadTasks[asset.url] = nil
-                downloadProgress[asset.url] = nil
-            }
+            defer { downloadTasks[asset.url] = nil }
             if (installer == .sideStore || installer == .altStore), isAppIPA(asset.name) {
                 let sourceLink = await storeSourceHandoff(asset, appID: appID, installer: installer)
                 guard !Task.isCancelled else { return }
@@ -4846,45 +4847,72 @@ struct WatchView: View {
                 store.recordVerifiedInstallation(package, for: appID)
                 return
             }
-            do {
-                let file = try await downloadIPA(asset) { received, total in
-                    Task { @MainActor in
-                        guard downloadTasks[asset.url] != nil else { return }
-                        downloadProgress[asset.url] = (received, total)
-                    }
-                }
-                try Task.checkCancellation()
-                _ = await store.verifyDownloadedPackage(file, asset: asset, for: appID)
-                try Task.checkCancellation()
-                presentation = .shareIPA(file)
-            } catch {
-                if !Task.isCancelled {
-                    let message = error is ImportError ? WatchLanguage.text("download-invalid-file") : error.localizedDescription
-                    downloadErrors[asset.url] = (message, installer)
-                }
+            guard !Task.isCancelled else { return }
+            let app = store.apps.first { $0.id == appID }
+            downloadsStartedHere.insert(asset.url)
+            ipaDownloads.start(asset, installer: installer,
+                               expectedBundleID: app?.bundleId ?? app?.release?.verifiedPackage?.bundleID)
+        }
+    }
+
+    private func transferProgress(_ asset: Release.Asset, received: Int64, total: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if total > 0 {
+                ProgressView(value: min(Double(received) / Double(total), 1)) { Text("downloading-ipa") }
+            } else {
+                ProgressView { Text("downloading-ipa") }
             }
+            if received > 0 {
+                Text(ByteCountFormatter.string(fromByteCount: received, countStyle: .file))
+                    .font(.caption.monospacedDigit())
+            }
+            Button("version-cancel") {
+                downloadsStartedHere.remove(asset.url)
+                downloadTasks[asset.url]?.cancel()
+                ipaDownloads.cancel(asset.url)
+            }.buttonStyle(.borderless)
+        }
+    }
+
+    private func readyIPAButton(_ file: URL) -> some View {
+        Button("installer-share") { showDownloadedIPA(file) }
+            .buttonStyle(.borderless)
+    }
+
+    private func showDownloadedIPA(_ file: URL, assetURL: URL? = nil) {
+        presentation = .shareIPA(file)
+        let transfer = assetURL.flatMap { ipaDownloads.transfers[$0] }
+            ?? ipaDownloads.transfers.values.first { candidate in
+                if case .ready(let ready) = candidate.status { return ready == file }
+                return false
+            }
+        if let request = transfer?.request,
+           let app = store.apps.first(where: { app in
+               app.release?.assets.contains(where: { $0.url == request.asset.url }) == true
+                   || app.websiteAsset?.url == request.asset.url
+           }), app.iconData == nil, app.iconURL == nil, app.sourceIconURL == nil {
+            Task { _ = await store.verifyDownloadedPackage(file, asset: request.asset, for: app.id) }
         }
     }
 
     @ViewBuilder
     private func ipaTransferStatus(_ asset: Release.Asset, appID: String) -> some View {
-        if let progress = downloadProgress[asset.url] {
-            VStack(alignment: .leading, spacing: 5) {
-                if progress.total > 0 {
-                    ProgressView(value: min(Double(progress.received) / Double(progress.total), 1)) {
-                        Text("downloading-ipa")
-                    }
-                } else {
-                    ProgressView { Text("downloading-ipa") }
+        if let transfer = ipaDownloads.transfers[asset.url] {
+            switch transfer.status {
+            case .downloading(let received, let total):
+                transferProgress(asset, received: received, total: total)
+            case .ready:
+                EmptyView() // The existing card action becomes “Share or save IPA”.
+            case .failed(let error):
+                let message = error is ImportError ? WatchLanguage.text("download-invalid-file") : error.localizedDescription
+                Text(message).font(.caption).foregroundStyle(.secondary)
+                if let installer = SigningInstaller(rawValue: transfer.request.installer) {
+                    Button("retry-source") { startDownload(asset, appID: appID, using: installer) }
+                        .buttonStyle(.borderless)
                 }
-                Text(ByteCountFormatter.string(fromByteCount: progress.received, countStyle: .file))
-                    .font(.caption.monospacedDigit())
-                Button("version-cancel") { downloadTasks[asset.url]?.cancel() }.buttonStyle(.borderless)
             }
-        } else if let error = downloadErrors[asset.url] {
-            Text(error.message).font(.caption).foregroundStyle(.secondary)
-            Button("retry-source") { startDownload(asset, appID: appID, using: error.installer) }
-                .buttonStyle(.borderless)
+        } else if downloadTasks[asset.url] != nil {
+            transferProgress(asset, received: 0, total: 0)
         }
     }
 

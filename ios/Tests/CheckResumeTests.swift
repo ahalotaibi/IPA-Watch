@@ -181,6 +181,69 @@ final class CheckResumeTests: XCTestCase {
         XCTAssertEqual(ended, [token, token])
     }
 
+    private func catalogEntry(_ name: String, version: String, url: URL) -> TrackedApp {
+        TrackedApp(repo: "", installed: "", latest: Release(tag: version, url: url, assets: []),
+                   key: "fixture-" + name, provider: .source, name: name, bundleId: "fixture." + name,
+                   sourceURL: url, catalogID: url.absoluteString)
+    }
+
+    @MainActor
+    func testCheckAllRefreshesUntrackedSourcesAndKeepsExistingAppsOnFailure() async throws {
+        let defaults = try makeDefaults()
+        let good = try XCTUnwrap(URL(string: "https://example.com/good.json"))
+        let bad = try XCTUnwrap(URL(string: "https://example.com/bad.json"))
+        let old = catalogEntry("Existing", version: "1", url: good)
+        let protected = catalogEntry("Preserved", version: "1", url: bad)
+        defaults.set(try JSONEncoder().encode([old, protected]), forKey: "ipa-watch-v1")
+        defaults.set(false, forKey: "ipa-watch-periodic")
+        var hits: Set<URL> = []
+        let store = WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), catalogLoader: { url, refresh in
+            XCTAssertTrue(refresh)
+            XCTAssertTrue(hits.insert(url).inserted)
+            if url == bad { throw URLError(.timedOut) }
+            return [self.catalogEntry("Existing", version: "2", url: good),
+                    self.catalogEntry("New", version: "1", url: good)]
+        })
+
+        let done = await store.checkAll()
+        XCTAssertTrue(done)
+        XCTAssertEqual(hits, Set([good, bad]))
+        XCTAssertEqual(store.apps.first(where: { $0.id == old.id })?.latest?.tag, "2")
+        XCTAssertTrue(store.apps.contains(where: { $0.name == "New" }))
+        XCTAssertTrue(store.apps.contains(where: { $0.id == protected.id && $0.latest?.tag == "1" }))
+        XCTAssertFalse(store.apps.contains(where: { $0.inMyApps }))
+        XCTAssertEqual(store.checkProgress?.catalogTotal, 2)
+        XCTAssertEqual(store.checkProgress?.catalogsCompleted, 2)
+        XCTAssertEqual(store.checkProgress?.catalogsFailed, 1)
+    }
+
+    @MainActor
+    func testReopenedCheckResumesOnlyUnfinishedCatalogsAfterAppsFinish() async throws {
+        let defaults = try makeDefaults()
+        let doneURL = try XCTUnwrap(URL(string: "https://example.com/done.json"))
+        let nextURL = try XCTUnwrap(URL(string: "https://example.com/next.json"))
+        let done = catalogEntry("Done", version: "1", url: doneURL)
+        let next = catalogEntry("Next", version: "1", url: nextURL)
+        defaults.set(try JSONEncoder().encode([done, next]), forKey: "ipa-watch-v1")
+        defaults.set(false, forKey: "ipa-watch-periodic")
+        let checkpoint = WatchStore.CheckSession(orderedIDs: [], refresh: true, userInitiated: true,
+                                                 catalogURLs: [doneURL, nextURL], completedCatalogURLs: [doneURL])
+        defaults.set(try JSONEncoder().encode(checkpoint), forKey: "ipa-watch-check-session")
+        var hits: [URL] = []
+        let store = WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), catalogLoader: { url, _ in
+            hits.append(url)
+            return [self.catalogEntry("Next", version: "2", url: nextURL)]
+        })
+        XCTAssertTrue(store.checkProgress?.active == true)
+        let resumed = await store.resumeInterruptedCheckIfNeeded()
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(hits, [nextURL])
+        XCTAssertEqual(store.checkProgress?.catalogsCompleted, 2)
+        XCTAssertFalse(store.checkProgress?.active == true)
+        let resumedAgain = await store.resumeInterruptedCheckIfNeeded()
+        XCTAssertFalse(resumedAgain)
+    }
+
     @MainActor
     func testRepeatedPackageMetadataBenchmarkAcross25Records() async throws {
         let slow = try XCTUnwrap(URL(string: "https://slow.example.com/App.ipa"))

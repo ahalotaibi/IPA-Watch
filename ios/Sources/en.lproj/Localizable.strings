@@ -539,3 +539,6 @@
 
 "whats-new-134-appearance" = "Use your own photo as the background with light or dark glass. Aurora colors now recolor the whole theme.";
 "whats-new-134-actions" = "Open the theme chooser or add an app or source without shifting the Add page. Check All now shows clearer progress and completion.";
+
+"check-sources-progress" = "Refreshing sources: %d of %d";
+"check-sources-finished" = "Sources refreshed: %d of %d";

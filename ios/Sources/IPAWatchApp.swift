@@ -107,7 +107,7 @@ struct IPAWatchApp: App {
             return WatchStore(defaults: defaults)
         }
         #endif
-        return WatchStore()
+        return WatchStore(allowsContinuedCheck: true)
     }
 
     private static func launchDefaults() -> UserDefaults {
@@ -167,6 +167,15 @@ final class WatchAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         return true
     }
 
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == BackgroundIPADownloads.sessionIdentifier else {
+            completionHandler()
+            return
+        }
+        BackgroundIPADownloads.shared.receiveBackgroundEvents(completionHandler)
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
         let identifier = notification.request.identifier
@@ -209,6 +218,9 @@ final class WatchStore: ObservableObject {
         var checkedIDs: [String] = []
         var skippedIDs: [String] = []
         var active = true
+        var catalogTotal = 0
+        var catalogsCompleted = 0
+        var catalogsFailed = 0
     }
 
     /// A check queue that survives backgrounding and relaunches. Completed IDs
@@ -223,12 +235,23 @@ final class WatchStore: ObservableObject {
         var userInitiated: Bool? = nil
         var startedAt = Date()
         var finishedAt: Date?
+        // Optional for compatibility with queues persisted by earlier builds.
+        var catalogURLs: [URL]? = nil
+        var completedCatalogURLs: [URL]? = nil
+        var failedCatalogURLs: [URL]? = nil
+
+        var remainingCatalogURLs: [URL] {
+            let completed = Set(completedCatalogURLs ?? [])
+            return (catalogURLs ?? []).filter { !completed.contains($0) }
+        }
 
         var remainingIDs: [String] { orderedIDs.filter { !completedIDs.contains($0) } }
-        var isComplete: Bool { remainingIDs.isEmpty }
+        var isComplete: Bool { remainingIDs.isEmpty && remainingCatalogURLs.isEmpty }
         var progress: CheckProgress {
             CheckProgress(total: orderedIDs.count, completed: completedIDs.count,
-                          checkedIDs: checkedIDs, skippedIDs: skippedIDs, active: !isComplete)
+                          checkedIDs: checkedIDs, skippedIDs: skippedIDs, active: !isComplete,
+                          catalogTotal: catalogURLs?.count ?? 0, catalogsCompleted: completedCatalogURLs?.count ?? 0,
+                          catalogsFailed: failedCatalogURLs?.count ?? 0)
         }
     }
 
@@ -295,12 +318,15 @@ final class WatchStore: ObservableObject {
     private let client: ReleaseClient
     private let discovery: SourceDiscovery
     private let sources = SourceClient()
+    private let catalogLoader: (@MainActor (URL, Bool) async throws -> [TrackedApp])?
     private let websites: WebsiteClient
     private var anonymousReset: Date?
     private var retryTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
     private var isActive = false
     private let checkBackground: CheckBackgroundExecution
+    private let allowsContinuedCheck: Bool
+    private var continuedCheckID: UUID?
     private var backgroundCheckID: UIBackgroundTaskIdentifier = .invalid
     private var manualCheck: Task<Bool, Never>?
     private var lastPeriodic: Date?
@@ -315,7 +341,11 @@ final class WatchStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard, notificationDelivery: NotificationDelivery? = nil,
          releaseClient: ReleaseClient? = nil, checkBackground: CheckBackgroundExecution? = nil,
-         websiteClient: WebsiteClient? = nil) {
+         websiteClient: WebsiteClient? = nil,
+         catalogLoader: (@MainActor (URL, Bool) async throws -> [TrackedApp])? = nil,
+         allowsContinuedCheck: Bool = false) {
+        self.catalogLoader = catalogLoader
+        self.allowsContinuedCheck = allowsContinuedCheck && checkBackground == nil
         self.websites = websiteClient ?? WebsiteClient()
         self.checkBackground = checkBackground ?? .system
         self.defaults = defaults
@@ -1350,7 +1380,7 @@ final class WatchStore: ObservableObject {
         } catch { notice = "backup-invalid" }
     }
 
-    private func mergeSource(_ entries: [TrackedApp]) -> Int {
+    private func mergeSource(_ entries: [TrackedApp], refreshUntracked: Bool = false) -> Int {
         for entry in entries {
             // A catalog import may refresh its own copy, not relink a tracked
             // app or move an identically named app out of a different source.
@@ -1372,7 +1402,7 @@ final class WatchStore: ObservableObject {
             apps[index].catalogID = entry.catalogID ?? apps[index].catalogID
             apps[index].catalogLabel = entry.catalogLabel ?? apps[index].catalogLabel
             apps[index].sourceMissing = nil
-            if apps[index].latest == nil {
+            if apps[index].latest == nil || (refreshUntracked && !apps[index].inMyApps) {
                 apps[index].latest = entry.latest
             }
         }
@@ -1794,10 +1824,12 @@ final class WatchStore: ObservableObject {
         // restarted: completed apps are not requested again.
         if var session = checkSession, !session.isComplete {
             session.userInitiated = true
+            if session.catalogURLs == nil { session.catalogURLs = registeredCatalogURLs() }
             return await runCheckSession(session)
         } else {
             return await checkBatch(apps.filter(\.monitorsUpdates).map(\.id), refresh: true,
-                                    skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id), userInitiated: true)
+                                    skipped: apps.filter { $0.inMyApps && !$0.monitorsUpdates }.map(\.id), userInitiated: true,
+                                    catalogURLs: registeredCatalogURLs())
         }
     }
 
@@ -1850,9 +1882,17 @@ final class WatchStore: ObservableObject {
         return true
     }
 
+    private func registeredCatalogURLs() -> [URL] {
+        Array(Set(apps.compactMap { app -> URL? in
+            guard app.catalogGroup != nil, let url = app.sourceURL,
+                  publicURL(url.absoluteString) != nil else { return nil }
+            return url
+        })).sorted { $0.absoluteString < $1.absoluteString }
+    }
+
     @discardableResult
     private func checkBatch(_ ids: [String], refresh: Bool = false, skipped: [String] = [],
-                            userInitiated: Bool = false) async -> Bool {
+                            userInitiated: Bool = false, catalogURLs: [URL]? = nil) async -> Bool {
         guard !checkingAll, manualCheck == nil else { return false }
         // Never replace a queue that still has unfinished apps. New work is
         // appended so an interrupted resume keeps its place and completed apps
@@ -1864,10 +1904,13 @@ final class WatchStore: ObservableObject {
                 session.skippedIDs.append(id)
             }
             if refresh { session.refresh = true }
-            if userInitiated { session.userInitiated = true }
+            if userInitiated {
+                session.userInitiated = true
+                session.catalogURLs = session.catalogURLs ?? catalogURLs
+            }
             return await runCheckSession(session)
         }
-        if ids.isEmpty {
+        if ids.isEmpty && (catalogURLs ?? []).isEmpty {
             if refresh {
                 checkSession = nil
                 defaults.removeObject(forKey: checkSessionKey)
@@ -1876,7 +1919,7 @@ final class WatchStore: ObservableObject {
             return false
         }
         let session = CheckSession(orderedIDs: ids, skippedIDs: skipped, refresh: refresh,
-                                   userInitiated: userInitiated ? true : nil)
+                                   userInitiated: userInitiated ? true : nil, catalogURLs: catalogURLs)
         return await runCheckSession(session)
     }
 
@@ -1886,11 +1929,21 @@ final class WatchStore: ObservableObject {
         guard initial.userInitiated == true else { return await performCheckSession(initial) }
         let work = Task { await self.performCheckSession(initial) }
         manualCheck = work
+        if #available(iOS 26.0, *), allowsContinuedCheck {
+            continuedCheckID = ManualCheckContinuation.shared.begin { [weak self] in
+                self?.expireManualCheck()
+            }
+        }
         backgroundCheckID = checkBackground.begin { [weak self] in
             guard let self else { return }
-            self.manualCheck?.cancel()
-            if let checkpoint = self.checkSession { self.persist(checkpoint) }
-            self.endCheckBackgroundExecution()
+            // The modern scheduler may grant its assertion after the
+            // foreground check starts. The legacy lease bridges that handoff.
+            if #available(iOS 26.0, *), let id = self.continuedCheckID,
+               ManualCheckContinuation.shared.isRunning(id) {
+                self.endCheckBackgroundExecution()
+                return
+            }
+            self.expireManualCheck()
         }
         let completed = await withTaskCancellationHandler {
             await work.value
@@ -1898,12 +1951,22 @@ final class WatchStore: ObservableObject {
             work.cancel()
         }
         manualCheck = nil
+        if #available(iOS 26.0, *), let id = continuedCheckID {
+            ManualCheckContinuation.shared.finish(id, success: completed && !work.isCancelled)
+        }
+        continuedCheckID = nil
         endCheckBackgroundExecution()
         if !completed, work.isCancelled, isActive, !Task.isCancelled {
             // A foreground transition can arrive while expired work is still winding down.
             await resumeInterruptedCheckIfNeeded()
         }
         return completed
+    }
+
+    private func expireManualCheck() {
+        manualCheck?.cancel()
+        if let checkpoint = checkSession { persist(checkpoint) }
+        endCheckBackgroundExecution()
     }
 
     private func endCheckBackgroundExecution() {
@@ -1926,8 +1989,9 @@ final class WatchStore: ObservableObject {
             scheduleRetry()
         }
         let refresh = initial.refresh
-        let catalogBatch = CheckCatalogBatch { [sources] url in
-            try await sources.read(url, refresh: refresh)
+        let catalogBatch = CheckCatalogBatch { [sources, catalogLoader] url in
+            if let catalogLoader { return try await catalogLoader(url, refresh) }
+            return try await sources.read(url, refresh: refresh)
         }
         let packageBatch = CheckPackageBatch { [websites] asset in
             try await websites.verifyPackage(asset)
@@ -1949,6 +2013,17 @@ final class WatchStore: ObservableObject {
                     }
                 }
             }
+            // Tracked apps retain priority. Reuse their catalog fetches and
+            // refresh sources without tracked apps in bounded parallel waves.
+            for offset in stride(from: 0, to: initial.remainingCatalogURLs.count, by: 3) {
+                guard !Task.isCancelled else { break }
+                let catalogs = initial.remainingCatalogURLs.dropFirst(offset).prefix(3)
+                await withTaskGroup(of: Void.self) { group in
+                    for url in catalogs {
+                        group.addTaskUnlessCancelled { await self.refreshQueuedCatalog(url, batch: catalogBatch) }
+                    }
+                }
+            }
         } onCancel: {
             Task { @MainActor in
                 catalogBatch.cancel()
@@ -1956,6 +2031,29 @@ final class WatchStore: ObservableObject {
             }
         }
         return checkSession?.isComplete == true
+    }
+
+    private func refreshQueuedCatalog(_ url: URL, batch: CheckCatalogBatch) async {
+        guard !Task.isCancelled else { return }
+        var failed = false
+        if registeredCatalogURLs().contains(url) {
+            do {
+                let entries = try await batch.read(url)
+                guard !Task.isCancelled else { return }
+                if entries.isEmpty { failed = true }
+                else if registeredCatalogURLs().contains(url) {
+                    _ = mergeSource(entries, refreshUntracked: true)
+                    save()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true
+            }
+        }
+        guard var session = checkSession, session.remainingCatalogURLs.contains(url) else { return }
+        session.completedCatalogURLs = (session.completedCatalogURLs ?? []) + [url]
+        if failed { session.failedCatalogURLs = (session.failedCatalogURLs ?? []) + [url] }
+        persist(session)
     }
 
     private func finishQueuedCheck(_ id: String) {
@@ -1995,6 +2093,10 @@ final class WatchStore: ObservableObject {
             defaults.set(data, forKey: checkSessionKey)
         }
         checkProgress = session.progress
+        if #available(iOS 26.0, *), continuedCheckID != nil {
+            ManualCheckContinuation.shared.report(completed: session.completedIDs.count + (session.completedCatalogURLs?.count ?? 0),
+                                                  total: session.orderedIDs.count + (session.catalogURLs?.count ?? 0))
+        }
     }
 
     private func rememberCompletedCheck(_ session: CheckSession) {
