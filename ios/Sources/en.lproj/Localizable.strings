@@ -542,3 +542,13 @@
 
 "check-sources-progress" = "Refreshing sources: %d of %d";
 "check-sources-finished" = "Sources refreshed: %d of %d";
+
+"whats-new-beta-heading" = "New in this beta";
+"whats-new-beta-folders-title" = "Folders with counts";
+"whats-new-beta-folders-detail" = "Open folders in My Apps and Sources without leaving the list. See how many apps are inside before you open one.";
+"whats-new-beta-checks-title" = "Check All in the background";
+"whats-new-beta-checks-detail" = "Start a check, then switch apps. Check All checks your apps and refreshes sources, with matching progress in the app and Dynamic Island.";
+"whats-new-beta-downloads-title" = "Background IPA downloads";
+"whats-new-beta-downloads-detail" = "Start a download and switch apps. Come back to check its progress or open the finished file.";
+"whats-new-beta-speed-title" = "Less waiting at the end";
+"whats-new-beta-speed-detail" = "Source refreshes use free slots while the last app checks are still running.";

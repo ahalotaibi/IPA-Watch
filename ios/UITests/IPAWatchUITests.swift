@@ -1176,6 +1176,35 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testBetaWhatsNewShowsGroupedFeaturesInEnglishAndArabic() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for (language, locale) in [("en", "en_US"), ("ar", "ar_KW")] {
+            app.launchArguments = ["-AppleLanguages", "(" + language + ")",
+                                   "-AppleLocale", locale, "-ipa-watch-language", language,
+                                   "-ipa-watch-periodic", "NO"]
+            app.launch()
+            let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            let notes = app.buttons["ipa-watch-whats-new"]
+            reveal(notes, in: app)
+            notes.tap()
+            let folders = app.staticTexts["ipa-watch-whats-new-folders"]
+            XCTAssertTrue(folders.waitForExistence(timeout: 8))
+            if language == "en" { XCTAssertEqual(folders.label, "Folders with counts") }
+            else { XCTAssertNotEqual(folders.label, "Folders with counts") }
+            for feature in ["checks", "downloads", "speed"] {
+                reveal(app.staticTexts["ipa-watch-whats-new-" + feature], in: app)
+            }
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Whats-New-" + language
+            shot.lifetime = .keepAlways
+            add(shot)
+            app.terminate()
+        }
+    }
+
     func testPublic132AboutOmitsBuildAndShowsReleaseNotes() {
         continueAfterFailure = false
         let app = XCUIApplication()

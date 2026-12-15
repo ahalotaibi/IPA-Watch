@@ -520,16 +520,52 @@ struct WatchView: View {
         }
     }
 
+    private func whatsNewRow(_ feature: String, icon: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(themeAccent)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: WatchLanguage.text("whats-new-beta-" + feature + "-title"))
+                    .font(.headline)
+                    .accessibilityIdentifier("ipa-watch-whats-new-" + feature)
+                Text(verbatim: WatchLanguage.text("whats-new-beta-" + feature + "-detail"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
     private var lifecycleRoot: some View {
         updateRoot
         .sheet(isPresented: $presentingWhatsNew) {
             NavigationStack {
                 List {
-                    LabeledContent("app-version", value: appVersionDisplay)
-                    Text("whats-new-134-appearance")
-                    Text("whats-new-134-actions")
+                    Section {
+                        whatsNewRow("folders", icon: "folder")
+                        whatsNewRow("checks", icon: "arrow.triangle.2.circlepath")
+                        whatsNewRow("downloads", icon: "arrow.down.circle")
+                        whatsNewRow("speed", icon: "speedometer")
+                    } header: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: WatchLanguage.text("whats-new-beta-heading"))
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                            if !appVersionDisplay.isEmpty {
+                                Text(verbatim: appVersionDisplay).font(.subheadline)
+                            }
+                        }
+                        .textCase(nil)
+                    }
                 }
+                .listStyle(.insetGrouped)
                 .navigationTitle("whats-new")
+                .navigationBarTitleDisplayMode(.inline)
+                .tint(themeAccent)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("done") { presentingWhatsNew = false }

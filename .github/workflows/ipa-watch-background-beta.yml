@@ -30,6 +30,7 @@ jobs:
             -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcesFoldInlineWithoutTrackingInSystemAndAurora \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleEnglish \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testMyAppsFolderLifecycleArabic \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testBetaWhatsNewShowsGroupedFeaturesInEnglishAndArabic \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllKeepsProgressWhenLeavingAndReturning \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testCheckAllResumesFromFirstUnfinishedAfterRelaunch \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testLighthouseThemeRendersAcrossAllTabsAndPersistsAfterRelaunch \

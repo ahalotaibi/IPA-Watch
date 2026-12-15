@@ -545,3 +545,13 @@
 
 "check-sources-progress" = "تحديث المصادر: %d من %d";
 "check-sources-finished" = "المصادر التي تم تحديثها: %d من %d";
+
+"whats-new-beta-heading" = "الجديد في هالنسخة التجريبية";
+"whats-new-beta-folders-title" = "مجلدات مع عدّاد";
+"whats-new-beta-folders-detail" = "افتح المجلد داخل تطبيقاتي أو السورسات من نفس القائمة، وشوف عدد التطبيقات قبل لا تفتحه.";
+"whats-new-beta-checks-title" = "افحص الكل بالخلفية";
+"whats-new-beta-checks-detail" = "ابدأ الفحص وروح لتطبيق ثاني. يفحص التطبيقات ويحدّث السورسات، والتقدّم نفسه داخل التطبيق وبالجزيرة الديناميكية.";
+"whats-new-beta-downloads-title" = "تنزيل IPA بالخلفية";
+"whats-new-beta-downloads-detail" = "ابدأ التنزيل وروح لتطبيق ثاني. لما ترجع، تقدر تشوف التقدّم أو تفتح الملف الجاهز.";
+"whats-new-beta-speed-title" = "انتظار أقل بآخر الفحص";
+"whats-new-beta-speed-detail" = "السورسات تبدأ تتحدّث إذا فضى مكان، بدون ما تنتظر آخر تطبيق يخلص فحصه.";
