@@ -169,12 +169,8 @@ struct TrackedApp: Identifiable, Codable {
 
     func notificationVersionLabel(_ release: Release) -> String {
         let versions = releaseVersions(release)
-        let base = versions.base.map { parts in
-            (release.build ?? parts.build).map { parts.version + " (" + $0 + ")" } ?? parts.version
-        }
-        let tweak = versions.tweak.map { parts in
-            (release.tweakBuild ?? parts.build).map { parts.version + " (" + $0 + ")" } ?? parts.version
-        }
+        let base = versions.base?.version
+        let tweak = versions.tweak?.version
         let labels = [base, tweak].compactMap { $0 }
         return labels.isEmpty ? release.versionLabel : labels.joined(separator: " / ")
     }
@@ -359,7 +355,7 @@ struct VerifiedPackage: Codable {
     let version: String
     let build: String
     let assetURL: URL
-    var label: String { "\(version) (\(build))" }
+    var label: String { VersionParts(version)?.version ?? version }
 }
 
 struct Release: Codable {
@@ -396,12 +392,10 @@ struct Release: Codable {
     var manifestURL: URL? = nil
     var versionLabel: String {
         if let rolling {
-            let version = rolling.version ?? WatchLanguage.text("unknown-version")
-            return rolling.build.map { version + " (" + $0 + ")" } ?? version
+            return rolling.version.map { VersionParts($0)?.version ?? $0 }
+                ?? WatchLanguage.text("unknown-version")
         }
-        let parts = VersionParts(tag)
-        let version = parts?.version ?? tag
-        return (build ?? parts?.build).map { version + " (" + $0 + ")" } ?? version
+        return VersionParts(tag)?.version ?? tag
     }
 
     enum CodingKeys: String, CodingKey {

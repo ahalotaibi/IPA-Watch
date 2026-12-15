@@ -1107,23 +1107,20 @@ function render() {
     if (item.provider === 'source' && !item.sourceURL) details.append(element('small', t('sourceFile')));
     if (release) row.append(result);
     if (release) {
-      const versionLabel = (parts, build) => {
-        const value = build ?? parts?.build;
-        return parts ? parts.version + (value ? ' (' + value + ')' : '') : t('versionUnknown');
-      };
+      const versionLabel = parts => parts?.version ?? t('versionUnknown');
       const latest = element('p');
       if (isAppStoreURL(item.sourceURL)) {
         latest.append(t('officialStoreVersion') + ' ', element('bdi', release.tag));
       } else if (release.channel === 'nightly' && release.rolling) {
-        latest.append(t('latest') + ' ', element('bdi', versionLabel(versionParts(release.rolling.version), release.rolling.build)));
+        latest.append(t('latest') + ' ', element('bdi', versionLabel(versionParts(release.rolling.version))));
         if (release.rolling.commit) latest.append(' · ', element('bdi', release.rolling.commit.slice(0, 9)));
       } else if (tracksTweak(item, release)) {
         const { base, tweak } = releaseVersions(item, release);
-        latest.append(t('latestBase') + ' ', element('bdi', versionLabel(base, release.build)),
-          element('br'), t('latestTweak') + ' ', element('bdi', versionLabel(tweak, release.tweakBuild)));
+        latest.append(t('latestBase') + ' ', element('bdi', versionLabel(base)),
+          element('br'), t('latestTweak') + ' ', element('bdi', versionLabel(tweak)));
       } else {
         latest.append(t('latest') + ' ', element('bdi', versionParts(release.tag)
-          ? versionLabel(versionParts(release.tag), release.build) : release.tag));
+          ? versionLabel(versionParts(release.tag)) : release.tag));
       }
       latest.append(' · ', link(t(isAppStoreURL(item.sourceURL) ? 'openAppStore' : item.provider === 'website' ? 'websiteOpen' : 'open'), release.url));
       if (hasUpdate(item)) {
@@ -1514,8 +1511,7 @@ async function notifyUpdates(candidates = items) {
       const release = visibleRelease(item);
       const { base, tweak } = releaseVersions(item, release);
       const installed = [item.installed, item.installedTweak].filter(Boolean).join(' / ') || t('versionUnknown');
-      const label = (parts, build) => parts ? parts.version + ((build ?? parts.build) ? ' (' + (build ?? parts.build) + ')' : '') : '';
-      const latest = [label(base, release.build), label(tweak, release.tweakBuild)].filter(Boolean).join(' / ');
+      const latest = [base?.version, tweak?.version].filter(Boolean).join(' / ');
       const icon = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.icon ?? '') ? item.icon :
         publicURL(item.iconURL) ?? new URL('./icon-192.png', location.href).href;
       const submit = async () => {

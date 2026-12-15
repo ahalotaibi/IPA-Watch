@@ -3948,7 +3948,7 @@ struct WatchView: View {
             if app.hasUpdate {
                 let versions = app.releaseVersions(release)
                 let latest = [versions.base?.version, versions.tweak?.version].compactMap { $0 }.joined(separator: " / ")
-                let current = app.installedBuild.map { app.installedVersionLabel + " (" + $0 + ")" } ?? app.installedVersionLabel
+                let current = app.installedVersionLabel
                 let next = release.verifiedPackage?.label ?? (latest.isEmpty ? release.tag : latest)
                 let pair = "\u{2066}" + current + " → " + next + "\u{2069}"
                 return Text("update") + Text(" ") + Text(pair)
@@ -4603,10 +4603,6 @@ struct WatchView: View {
         }
     }
 
-    private func versionLabel(_ parts: VersionParts, build: String?) -> String {
-        (build ?? parts.build).map { parts.version + " (" + $0 + ")" } ?? parts.version
-    }
-
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
         Text(LocalizedStringKey(store.errors[app.id] ?? (app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue))).fontWeight(.semibold)
@@ -4621,8 +4617,8 @@ struct WatchView: View {
             }
         } else if app.tracksTweak {
             let parts = app.releaseVersions(release)
-            let base = parts.base.map { versionLabel($0, build: release.build) }
-            let tweak = parts.tweak.map { versionLabel($0, build: release.tweakBuild) }
+            let base = parts.base?.version
+            let tweak = parts.tweak?.version
             LabeledContent("base-latest", value: base ?? WatchLanguage.text("unknown-version"))
             LabeledContent("tweak-latest", value: tweak ?? WatchLanguage.text("unknown-version"))
         } else {
@@ -5401,11 +5397,10 @@ private struct InstalledVersionEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             Button(action: edit, label: {
                 let version = app.installedVersionLabel
-                let build = app.tracksTweak ? app.installedTweakBuild : app.installedBuild
                 VStack(alignment: .leading, spacing: 4) {
                     Text("edit")
                     if !version.isEmpty {
-                        Text(build.map { version + " (" + $0 + ")" } ?? version)
+                        Text(verbatim: version)
                             .foregroundStyle(.primary)
                     } else {
                         Text(LocalizedStringKey(app.isInstalled ? "installed-unknown" : "installed-version-help"))

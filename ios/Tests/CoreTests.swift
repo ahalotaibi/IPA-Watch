@@ -4,6 +4,27 @@ import UIKit
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testBuildNumbersStayInternalAndResetAcrossReleaseVersions() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/"))
+        let next = Release(tag: "1.3.5 (1)", url: url, assets: [], build: "1")
+        let old = TrackedApp(repo: "", installed: "1.3.4 (95)", latest: next,
+                             provider: .website, sourceURL: url)
+        XCTAssertEqual(next.versionLabel, "1.3.5")
+        XCTAssertEqual(old.notificationVersionLabel(next), "1.3.5")
+        XCTAssertEqual(old.comparison(with: next), .update)
+
+        var current = old
+        current.installed = "1.3.5"
+        current.installedBuild = "1"
+        XCTAssertEqual(current.comparison(with: next), .current)
+        let nextBuild = Release(tag: "1.3.5", url: url, assets: [], build: "2")
+        XCTAssertEqual(current.comparison(with: nextBuild), .update)
+        XCTAssertEqual(nextBuild.versionLabel, "1.3.5")
+        let verified = VerifiedPackage(bundleID: "org.ipawatch.app", version: "1.3.5", build: "1", assetURL: url)
+        XCTAssertEqual(verified.label, "1.3.5")
+        XCTAssertEqual(verified.build, "1")
+    }
+
     @MainActor
     func testMatchingVersionWithoutBuildIsInformational() throws {
         let suite = "ipawatch-build-info-" + UUID().uuidString
@@ -672,7 +693,7 @@ extension CoreTests {
         XCTAssertEqual(store.apps.first?.installed, "1.3.5")
         let prompt = try XCTUnwrap(store.takePendingInstall())
         XCTAssertNil(store.takePendingInstall())
-        XCTAssertEqual(prompt.label, "1.3.6c (1)")
+        XCTAssertEqual(prompt.label, "1.3.6c")
         store.markInstalled(prompt.appID, version: prompt.version)
         XCTAssertEqual(store.apps.first?.installed, "1.3.6c")
         XCTAssertEqual(store.apps.first?.comparison(with: latest), .current)
