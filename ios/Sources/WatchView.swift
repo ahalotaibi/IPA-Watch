@@ -338,7 +338,8 @@ struct WatchView: View {
     @State private var discoveryBundle = ""
     @State private var openUpdateSources: Set<String> = []
     @State private var catalogSearch: [String: String] = [:]
-    @State private var openSystemCatalogs: Set<String> = []
+    @State private var openCatalogs: Set<String> = []
+    @State private var localCatalogExpanded = false
     @State private var page = Page.apps
     @State private var repo = ""
     @State private var installed = ""
@@ -629,6 +630,7 @@ struct WatchView: View {
             versionEditOrder = []
         }
         .onChange(of: appList) { _ in versionEditOrder = [] }
+        .onChange(of: search) { _ in closedAppFoldersDuringSearch.removeAll() }
         .onReceive(store.$updateDestination) { id in
             guard let id, let app = store.apps.first(where: { $0.id == id }) else { return }
             focusedUpdate = id
@@ -895,6 +897,7 @@ struct WatchView: View {
     @State private var openFolderGroups: Set<String> = []
     @State private var closedFolderSearchGroups: Set<String> = []
     @State private var openAppFolders: Set<UUID> = []
+    @State private var closedAppFoldersDuringSearch: Set<UUID> = []
     @State private var folderActionsID: UUID?
     @State private var folderRenameOnly = false
     @State private var editingAppFolder: UUID?
@@ -3410,48 +3413,79 @@ struct WatchView: View {
         return versionEditOrder.compactMap { byID[$0] } + preferred.filter { !retained.contains($0.id) }
     }
 
+    private func folderDisclosureLabel(
+        _ title: Text, icon: String, count: Int, expanded: Bool, systemSource: Bool = false
+    ) -> some View {
+        HStack(spacing: 10) {
+            if systemSource {
+                Image(systemName: icon)
+                    .foregroundStyle(Color(red: 0.27, green: 0.64, blue: 0.93).gradient)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: icon)
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
+            title.lineLimit(1)
+            Spacer(minLength: 8)
+            Text(count.formatted())
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            // SF Symbols mirrors the forward glyph in RTL. Swap the glyph
+            // in Reduce Motion instead of rotating it.
+            Image(systemName: expanded && reduceMotion ? "chevron.down" : "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .rotationEffect(.degrees(expanded && !reduceMotion ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var folderDisclosureAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.20)
+    }
+
     @ViewBuilder
     private func catalogFolders(_ matching: [TrackedApp]) -> some View {
         let entries = matching.filter { $0.catalogGroup != nil }
         let groups = Dictionary(grouping: entries, by: { $0.catalogGroup ?? "" })
         let local = matching.filter { $0.kind == .ipa && !$0.inMyApps }
+        let counts = store.apps.reduce(into: [String: Int]()) { counts, app in
+            if let group = app.catalogGroup { counts[group, default: 0] += 1 }
+        }
         ForEach(groups.keys.sorted(), id: \.self) { key in
             let apps = groups[key] ?? []
             let name = apps.first?.catalogTitle ?? ""
-            if theme == .system {
-                let expanded = openSystemCatalogs.contains(key)
-                DisclosureGroup(isExpanded: Binding(get: { openSystemCatalogs.contains(key) }, set: { open in
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.74)) {
-                        if open { openSystemCatalogs.insert(key) } else { openSystemCatalogs.remove(key) }
-                    }
-                })) {
-                    catalogFolderContents(apps, key: key)
-                } label: {
-                    Label {
-                        Text(name)
-                    } icon: {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(Color(red: 0.27, green: 0.64, blue: 0.93).gradient)
-                            .scaleEffect(expanded && !reduceMotion ? 1.12 : 1)
-                            .rotationEffect(.degrees(expanded && !reduceMotion ? -7 : 0))
-                            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.68), value: expanded)
-                    }
+            let expanded = openCatalogs.contains(key)
+            Button {
+                withAnimation(folderDisclosureAnimation) {
+                    if expanded { openCatalogs.remove(key) } else { openCatalogs.insert(key) }
                 }
-            } else {
-                DisclosureGroup {
-                    catalogFolderContents(apps, key: key)
-                } label: {
-                    Label(name, systemImage: "folder")
-                }
+            } label: {
+                folderDisclosureLabel(Text(name), icon: theme == .system ? "folder.fill" : "folder",
+                                      count: counts[key] ?? apps.count, expanded: expanded, systemSource: theme == .system)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("ipa-watch-source-folder-toggle-" + key)
+            .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
+            if expanded {
+                catalogFolderContents(apps, key: key)
             }
         }
         if !local.isEmpty {
-            DisclosureGroup {
-                catalogSearchResults(local, key: "local-ipa")
+            Button {
+                withAnimation(folderDisclosureAnimation) { localCatalogExpanded.toggle() }
             } label: {
-                Label("local-catalog", systemImage: "tray.and.arrow.down")
-                    .font(.title3.weight(.semibold))
+                folderDisclosureLabel(Text("local-catalog"), icon: "tray.and.arrow.down",
+                                      count: store.apps.filter { $0.kind == .ipa && !$0.inMyApps }.count,
+                                      expanded: localCatalogExpanded)
             }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("ipa-watch-local-source-folder-toggle")
+            .accessibilityValue(Text(LocalizedStringKey(localCatalogExpanded ? "source-options-expanded" : "source-options-collapsed")))
+            if localCatalogExpanded { catalogSearchResults(local, key: "local-ipa") }
         }
         if groups.isEmpty && local.isEmpty {
             Text("empty-sources").foregroundStyle(.secondary)
@@ -3505,7 +3539,9 @@ struct WatchView: View {
             if app.inMyApps {
                 Text("tracked-app").font(.caption).foregroundStyle(.secondary)
             } else {
-                Button("track-app") { store.trackApp(app.id) }.buttonStyle(.borderless)
+                Button("track-app") { store.trackApp(app.id) }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-catalog-track-" + app.id)
             }
         }.padding(.vertical, 6)
     }
@@ -3722,30 +3758,23 @@ struct WatchView: View {
     }
 
     private func appFolderRow(_ folder: MyAppFolder, members: [TrackedApp], missingCount: Int = 0) -> some View {
-        let expanded = !search.isEmpty || openAppFolders.contains(folder.id)
+        let searching = !search.isEmpty
+        let expanded = searching ? !closedAppFoldersDuringSearch.contains(folder.id) : openAppFolders.contains(folder.id)
         let count = store.apps.lazy.filter { $0.inMyApps && folder.appIDs.contains($0.id) }.count
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                // The folder card follows the Add page: tapping the header folds
-                // its apps open in place instead of pushing a new screen.
                 Button {
-                    if openAppFolders.contains(folder.id) {
-                        openAppFolders.remove(folder.id)
-                    } else {
-                        openAppFolders.insert(folder.id)
+                    withAnimation(folderDisclosureAnimation) {
+                        if searching {
+                            if expanded { closedAppFoldersDuringSearch.insert(folder.id) }
+                            else { closedAppFoldersDuringSearch.remove(folder.id) }
+                        } else {
+                            if expanded { openAppFolders.remove(folder.id) }
+                            else { openAppFolders.insert(folder.id) }
+                        }
                     }
                 } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "folder.fill").foregroundStyle(.tint)
-                        Text(folder.name).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(count.formatted()).font(.caption).foregroundStyle(.secondary)
-                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
+                    folderDisclosureLabel(Text(folder.name), icon: "folder.fill", count: count, expanded: expanded)
                 }
                 .accessibilityIdentifier("ipa-watch-folder-toggle-" + folder.name)
                 .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))

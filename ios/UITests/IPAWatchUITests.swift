@@ -1888,6 +1888,39 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ipa-watch-close-document-picker"].waitForExistence(timeout: 12))
     }
 
+    func testSourcesFoldInlineWithoutTrackingInSystemAndAurora() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for theme in ["system", "aurora"] {
+            app.launchArguments = ["--test-inline-catalog", UUID().uuidString, "--test-reset-folders",
+                                   "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                                   "-ipa-watch-language", "en", "-ipa-watch-theme", theme]
+            app.launch()
+
+            let sources = app.buttons["ipa-watch-glass-sources"]
+            let myApps = app.buttons["ipa-watch-glass-my-apps"]
+            reveal(sources, in: app)
+            sources.tap()
+            let folder = app.buttons["ipa-watch-source-folder-toggle-inline-catalog"]
+            let first = app.staticTexts["Catalog Example 1"]
+            let track = app.buttons["ipa-watch-catalog-track-inline-catalog-1"]
+            XCTAssertTrue(folder.waitForExistence(timeout: 8), theme)
+            XCTAssertTrue(folder.label.contains("2") || folder.staticTexts["2"].exists, theme)
+            XCTAssertFalse(first.exists, theme)
+            folder.tap()
+            XCTAssertTrue(first.waitForExistence(timeout: 8), theme)
+            XCTAssertTrue(track.exists, theme)
+            reveal(folder, in: app, swipeTowardsTop: true)
+            folder.tap()
+            let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: first)
+            XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed, theme)
+            reveal(myApps, in: app, swipeTowardsTop: true)
+            myApps.tap()
+            XCTAssertFalse(first.exists, theme + ": browsing must not track")
+            app.terminate()
+        }
+    }
+
     func testSourcesAddSourceReportsFormatErrorsWithoutSaving() {
         continueAfterFailure = false
         let app = XCUIApplication()

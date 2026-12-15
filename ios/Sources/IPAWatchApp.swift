@@ -11,6 +11,19 @@ struct IPAWatchApp: App {
     @MainActor
     private static func makeStore() -> WatchStore {
         #if DEBUG
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-inline-catalog"),
+           ProcessInfo.processInfo.arguments.indices.contains(index + 1),
+           let defaults = UserDefaults(suiteName: "org.ipawatch.test-inline-catalog." + ProcessInfo.processInfo.arguments[index + 1]) {
+            let source = URL(string: "https://example.org/inline-catalog.json")!
+            let apps = (1...2).map { number in
+                TrackedApp(repo: "", installed: "", latest: nil, key: "inline-catalog-\(number)",
+                           provider: .source, name: "Catalog Example \(number)", bundleId: "org.ipawatch.example\(number)",
+                           sourceURL: source, monitorUpdates: false, catalogID: "inline-catalog", catalogLabel: "Example Source")
+            }
+            defaults.set(try? JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
+            defaults.set(false, forKey: "ipa-watch-periodic")
+            return WatchStore(defaults: defaults)
+        }
         if ProcessInfo.processInfo.arguments.contains("--test-reset-folders") {
             UserDefaults.standard.removeObject(forKey: "ipa-watch-app-folders")
         }
