@@ -561,14 +561,19 @@ final class IPAWatchUITests: XCTestCase {
         lighthouse.tap()
         // Verify theme is applied on Settings screen
         assertLighthouseBackground(app, name: "Lighthouse-Settings")
-        let accentPicker = app.descendants(matching: .any)["ipa-watch-lighthouse-accent-picker"].firstMatch
-        XCTAssertTrue(accentPicker.waitForExistence(timeout: 5))
-        accentPicker.tap()
-        let blue = app.buttons["Light blue"].firstMatch
-        XCTAssertTrue(blue.waitForExistence(timeout: 5))
+        let blue = app.buttons["ipa-watch-liquid-value-blue"].firstMatch
+        func revealLighthouseAccent() {
+            // The current chooser keeps the details inline when you pick Lighthouse,
+            // and collapses them after choosing an accent. The container isn't a picker.
+            if !blue.exists { picker.tap() }
+            XCTAssertTrue(blue.waitForExistence(timeout: 8))
+            for _ in 0..<4 where !blue.isHittable { app.swipeUp() }
+            XCTAssertTrue(blue.isHittable)
+        }
+        revealLighthouseAccent()
         blue.tap()
-        let blueSelected = NSPredicate(format: "value == %@ OR label CONTAINS %@", "Light blue", "Light blue")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: blueSelected, object: accentPicker)], timeout: 5), .completed)
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: blue)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 8), .completed)
         assertLighthouseBackground(app, name: "Lighthouse-Settings-Blue")
         // Navigate to all tabs and verify background persists
         let appsTab = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
@@ -604,12 +609,9 @@ final class IPAWatchUITests: XCTestCase {
         // Verify picker still shows Lighthouse
         settings.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        XCTAssertTrue(accentPicker.waitForExistence(timeout: 5))
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: blueSelected, object: accentPicker)], timeout: 5), .completed)
-        picker.tap()
-        let lighthouseSelected = app.buttons["Lighthouse"].firstMatch
-        XCTAssertTrue(lighthouseSelected.waitForExistence(timeout: 5))
-        // In a real picker, the selected item would be marked; here we just verify it's present
+        XCTAssertEqual(picker.value as? String, "Lighthouse")
+        revealLighthouseAccent()
+        XCTAssertTrue(blue.isSelected, "Light blue must remain selected after a cold relaunch.")
     }
 
     func testLighthouseMotionStartsAndResumesWithoutChangingTheme() {
