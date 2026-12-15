@@ -590,7 +590,14 @@ final class IPAWatchUITests: XCTestCase {
 
         for cycle in 1...2 {
             XCUIDevice.shared.press(.home)
-            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+            let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                switch app.state {
+                case .runningBackground, .runningBackgroundSuspended: return true
+                default: return false
+                }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 12), .completed,
+                           "The app must remain in the background before checking its returning animation.")
             app.activate()
             XCTAssertTrue(addTab.waitForExistence(timeout: 10))
             assertLighthouseMoves(app, context: "after returning from the Home Screen (cycle \(cycle))")
