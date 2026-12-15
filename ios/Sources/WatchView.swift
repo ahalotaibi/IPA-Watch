@@ -523,9 +523,10 @@ struct WatchView: View {
     private func whatsNewRow(_ feature: String, icon: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
-                .font(.title3)
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(themeAccent)
-                .frame(width: 28)
+                .frame(width: 36, height: 36)
+                .background(themeAccent.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: WatchLanguage.text("whats-new-beta-" + feature + "-title"))
