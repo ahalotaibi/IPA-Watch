@@ -4275,9 +4275,13 @@ struct WatchView: View {
                         field = nil
                         Task { await store.check(app.id) }
                     }
+                    // Automatic List buttons can share the containing row's tap.
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-details-check")
                     .disabled(store.pending.contains(app.id))
                 }
                 Button("remove-from-my-apps", role: .destructive) { removeFromMyApps(app) }
+                    .buttonStyle(.borderless)
                     .disabled(store.pending.contains(app.id))
                     .accessibilityIdentifier("ipa-watch-details-remove")
             }

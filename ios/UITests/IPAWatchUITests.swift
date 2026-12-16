@@ -1556,6 +1556,26 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["SideStore"].waitForExistence(timeout: 8))
     }
 
+    func testManageCheckDoesNotRemoveAppFromMyApps() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launch()
+
+        let details = app.buttons["App details"].firstMatch
+        reveal(details, in: app)
+        details.tap()
+        let manage = app.buttons["ipa-watch-details-manage"]
+        reveal(manage, in: app)
+        manage.tap()
+        let check = app.buttons["ipa-watch-details-check"]
+        reveal(check, in: app)
+        XCTAssertTrue(app.buttons["ipa-watch-details-remove"].exists)
+        check.tap()
+        XCTAssertTrue(app.staticTexts["Version Test"].exists, "Check must keep the tracked app in My Apps")
+        XCTAssertTrue(app.buttons["ipa-watch-details-remove"].exists, "Check must not invoke Remove")
+    }
+
     func testInstalledVersionEditorEnglish() { assertInstalledVersionEditor(language: "en") }
 
     func testInstalledVersionEditorArabic() { assertInstalledVersionEditor(language: "ar") }
