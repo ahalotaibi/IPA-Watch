@@ -646,6 +646,38 @@ final class WatchStore: ObservableObject {
         }
     }
 
+    // Only inspect packages advertised by the app's existing sources. Never
+    // assume a remote build is the installed build or change tracking here.
+    func discoverInstalledVersionChoices(_ id: String) async -> [InstalledVersionChoice] {
+        guard let app = apps.first(where: { $0.id == id }),
+              let expected = app.bundleId ?? app.importedBundleId ?? app.release?.verifiedPackage?.bundleID,
+              !app.isAppStoreSource else { return [] }
+        let releases = [app.feed, app.latest].compactMap { $0 }
+        let verified = releases.compactMap(\.verifiedPackage)
+        let assets = releases.flatMap(\.assets) + (app.websiteAsset.map { [$0] } ?? [])
+        var seenURLs = Set<URL>()
+        var seenVersions = Set<String>()
+        var choices: [InstalledVersionChoice] = []
+        let advertised = assets.filter { isAppIPA($0.name) && publicURL($0.url.absoluteString) != nil }
+        let cached = verified.map { package in
+            Release.Asset(name: package.assetURL.lastPathComponent, url: package.assetURL)
+        }.filter { publicURL($0.url.absoluteString) != nil }
+        for asset in (cached + advertised).filter({ seenURLs.insert($0.url).inserted }).prefix(6) {
+            guard !Task.isCancelled else { return [] }
+            let package: VerifiedPackage?
+            if let known = verified.first(where: { $0.assetURL == asset.url }) {
+                package = known
+            } else {
+                package = try? await websites.verifyPackage(asset)
+            }
+            guard let package, let choice = InstalledVersionChoice(package: package, expectedBundle: expected,
+                                                                    assetName: asset.name),
+                  seenVersions.insert(choice.id).inserted else { continue }
+            choices.append(choice)
+        }
+        return choices
+    }
+
     func verifyInstallPackage(_ asset: Release.Asset, for id: String) async -> VerifiedPackage? {
         guard let app = apps.first(where: { $0.id == id }),
               let metadata = try? await websites.verifyPackage(asset),

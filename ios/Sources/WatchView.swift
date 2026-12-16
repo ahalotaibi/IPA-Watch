@@ -321,6 +321,7 @@ struct WatchView: View {
     @State private var aiSearchMessage: String?
     @State private var discoveryBundle = ""
     @State private var openUpdateSources: Set<String> = []
+    @State private var openAppDetailSections: Set<String> = []
     @State private var catalogSearch: [String: String] = [:]
     @State private var openCatalogs: Set<String> = []
     @State private var localCatalogExpanded = false
@@ -366,6 +367,8 @@ struct WatchView: View {
     @State private var presentingSelfUpdate = false
     @State private var presentingWhatsNew = false
     @State private var showingAdvancedSettings = false
+    @State private var showingNotificationSettings = false
+    @State private var showingLibrarySettings = false
     @AppStorage(OpenRouterSearch.enabledKey) private var usePersonalAIKey = false
     @AppStorage(PersonalAIProvider.preference) private var personalAIProvider: PersonalAIProvider = .openRouter
     @AppStorage(PersonalAIProvider.groqModelPreference) private var groqModel = "openai/gpt-oss-20b"
@@ -464,6 +467,16 @@ struct WatchView: View {
 
     private var themedRoot: some View {
         tabRoot
+        .onChange(of: page) { next in
+            if next != .settings {
+                showingNotificationSettings = false
+                showingLibrarySettings = false
+            }
+            if next != .add {
+                openSuggestedGroups.remove("suggested-featured")
+                if selectedSuggestedGroup == "suggested-featured" { selectedSuggestedGroup = nil }
+            }
+        }
         .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
             // Keep folder membership for any saved record, even if it is temporarily
             // missing a source or excluded from a filtered view. Only explicit app
@@ -546,10 +559,14 @@ struct WatchView: View {
             NavigationStack {
                 List {
                     Section {
-                        whatsNewRow("folders", icon: "folder")
-                        whatsNewRow("checks", icon: "arrow.triangle.2.circlepath")
-                        whatsNewRow("downloads", icon: "arrow.down.circle")
-                        whatsNewRow("speed", icon: "speedometer")
+                        Label {
+                            Text(verbatim: WatchLanguage.text("whats-new-general-improvements"))
+                                .accessibilityIdentifier("ipa-watch-whats-new-general-improvements")
+                        } icon: {
+                            Image(systemName: "wrench.and.screwdriver")
+                                .foregroundStyle(themeAccent)
+                                .accessibilityHidden(true)
+                        }
                     } header: {
                         let version = appVersionDisplay
                         Text(verbatim: version.isEmpty
@@ -826,6 +843,8 @@ struct WatchView: View {
             InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
                                  save: { version, build, tweak, tweakBuild in
                 saveVersion(draft.appID, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+            }, discover: {
+                await store.discoverInstalledVersionChoices(draft.appID)
             }) {
                 savedVersionID = draft.appID
             }
@@ -1153,7 +1172,7 @@ struct WatchView: View {
         return route
     }
     @State private var selectedSuggestedGroup: String?
-    @State private var openSuggestedGroups: Set<String> = ["suggested-featured"]
+    @State private var openSuggestedGroups: Set<String> = []
     @State private var closedSuggestedSearchGroups: Set<String> = []
     @State private var suggestedVersion = ""
     @State private var showSuggestedVersion = false
@@ -1208,6 +1227,7 @@ struct WatchView: View {
     ]
 
     private let featuredNames = ["KeyReach", "Andarium", "TubeHaus"]
+    private let addFeaturedNames = ["KeyReach", "SideStore", "LiveContainer", "Feather", "Stremio", "Andarium", "TubeHaus"]
 
     private let suggestedGroups = [
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent"]),
@@ -1223,9 +1243,8 @@ struct WatchView: View {
             let (name, bundle, _) = suggestedApps[index]
             return query.isEmpty || matchesAppSearch(query, fields: [name, bundle])
         }
-        let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
+        let featured = addFeaturedNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
         let filtering = selectedSuggestedGroup != nil
-        let categorized = query.isEmpty && !filtering ? matches.filter { !featured.contains($0) } : matches
         let visible: [Int]
         if selectedSuggestedGroup == "suggested-featured" {
             visible = featured.filter { matches.contains($0) }
@@ -1262,7 +1281,7 @@ struct WatchView: View {
             }
             ForEach(suggestedGroups.indices, id: \.self) { groupIndex in
                 let (title, names) = suggestedGroups[groupIndex]
-                let entries = categorized.filter { names.contains(suggestedApps[$0].0) }
+                let entries = matches.filter { names.contains(suggestedApps[$0].0) }
                 if !filtering && !entries.isEmpty {
                     suggestedDisclosure(title, entries: entries, searching: filtering || !query.isEmpty)
                 }
@@ -2014,6 +2033,27 @@ struct WatchView: View {
         }
     }
 
+    private func settingsDisclosureRow(_ title: LocalizedStringKey, expanded: Binding<Bool>,
+                                       identifier: String) -> some View {
+        Button {
+            expanded.wrappedValue.toggle()
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityValue(Text(LocalizedStringKey(expanded.wrappedValue
+            ? "source-options-expanded" : "source-options-collapsed")))
+    }
+
     private var settingsListContent: AnyView {
         let list = List {
             settingsAppearanceSection
@@ -2027,24 +2067,29 @@ struct WatchView: View {
                 }.listRowBackground(settingsRowBackdrop)
             }
             #endif
-            Section("library-settings") {
-                Picker("preferred-signer", selection: $signer) {
-                    Text("ask-each-time").tag("")
-                    ForEach(SigningInstaller.allCases, id: \.self) { installer in
-                        Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+            Section {
+                settingsDisclosureRow("library-settings", expanded: $showingLibrarySettings,
+                                      identifier: "ipa-watch-settings-library")
+                if showingLibrarySettings {
+                    Picker("preferred-signer", selection: $signer) {
+                        Text("ask-each-time").tag("")
+                        ForEach(SigningInstaller.allCases, id: \.self) { installer in
+                            Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+                        }
                     }
-                }
-                Button("backup-export") {
-                    if let data = try? store.backup() {
-                        backupDocument = WatchBackup(data: data)
-                        exportingBackup = true
+                    Button("backup-export") {
+                        if let data = try? store.backup() {
+                            backupDocument = WatchBackup(data: data)
+                            exportingBackup = true
+                        }
                     }
+                    .accessibilityIdentifier("ipa-watch-backup-export")
+                    Button("backup-restore") { presentation = .importFiles(.backup) }
+                    Button("reset-my-apps", role: .destructive) { confirmingTrackedReset = true }
+                        .disabled(store.checkingAll || !store.pending.isEmpty || store.importing ||
+                                  !store.apps.contains(where: \.inMyApps))
+                    if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
                 }
-                Button("backup-restore") { presentation = .importFiles(.backup) }
-                Button("reset-my-apps", role: .destructive) { confirmingTrackedReset = true }
-                    .disabled(store.checkingAll || !store.pending.isEmpty || store.importing ||
-                              !store.apps.contains(where: \.inMyApps))
-                if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
             }.listRowBackground(settingsRowBackdrop)
             personalAISection.listRowBackground(settingsRowBackdrop)
             Button {
@@ -2883,42 +2928,46 @@ struct WatchView: View {
     }
 
     private var notificationSection: some View {
-        Section("notification-settings") {
-            Toggle("notifications", isOn: Binding(get: { store.notifications }, set: { enabled in
-                Task { await store.setNotifications(enabled) }
-            }))
-            .disabled(store.notificationActionInProgress)
-            .accessibilityIdentifier("ipa-watch-enable-notifications")
-            Text(LocalizedStringKey(store.notificationAccess.summaryKey))
-                .font(.subheadline).foregroundStyle(.secondary)
-                .accessibilityIdentifier("ipa-watch-notification-permission")
-            Toggle("home-screen-badge", isOn: Binding(
-                get: { store.homeScreenBadge }, set: { store.setHomeScreenBadge($0) }
-            ))
-            .accessibilityIdentifier("ipa-watch-enable-home-screen-badge")
-            Text(LocalizedStringKey(store.homeScreenBadge && store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
-                .font(.subheadline).foregroundStyle(.secondary)
-                .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
-                .accessibilityIdentifier("ipa-watch-system-badge")
-            Button("test-notification") { Task { await store.testNotification() } }
-                .accessibilityIdentifier("ipa-watch-test-notification")
+        Section {
+            settingsDisclosureRow("notification-settings", expanded: $showingNotificationSettings,
+                                  identifier: "ipa-watch-settings-notifications")
+            if showingNotificationSettings {
+                Toggle("notifications", isOn: Binding(get: { store.notifications }, set: { enabled in
+                    Task { await store.setNotifications(enabled) }
+                }))
                 .disabled(store.notificationActionInProgress)
-            if let status = store.testNotificationStatus {
-                Text(LocalizedStringKey(status)).font(.subheadline).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("ipa-watch-test-status")
-            }
-            if let name = store.deliveredUpdateName {
-                Text("Update alert sent for \(name)").font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("ipa-watch-delivered-update")
-            }
-            if store.notificationAccess.authorization != .notDetermined,
-               !store.notificationAccess.alerts || !store.notificationAccess.canBadge {
-                Button("open-notification-settings") {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                .accessibilityIdentifier("ipa-watch-enable-notifications")
+                Text(LocalizedStringKey(store.notificationAccess.summaryKey))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-notification-permission")
+                Toggle("home-screen-badge", isOn: Binding(
+                    get: { store.homeScreenBadge }, set: { store.setHomeScreenBadge($0) }
+                ))
+                .accessibilityIdentifier("ipa-watch-enable-home-screen-badge")
+                Text(LocalizedStringKey(store.homeScreenBadge && store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
+                    .accessibilityIdentifier("ipa-watch-system-badge")
+                Button("test-notification") { Task { await store.testNotification() } }
+                    .accessibilityIdentifier("ipa-watch-test-notification")
+                    .disabled(store.notificationActionInProgress)
+                if let status = store.testNotificationStatus {
+                    Text(LocalizedStringKey(status)).font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-test-status")
                 }
+                if let name = store.deliveredUpdateName {
+                    Text("Update alert sent for \(name)").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-delivered-update")
+                }
+                if store.notificationAccess.authorization != .notDetermined,
+                   !store.notificationAccess.alerts || !store.notificationAccess.canBadge {
+                    Button("open-notification-settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                }
+                Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
+                Text("background-check-help").font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
-            Text("background-check-help").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -2966,7 +3015,12 @@ struct WatchView: View {
                     store.apps.first { $0.id == id && !progress.checkedIDs.contains(id) }
                 }
                 Text("Successful checks: \(successful.count)")
-                Text("Up to date: \(successful.filter { app in app.release.map { app.comparison(with: $0) == .current } == true }.count)")
+                let upToDate = successful.filter { app in
+                    guard let release = app.release else { return false }
+                    let status = app.comparison(with: release)
+                    return status == .current || status == .buildUnverified
+                }.count
+                Text("Up to date: \(upToDate)")
                 Button("Available updates: \(verifiedUpdates)") { page = .updates }
                     .buttonStyle(.borderless)
                 if !failed.isEmpty {
@@ -2974,20 +3028,6 @@ struct WatchView: View {
                         ForEach(failed) { app in checkFailureRow(app, reason: store.checkReviewReason(app)) }
                     }
                     .accessibilityIdentifier("ipa-watch-check-errors")
-                }
-                let matchingWithoutBuild = successful.filter { app in
-                    app.release.map { app.comparison(with: $0) == .buildUnverified } == true
-                }
-                if !matchingWithoutBuild.isEmpty {
-                    DisclosureGroup {
-                        ForEach(matchingWithoutBuild) { app in
-                            Label(app.displayName, systemImage: "info.circle")
-                                .foregroundStyle(.secondary)
-                        }
-                    } label: {
-                        Text("buildUnverified") + Text(" (\(matchingWithoutBuild.count))")
-                    }
-                    .accessibilityIdentifier("ipa-watch-check-build-info")
                 }
                 if !skipped.isEmpty {
                     DisclosureGroup("\(skipped.count) checks skipped") {
@@ -3917,11 +3957,18 @@ struct WatchView: View {
         }.buttonStyle(.borderless).accessibilityIdentifier(identifier))
     }
 
+    private func removeFromMyApps(_ app: TrackedApp) {
+        guard !store.pending.contains(app.id) else { return }
+        store.remove(app.id)
+        if !appFolders.isEmpty { moveApp(app.id, to: nil) }
+        if expandedAppDetailID == app.id { expandedAppDetailID = nil }
+        if revealedRemovalID == app.id { revealedRemovalID = nil }
+        openUpdateSources.remove(app.id)
+    }
+
     private func removalButton(_ app: TrackedApp) -> some View {
         Button(role: .destructive) {
-            store.remove(app.id)
-            if !appFolders.isEmpty { moveApp(app.id, to: nil) }
-            revealedRemovalID = nil
+            removeFromMyApps(app)
         } label: {
             Label("remove", systemImage: "trash")
         }
@@ -4075,8 +4122,10 @@ struct WatchView: View {
             let detailsExpanded = expandedAppDetailID == app.id
             Button {
                 // Keep the list position stable: expand only this card inline.
-                if detailsExpanded { expandedAppDetailID = nil }
-                else { expandedAppDetailID = app.id }
+                openAppDetailSections.removeAll()
+                if let previous = expandedAppDetailID { openUpdateSources.remove(previous) }
+                openUpdateSources.remove(app.id)
+                expandedAppDetailID = detailsExpanded ? nil : app.id
             } label: {
                 HStack {
                     Text("app-details")
@@ -4092,146 +4141,7 @@ struct WatchView: View {
             .accessibilityIdentifier("ipa-watch-app-details")
             .accessibilityValue(Text(LocalizedStringKey(detailsExpanded ? "source-options-expanded" : "source-options-collapsed")))
             if detailsExpanded {
-            VStack(alignment: .leading, spacing: 12) {
-            Label(LocalizedStringKey("origin-" + app.origin.rawValue), systemImage: app.origin.icon)
-            if app.kind == .github, !app.repo.isEmpty {
-                Text(app.repo).font(.caption).foregroundStyle(.secondary)
-            }
-            LabeledContent("ai-bundle-id") {
-                if let bundleID = app.bundleId, !bundleID.isEmpty {
-                    Text(verbatim: bundleID)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .environment(\.layoutDirection, .leftToRight)
-                } else {
-                    Text("unknown-version").foregroundStyle(.secondary)
-                }
-            }
-            .foregroundStyle(theme == .lighthouse ? lighthouseInk : .primary)
-            .accessibilityIdentifier("ipa-watch-app-bundle-id")
-            if app.canCheck {
-                Toggle("monitor-app", isOn: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.monitorsUpdates ?? false },
-                    set: { store.setMonitoring(app.id, enabled: $0) }
-                ))
-                .accessibilityIdentifier("ipa-watch-monitor-app")
-            }
-            if app.kind == .github {
-                InstalledCommitEditor(value: app.installedCommit ?? "") { store.editCommit(app.id, value: $0) }
-                Picker("channel", selection: Binding(
-                    get: { store.apps.first { $0.id == app.id }?.selectedChannel ?? .stable },
-                    set: { value in
-                        field = nil
-                        Task { await store.changeChannel(app.id, to: value) }
-                    }
-                )) { channelOptions }
-                .pickerStyle(.menu)
-                .disabled(store.pending.contains(app.id))
-            }
-            InstalledVersionEditor(app: app, saved: savedVersionID == app.id) {
-                field = nil
-                savedVersionID = nil
-                presentation = .installedVersion(InstalledVersionDraft(appID: app.id, tracksTweak: app.tracksTweak,
-                    version: app.installed, build: app.installedBuild ?? "",
-                    tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? ""))
-            }
-            if !app.isInstalled {
-                Button("confirm-unknown") {
-                    field = nil
-                    store.confirmInstallation(app.id)
-                    appList = .installed
-                }.buttonStyle(.borderless)
-            }
-            if app.isAppStoreSource && app.canConfirmStoreInstallation {
-                Toggle("app-store-installation", isOn: Binding(
-                    get: { app.officialStoreInstallation == true },
-                    set: { store.confirmStoreInstallation(app.id, confirmed: $0) }
-                ))
-            }
-            if let version = app.importedVersion {
-                Text("IPA version: \(version)").font(.caption).foregroundStyle(.secondary)
-                if app.canUseImportedVersion {
-                    Button("use-installed") {
-                        field = nil
-                        store.useImportedVersion(app.id)
-                        appList = .installed
-                    }.buttonStyle(.borderless)
-                }
-            }
-            Text("update-source-heading").font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
-            if app.canCheck {
-                let expanded = openUpdateSources.contains(app.id)
-                Button {
-                    field = nil
-                    if expanded { openUpdateSources.remove(app.id) }
-                    else { openUpdateSources.insert(app.id) }
-                } label: {
-                    HStack(spacing: 10) {
-                        Label(app.repo.isEmpty ? (app.sourceURL?.host ?? app.catalogTitle) : app.repo,
-                              systemImage: app.origin.icon)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
-                            .font(.caption.weight(.semibold))
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("ipa-watch-source-options")
-                .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
-                if expanded { sourceOptions(app) }
-            } else {
-                sourceOptions(app)
-            }
-            if app.kind == .github && app.repo == "biolend83/tubehaus" {
-                tubeHausDownloadLink
-            }
-            if app.kind == .source && app.sourceURL == nil {
-                Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
-            }
-            if let release = app.release {
-                if app.kind == .github && release.assets.count > 1 {
-                    ipaVariantPicker(app)
-                }
-                if let package = release.verifiedPackage {
-                    let versionTitle: LocalizedStringKey = store.errors[app.id] == "catalog-app-not-found"
-                        ? "ipa-last-verified-version" : "ipa-verified-version"
-                    LabeledContent(versionTitle, value: package.label)
-                    LabeledContent("ipa-verified-bundle", value: package.bundleID)
-                }
-                releaseDetails(app, release)
-            } else if app.kind == .website, app.websiteChecked != nil {
-                if store.errors[app.id] == nil { Text("website-unknown").foregroundStyle(.secondary) }
-                if let asset = app.websiteAsset {
-                    downloadButton(asset, appID: app.id, version: nil)
-                }
-            }
-            if app.kind == .website, let url = app.sourceURL {
-                if app.release == nil { Link("website-open", destination: url).buttonStyle(.borderless) }
-                if app.websiteChecked != nil, app.websiteAsset == nil {
-                    Text("website-no-download").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if store.pending.contains(app.id) {
-                ProgressView("checking")
-            }
-            HStack {
-                if app.canCheck {
-                    Button("check") {
-                        field = nil
-                        Task { await store.check(app.id) }
-                    }
-                    .disabled(store.pending.contains(app.id))
-                }
-                Spacer()
-                Button("remove", role: .destructive) { store.remove(app.id) }
-                    .disabled(store.pending.contains(app.id))
-            }
-            .buttonStyle(.borderless)
-            }
-            .padding(.top, 4)
+                compactAppDetails(app)
             }
         }
         .padding(.horizontal, usesCustomTheme ? 12 : 0)
@@ -4253,6 +4163,190 @@ struct WatchView: View {
                 .allowsHitTesting(false)
             }
         }
+    }
+
+    private func detailSection<Content: View>(
+        _ title: LocalizedStringKey,
+        key: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let expanded = openAppDetailSections.contains(key)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if expanded { openAppDetailSections.remove(key) }
+                else { openAppDetailSections.insert(key) }
+            } label: {
+                HStack {
+                    Text(title)
+                    Spacer(minLength: 12)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-details-" + key)
+            if expanded {
+                VStack(alignment: .leading, spacing: 10, content: content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func compactAppDetails(_ app: TrackedApp) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            detailSection("app-detail-version", key: "version") {
+                if app.kind == .github {
+                    InstalledCommitEditor(value: app.installedCommit ?? "") { store.editCommit(app.id, value: $0) }
+                    Picker("channel", selection: Binding(
+                        get: { store.apps.first { $0.id == app.id }?.selectedChannel ?? .stable },
+                        set: { value in
+                            field = nil
+                            Task { await store.changeChannel(app.id, to: value) }
+                        }
+                    )) { channelOptions }
+                    .pickerStyle(.menu)
+                    .disabled(store.pending.contains(app.id))
+                }
+                InstalledVersionEditor(app: app, saved: savedVersionID == app.id) {
+                    field = nil
+                    savedVersionID = nil
+                    presentation = .installedVersion(InstalledVersionDraft(appID: app.id, tracksTweak: app.tracksTweak,
+                        version: app.installed, build: app.installedBuild ?? "",
+                        tweak: app.installedTweak ?? "", tweakBuild: app.installedTweakBuild ?? ""))
+                }
+                if let bundleID = app.bundleId, !bundleID.isEmpty {
+                    Text(verbatim: bundleID)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .accessibilityLabel(Text("ai-bundle-id") + Text(": ") + Text(verbatim: bundleID))
+                        .accessibilityIdentifier("ipa-watch-app-bundle-id")
+                }
+                if let release = app.release, app.comparison(with: release) == .buildUnverified {
+                    Label("buildUnverified", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-version-build-info")
+                }
+                if !app.isInstalled {
+                    Button("confirm-unknown") {
+                        field = nil
+                        store.confirmInstallation(app.id)
+                        appList = .installed
+                    }.buttonStyle(.borderless)
+                }
+                if app.isAppStoreSource && app.canConfirmStoreInstallation {
+                    Toggle("app-store-installation", isOn: Binding(
+                        get: { app.officialStoreInstallation == true },
+                        set: { store.confirmStoreInstallation(app.id, confirmed: $0) }
+                    ))
+                }
+                if let version = app.importedVersion {
+                    Text("IPA version: \(version)").font(.caption).foregroundStyle(.secondary)
+                    if app.canUseImportedVersion {
+                        Button("use-installed") {
+                            field = nil
+                            store.useImportedVersion(app.id)
+                            appList = .installed
+                        }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            DisclosureGroup(isExpanded: Binding(
+                get: { openUpdateSources.contains(app.id) },
+                set: { expanded in
+                    if expanded { openUpdateSources.insert(app.id) }
+                    else { openUpdateSources.remove(app.id) }
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if app.canCheck {
+                        let sourceName = app.repo.isEmpty ? (app.sourceURL?.host ?? app.catalogTitle) : app.repo
+                        if !sourceName.isEmpty {
+                            Text(verbatim: sourceName)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    sourceOptions(app)
+                }
+                .padding(.vertical, 6)
+            } label: {
+                Text("update-source-heading").frame(minHeight: 36, alignment: .leading)
+            }
+            .accessibilityIdentifier("ipa-watch-source-options")
+            detailSection("app-detail-technical", key: "technical") {
+                if app.kind == .github && app.repo == "biolend83/tubehaus" {
+                    tubeHausDownloadLink
+                }
+                if app.kind == .source && app.sourceURL == nil {
+                    Text("source-snapshot").font(.caption).foregroundStyle(.secondary)
+                }
+                if let release = app.release {
+                    if app.kind == .github && release.assets.count > 1 {
+                        ipaVariantPicker(app)
+                    }
+                    releaseDetails(app, release)
+                } else if app.kind == .website, app.websiteChecked != nil {
+                    if store.errors[app.id] == nil { Text("website-unknown").foregroundStyle(.secondary) }
+                    if let asset = app.websiteAsset {
+                        downloadButton(asset, appID: app.id, version: nil)
+                    }
+                }
+                if app.kind == .website, let url = app.sourceURL {
+                    if app.release == nil { Link("website-open", destination: url).buttonStyle(.borderless) }
+                    if app.websiteChecked != nil, app.websiteAsset == nil {
+                        Text("website-no-download").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            detailSection("app-detail-manage", key: "manage") {
+                if app.canCheck {
+                    Toggle("monitor-app", isOn: Binding(
+                        get: { store.apps.first { $0.id == app.id }?.monitorsUpdates ?? false },
+                        set: { store.setMonitoring(app.id, enabled: $0) }
+                    ))
+                    .accessibilityIdentifier("ipa-watch-monitor-app")
+                }
+                if store.pending.contains(app.id) {
+                    ProgressView("checking")
+                }
+                HStack(spacing: 16) {
+                    if app.canCheck {
+                        Button {
+                            field = nil
+                            Task { await store.check(app.id) }
+                        } label: {
+                            Text("check")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        // Automatic List buttons can share the containing row's tap.
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("ipa-watch-details-check")
+                        .disabled(store.pending.contains(app.id))
+                    }
+                    Spacer(minLength: 8)
+                    Button(role: .destructive) {
+                        removeFromMyApps(app)
+                    } label: {
+                        Text("remove-from-my-apps")
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(store.pending.contains(app.id))
+                    .accessibilityIdentifier("ipa-watch-details-remove")
+                }
+                .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .padding(.top, 4)
     }
 
     private var installedAppsPreview: some View {
@@ -4605,7 +4699,6 @@ struct WatchView: View {
 
     @ViewBuilder
     private func releaseDetails(_ app: TrackedApp, _ release: Release) -> some View {
-        Text(LocalizedStringKey(store.errors[app.id] ?? (app.isAppStoreSource && !app.comparesOfficialVersion ? "app-store-reference" : app.comparison(with: release).rawValue))).fontWeight(.semibold)
         if store.errors[app.id] == "catalog-app-not-found" {
             LabeledContent("ipa-previous-release", value: release.versionLabel)
         } else if app.isAppStoreSource {
@@ -5422,17 +5515,23 @@ private struct InstalledVersionEditor: View {
 private struct InstalledVersionForm: View {
     let tracksTweak: Bool
     let save: (String, String, String, String) -> String?
+    let discover: () async -> [InstalledVersionChoice]
     let onSaved: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft: InstalledVersionDraft
     @State private var error: String?
+    @State private var searching = false
+    @State private var choices: [InstalledVersionChoice]?
+    @State private var discoveryTask: Task<Void, Never>?
     @FocusState private var focused: String?
 
     init(initial: InstalledVersionDraft, tracksTweak: Bool,
-         save: @escaping (String, String, String, String) -> String?, onSaved: @escaping () -> Void) {
+         save: @escaping (String, String, String, String) -> String?,
+         discover: @escaping () async -> [InstalledVersionChoice], onSaved: @escaping () -> Void) {
         _draft = State(initialValue: initial)
         self.tracksTweak = tracksTweak
         self.save = save
+        self.discover = discover
         self.onSaved = onSaved
     }
 
@@ -5448,6 +5547,42 @@ private struct InstalledVersionForm: View {
                     }
                     Text("installed-build-optional-help")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Button("version-discover-packages") {
+                        focused = nil
+                        searching = true
+                        choices = nil
+                        discoveryTask = Task { @MainActor in
+                            let result = await discover()
+                            guard !Task.isCancelled else { return }
+                            choices = result
+                            searching = false
+                        }
+                    }
+                    .disabled(searching)
+                    .accessibilityIdentifier("ipa-watch-discover-builds")
+                    if searching { ProgressView("checking") }
+                    if let results = choices {
+                        if results.isEmpty {
+                            Text("version-discover-packages-empty").font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text("version-discover-packages-hint").font(.footnote).foregroundStyle(.secondary)
+                            ForEach(results) { choice in
+                                Button {
+                                    draft.version = choice.version
+                                    draft.build = choice.build
+                                    error = nil
+                                    choices = nil
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(verbatim: "\(choice.version) (\(choice.build))").font(.body.monospacedDigit())
+                                        Text(verbatim: choice.assetName).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                            }
+                        }
+                    }
                     if let error {
                         Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
                             .accessibilityIdentifier("ipa-watch-version-error")
@@ -5469,6 +5604,7 @@ private struct InstalledVersionForm: View {
             }
         }
         .interactiveDismissDisabled()
+        .onDisappear { discoveryTask?.cancel() }
     }
 
     private func editorField(_ label: String, text: Binding<String>) -> some View {

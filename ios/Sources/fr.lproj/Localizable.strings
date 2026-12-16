@@ -407,3 +407,8 @@
 
 "liquid-expand" = "Afficher les options";
 "liquid-collapse" = "Masquer les options";
+
+"app-detail-version" = "Version";
+"app-detail-technical" = "Publication";
+"app-detail-manage" = "Gérer l’app";
+"remove-from-my-apps" = "Retirer de Mes apps";

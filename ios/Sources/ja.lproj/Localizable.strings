@@ -407,3 +407,8 @@
 
 "liquid-expand" = "オプションを表示";
 "liquid-collapse" = "オプションを非表示";
+
+"app-detail-version" = "バージョン";
+"app-detail-technical" = "リリース";
+"app-detail-manage" = "アプリを管理";
+"remove-from-my-apps" = "マイアプリから削除";

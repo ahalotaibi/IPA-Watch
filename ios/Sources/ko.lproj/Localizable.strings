@@ -407,3 +407,8 @@
 
 "liquid-expand" = "옵션 표시";
 "liquid-collapse" = "옵션 숨기기";
+
+"app-detail-version" = "버전";
+"app-detail-technical" = "릴리스";
+"app-detail-manage" = "앱 관리";
+"remove-from-my-apps" = "내 앱에서 제거";

@@ -343,7 +343,7 @@
 
 "ipa-package-selection-needed" = "اختر ملف IPA من تفاصيل التطبيق للتحقق من الإصدار.";
 
-"ipa-package-unverified" = "تعذّر التحقق من الإصدار والبناء داخل ملف IPA.";
+"ipa-package-unverified" = "ما قدرنا نتحقّق من الإصدار.";
 
 "installer-altstore" = "افتح في AltStore";
 
@@ -555,3 +555,13 @@
 "whats-new-beta-downloads-detail" = "ابدأ التنزيل وروح لتطبيق ثاني. لما ترجع، تقدر تشوف التقدّم أو تفتح الملف الجاهز.";
 "whats-new-beta-speed-title" = "انتظار أقل بآخر الفحص";
 "whats-new-beta-speed-detail" = "السورسات تبدأ تتحدّث إذا فضى مكان، بدون ما تنتظر آخر تطبيق يخلص فحصه.";
+
+"app-detail-version" = "الإصدار المثبّت";
+"app-detail-technical" = "الإصدار المتاح";
+"app-detail-manage" = "إدارة التطبيق";
+"remove-from-my-apps" = "إزالة من برامجي";
+"version-discover-packages" = "استكشف الإصدارات المتاحة";
+"version-discover-packages-empty" = "ما قدرنا نتحقق من بناء مطابق. تقدر تعدّل الرقم يدويًا.";
+"version-discover-packages-hint" = "اختَر بس إذا يطابق النسخة اللي ثبّتّها، وبعدها اضغط حفظ.";
+
+"whats-new-general-improvements" = "إصلاحات عامة وتحسينات";

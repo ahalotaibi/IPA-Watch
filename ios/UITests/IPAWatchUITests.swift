@@ -294,8 +294,12 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(addTab.waitForExistence(timeout: 10))
         for _ in 0..<2 {
             addTab.tap()
-            XCTAssertTrue(app.staticTexts["Andarium"].firstMatch.waitForExistence(timeout: 5),
-                          "Opening Add must render the expanded Featured suggestions")
+            let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
+            reveal(featured, in: app)
+            XCTAssertFalse(app.staticTexts["Andarium"].firstMatch.exists,
+                           "Opening Add must keep Featured collapsed")
+            featured.tap()
+            reveal(app.staticTexts["SideStore"].firstMatch, in: app)
             settings.tap()
             XCTAssertTrue(tabs["ipa-watch-theme-picker"].firstMatch.waitForExistence(timeout: 5))
             home.tap()
@@ -319,7 +323,8 @@ final class IPAWatchUITests: XCTestCase {
         let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
         reveal(featured, in: app)
         let track = app.buttons["ipa-watch-track-suggestion-dev.keyreach.beta"].firstMatch
-        // Featured is expanded by default. Do not tap its header and collapse it.
+        XCTAssertFalse(track.exists)
+        featured.tap()
         reveal(track, in: app)
         track.tap()
         let alert = app.alerts.firstMatch
@@ -1190,13 +1195,9 @@ final class IPAWatchUITests: XCTestCase {
             let notes = app.buttons["ipa-watch-whats-new"]
             reveal(notes, in: app)
             notes.tap()
-            let folders = app.staticTexts["ipa-watch-whats-new-folders"]
-            XCTAssertTrue(folders.waitForExistence(timeout: 8))
-            if language == "en" { XCTAssertEqual(folders.label, "Folders with counts") }
-            else { XCTAssertNotEqual(folders.label, "Folders with counts") }
-            for feature in ["checks", "downloads", "speed"] {
-                reveal(app.staticTexts["ipa-watch-whats-new-" + feature], in: app)
-            }
+            let summary = app.staticTexts["ipa-watch-whats-new-general-improvements"]
+            XCTAssertTrue(summary.waitForExistence(timeout: 8))
+            XCTAssertEqual(summary.label, language == "en" ? "General fixes and improvements" : "إصلاحات عامة وتحسينات")
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "Whats-New-" + language
             shot.lifetime = .keepAlways
@@ -1556,6 +1557,28 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["SideStore"].waitForExistence(timeout: 8))
     }
 
+    func testManageCheckDoesNotRemoveAppFromMyApps() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-ipa-watch-language", "en", "--test-version-editor", UUID().uuidString]
+        app.launch()
+
+        let details = app.buttons["App details"].firstMatch
+        reveal(details, in: app)
+        details.tap()
+        let manage = app.buttons["ipa-watch-details-manage"]
+        reveal(manage, in: app)
+        manage.tap()
+        let check = app.buttons["ipa-watch-details-check"]
+        reveal(check, in: app)
+        let remove = app.buttons["ipa-watch-details-remove"]
+        XCTAssertTrue(remove.exists)
+        XCTAssertLessThan(check.frame.maxX, remove.frame.minX)
+        check.tap()
+        XCTAssertTrue(app.staticTexts["Version Test"].exists, "Check must keep the tracked app in My Apps")
+        XCTAssertTrue(app.buttons["ipa-watch-details-remove"].exists, "Check must not invoke Remove")
+    }
+
     func testInstalledVersionEditorEnglish() { assertInstalledVersionEditor(language: "en") }
 
     func testInstalledVersionEditorArabic() { assertInstalledVersionEditor(language: "ar") }
@@ -1570,6 +1593,11 @@ final class IPAWatchUITests: XCTestCase {
         let details = app.buttons[arabic ? "تفاصيل التطبيق" : "App details"].firstMatch
         reveal(details, in: app)
         details.tap()
+        XCTAssertFalse(app.buttons["ipa-watch-edit-version"].isHittable)
+        XCTAssertFalse(app.buttons["ipa-watch-details-remove"].isHittable)
+        let versionSection = app.buttons["ipa-watch-details-version"]
+        reveal(versionSection, in: app)
+        versionSection.tap()
         let editor = app.buttons["ipa-watch-edit-version"]
         reveal(editor, in: app)
         editor.tap()
@@ -1606,17 +1634,30 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(saved.waitForExistence(timeout: 8))
         XCTAssertEqual(saved.label, arabic ? "تم الحفظ" : "Saved")
         XCTAssertTrue(editor.exists)
-        XCTAssertTrue(editor.label.contains("1.3.6c (149)"))
+        XCTAssertTrue(editor.label.contains("1.3.6c"))
         XCTAssertFalse(version.exists)
 
         app.terminate()
         app.launch()
         reveal(details, in: app)
         details.tap()
+        XCTAssertFalse(editor.exists)
+        reveal(versionSection, in: app)
+        versionSection.tap()
         reveal(editor, in: app)
-        XCTAssertTrue(editor.label.contains("1.3.6c (149)"))
+        XCTAssertTrue(editor.label.contains("1.3.6c"))
+        editor.tap()
+        XCTAssertTrue(version.waitForExistence(timeout: 8))
+        XCTAssertEqual(version.value as? String, "1.3.6c")
+        XCTAssertEqual(build.value as? String, "149")
+        app.buttons[arabic ? "إلغاء" : "Cancel"].tap()
+        reveal(versionSection, in: app)
+        versionSection.tap()
+        let manage = app.buttons["ipa-watch-details-manage"]
+        reveal(manage, in: app)
+        manage.tap()
         let monitor = app.switches["ipa-watch-monitor-app"].firstMatch
-        XCTAssertTrue(monitor.exists)
+        reveal(monitor, in: app)
         XCTAssertEqual(monitor.value as? String, "0")
     }
 
@@ -1805,11 +1846,41 @@ final class IPAWatchUITests: XCTestCase {
         return best
     }
 
+    func testNotificationAndLibrarySettingsStartCollapsed() {
+        let app = launch()
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let notifications = app.buttons["ipa-watch-settings-notifications"]
+        let library = app.buttons["ipa-watch-settings-library"]
+        let testNotification = app.buttons["ipa-watch-test-notification"]
+        let exportBackup = app.buttons["ipa-watch-backup-export"]
+        reveal(notifications, in: app)
+        XCTAssertFalse(testNotification.exists)
+        XCTAssertFalse(exportBackup.exists)
+        notifications.tap()
+        reveal(testNotification, in: app)
+        reveal(notifications, in: app, swipeTowardsTop: true)
+        notifications.tap()
+        XCTAssertFalse(testNotification.exists)
+        reveal(library, in: app)
+        library.tap()
+        reveal(exportBackup, in: app)
+        XCTAssertFalse(testNotification.exists)
+        app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch.tap()
+        settings.tap()
+        reveal(library, in: app)
+        XCTAssertFalse(exportBackup.exists)
+    }
+
     func testForegroundTestNotificationThroughIOS() {
         let app = launch(badgeFixture: true)
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
+        let notificationSection = app.buttons["ipa-watch-settings-notifications"]
+        reveal(notificationSection, in: app)
+        notificationSection.tap()
         let test = app.buttons["ipa-watch-test-notification"]
         reveal(test, in: app)
         test.tap()
@@ -1830,6 +1901,8 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 15))
         XCTAssertTrue(summary.label.contains("1 updates"))
         settings.tap()
+        reveal(notificationSection, in: app)
+        notificationSection.tap()
         let updateNotice = app.staticTexts["ipa-watch-delivered-update"]
         reveal(updateNotice, in: app)
         XCTAssertTrue(updateNotice.label.contains("Badge Test"))
@@ -1847,6 +1920,8 @@ final class IPAWatchUITests: XCTestCase {
         confirm.tap()
         waitForValue("", on: updates)
         settings.tap()
+        reveal(notificationSection, in: app)
+        notificationSection.tap()
         reveal(badge, in: app)
         waitForValue("0", on: badge)
     }

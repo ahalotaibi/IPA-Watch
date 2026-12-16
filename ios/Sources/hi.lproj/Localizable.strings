@@ -407,3 +407,8 @@
 
 "liquid-expand" = "विकल्प दिखाएँ";
 "liquid-collapse" = "विकल्प छिपाएँ";
+
+"app-detail-version" = "संस्करण";
+"app-detail-technical" = "रिलीज़";
+"app-detail-manage" = "ऐप प्रबंधित करें";
+"remove-from-my-apps" = "मेरे ऐप्स से हटाएँ";

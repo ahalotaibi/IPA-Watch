@@ -44,6 +44,36 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(app.comparison(with: release), .current)
     }
 
+    func testInstalledVersionChoiceRequiresVerifiedMatchingBundleAndBuild() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/Test.ipa"))
+        let verified = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "149", assetURL: url)
+        let choice = try XCTUnwrap(InstalledVersionChoice(package: verified, expectedBundle: "TEST.MATCH", assetName: "Test.ipa"))
+        XCTAssertEqual(choice.version, "1.2.3")
+        XCTAssertEqual(choice.build, "149")
+        XCTAssertNil(InstalledVersionChoice(package: verified, expectedBundle: "test.other", assetName: "Test.ipa"))
+        let invalid = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "unknown", assetURL: url)
+        XCTAssertNil(InstalledVersionChoice(package: invalid, expectedBundle: "test.match", assetName: "Test.ipa"))
+    }
+
+    @MainActor
+    func testDiscoverBuildsOffersVerifiedOptionsWithoutOverwritingInstalledBuild() async throws {
+        let suite = "ipawatch-discovery-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = try XCTUnwrap(URL(string: "https://example.org/App-A.ipa"))
+        let second = try XCTUnwrap(URL(string: "https://example.org/App-B.ipa"))
+        var latest = Release(tag: "1.2.3", url: first, assets: [])
+        var feed = Release(tag: "1.2.3", url: second, assets: [])
+        latest.verifiedPackage = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "149", assetURL: first)
+        feed.verifiedPackage = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "150", assetURL: second)
+        let app = TrackedApp(repo: "fixture/app", installed: "1.2.3", latest: latest, feed: feed, channel: .stable, bundleId: "test.match")
+        defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
+        let store = WatchStore(defaults: defaults)
+        let options = await store.discoverInstalledVersionChoices(app.id)
+        XCTAssertEqual(options.map(\.build), ["150", "149"])
+        XCTAssertNil(store.apps.first(where: { $0.id == app.id })?.installedBuild)
+    }
+
     func testWatchThemeIncludesLighthouse() {
         let themes = WatchTheme.allCases
         XCTAssertTrue(themes.contains(.lighthouse), "WatchTheme should include lighthouse case")

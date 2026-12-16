@@ -358,6 +358,21 @@ struct VerifiedPackage: Codable {
     var label: String { VersionParts(version)?.version ?? version }
 }
 
+struct InstalledVersionChoice: Identifiable {
+    let version: String
+    let build: String
+    let assetName: String
+    var id: String { version + ":" + build }
+
+    init?(package: VerifiedPackage, expectedBundle: String, assetName: String) {
+        guard !expectedBundle.isEmpty, package.bundleID.caseInsensitiveCompare(expectedBundle) == .orderedSame,
+              let version = VersionParts(package.version)?.version, let build = buildNumber(package.build) else { return nil }
+        self.version = version
+        self.build = build
+        self.assetName = assetName
+    }
+}
+
 struct Release: Codable {
     struct Asset: Codable, Identifiable, Hashable {
         var id: URL { url }
