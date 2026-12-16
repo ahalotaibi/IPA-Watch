@@ -4131,14 +4131,15 @@ struct WatchView: View {
         key: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        DisclosureGroup(isExpanded: Binding(
+        let sectionContent = VStack(alignment: .leading, spacing: 10, content: content)
+        return DisclosureGroup(isExpanded: Binding(
             get: { openAppDetailSections.contains(key) },
             set: { expanded in
                 if expanded { openAppDetailSections.insert(key) }
                 else { openAppDetailSections.remove(key) }
             }
         )) {
-            VStack(alignment: .leading, spacing: 10, content: content)
+            sectionContent
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6)
         } label: {
