@@ -2967,7 +2967,12 @@ struct WatchView: View {
                     store.apps.first { $0.id == id && !progress.checkedIDs.contains(id) }
                 }
                 Text("Successful checks: \(successful.count)")
-                Text("Up to date: \(successful.filter { app in app.release.map { app.comparison(with: $0) == .current } == true }.count)")
+                let upToDate = successful.filter { app in
+                    guard let release = app.release else { return false }
+                    let status = app.comparison(with: release)
+                    return status == .current || status == .buildUnverified
+                }.count
+                Text("Up to date: \(upToDate)")
                 Button("Available updates: \(verifiedUpdates)") { page = .updates }
                     .buttonStyle(.borderless)
                 if !failed.isEmpty {
@@ -2975,20 +2980,6 @@ struct WatchView: View {
                         ForEach(failed) { app in checkFailureRow(app, reason: store.checkReviewReason(app)) }
                     }
                     .accessibilityIdentifier("ipa-watch-check-errors")
-                }
-                let matchingWithoutBuild = successful.filter { app in
-                    app.release.map { app.comparison(with: $0) == .buildUnverified } == true
-                }
-                if !matchingWithoutBuild.isEmpty {
-                    DisclosureGroup {
-                        ForEach(matchingWithoutBuild) { app in
-                            Label(app.displayName, systemImage: "info.circle")
-                                .foregroundStyle(.secondary)
-                        }
-                    } label: {
-                        Text("buildUnverified") + Text(" (\(matchingWithoutBuild.count))")
-                    }
-                    .accessibilityIdentifier("ipa-watch-check-build-info")
                 }
                 if !skipped.isEmpty {
                     DisclosureGroup("\(skipped.count) checks skipped") {
@@ -4188,6 +4179,12 @@ struct WatchView: View {
                         .environment(\.layoutDirection, .leftToRight)
                         .accessibilityLabel(Text("ai-bundle-id") + Text(": ") + Text(verbatim: bundleID))
                         .accessibilityIdentifier("ipa-watch-app-bundle-id")
+                }
+                if let release = app.release, app.comparison(with: release) == .buildUnverified {
+                    Label("buildUnverified", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-version-build-info")
                 }
                 if !app.isInstalled {
                     Button("confirm-unknown") {
