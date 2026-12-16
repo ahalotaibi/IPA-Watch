@@ -1570,7 +1570,9 @@ final class IPAWatchUITests: XCTestCase {
         manage.tap()
         let check = app.buttons["ipa-watch-details-check"]
         reveal(check, in: app)
-        XCTAssertTrue(app.buttons["ipa-watch-details-remove"].exists)
+        let remove = app.buttons["ipa-watch-details-remove"]
+        XCTAssertTrue(remove.exists)
+        XCTAssertLessThan(check.frame.maxX, remove.frame.minX)
         check.tap()
         XCTAssertTrue(app.staticTexts["Version Test"].exists, "Check must keep the tracked app in My Apps")
         XCTAssertTrue(app.buttons["ipa-watch-details-remove"].exists, "Check must not invoke Remove")

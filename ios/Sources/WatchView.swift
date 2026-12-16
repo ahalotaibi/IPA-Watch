@@ -4270,20 +4270,34 @@ struct WatchView: View {
                 if store.pending.contains(app.id) {
                     ProgressView("checking")
                 }
-                if app.canCheck {
-                    Button("check") {
-                        field = nil
-                        Task { await store.check(app.id) }
+                HStack(spacing: 16) {
+                    if app.canCheck {
+                        Button {
+                            field = nil
+                            Task { await store.check(app.id) }
+                        } label: {
+                            Text("check")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        // Automatic List buttons can share the containing row's tap.
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("ipa-watch-details-check")
+                        .disabled(store.pending.contains(app.id))
                     }
-                    // Automatic List buttons can share the containing row's tap.
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("ipa-watch-details-check")
-                    .disabled(store.pending.contains(app.id))
-                }
-                Button("remove-from-my-apps", role: .destructive) { removeFromMyApps(app) }
+                    Spacer(minLength: 8)
+                    Button(role: .destructive) {
+                        removeFromMyApps(app)
+                    } label: {
+                        Text("remove-from-my-apps")
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                     .buttonStyle(.borderless)
                     .disabled(store.pending.contains(app.id))
                     .accessibilityIdentifier("ipa-watch-details-remove")
+                }
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
         .padding(.top, 4)
