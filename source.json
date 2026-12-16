@@ -21,6 +21,16 @@
       ],
       "versions": [
         {
+          "version": "1.3.6",
+          "buildVersion": "1",
+          "date": "2026-12-16",
+          "localizedDescription": "General fixes and improvements.",
+          "downloadURL": "https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.6/IPA-Watch-1.3.6-unsigned.ipa",
+          "size": 6921220,
+          "minOSVersion": "16.0",
+          "sha256": "454313c79addb7a8236c3734863b10a402e1148301c8ba05d42e8b2ca2d38fd1"
+        },
+        {
           "version": "1.3.5",
           "buildVersion": "1",
           "date": "2026-12-15",
