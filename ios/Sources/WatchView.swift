@@ -4131,21 +4131,31 @@ struct WatchView: View {
         key: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        let sectionContent = VStack(alignment: .leading, spacing: 10, content: content)
-        return DisclosureGroup(isExpanded: Binding(
-            get: { openAppDetailSections.contains(key) },
-            set: { expanded in
-                if expanded { openAppDetailSections.insert(key) }
-                else { openAppDetailSections.remove(key) }
+        let expanded = openAppDetailSections.contains(key)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if expanded { openAppDetailSections.remove(key) }
+                else { openAppDetailSections.insert(key) }
+            } label: {
+                HStack {
+                    Text(title)
+                    Spacer(minLength: 12)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-        )) {
-            sectionContent
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-        } label: {
-            Text(title).frame(minHeight: 36, alignment: .leading)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-details-" + key)
+            if expanded {
+                VStack(alignment: .leading, spacing: 10, content: content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+            }
         }
-        .accessibilityIdentifier("ipa-watch-details-" + key)
     }
 
     private func compactAppDetails(_ app: TrackedApp) -> some View {

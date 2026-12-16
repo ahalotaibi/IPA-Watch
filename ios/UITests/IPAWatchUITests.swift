@@ -1572,7 +1572,7 @@ final class IPAWatchUITests: XCTestCase {
         details.tap()
         XCTAssertFalse(app.buttons["ipa-watch-edit-version"].isHittable)
         XCTAssertFalse(app.buttons["ipa-watch-details-remove"].isHittable)
-        let versionSection = app.buttons[arabic ? "الإصدار المثبّت" : "Version"].firstMatch
+        let versionSection = app.buttons["ipa-watch-details-version"]
         reveal(versionSection, in: app)
         versionSection.tap()
         let editor = app.buttons["ipa-watch-edit-version"]
