@@ -294,8 +294,12 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(addTab.waitForExistence(timeout: 10))
         for _ in 0..<2 {
             addTab.tap()
-            XCTAssertTrue(app.staticTexts["Andarium"].firstMatch.waitForExistence(timeout: 5),
-                          "Opening Add must render the expanded Featured suggestions")
+            let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
+            reveal(featured, in: app)
+            XCTAssertFalse(app.staticTexts["Andarium"].firstMatch.exists,
+                           "Opening Add must keep Featured collapsed")
+            featured.tap()
+            reveal(app.staticTexts["SideStore"].firstMatch, in: app)
             settings.tap()
             XCTAssertTrue(tabs["ipa-watch-theme-picker"].firstMatch.waitForExistence(timeout: 5))
             home.tap()
@@ -319,7 +323,8 @@ final class IPAWatchUITests: XCTestCase {
         let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
         reveal(featured, in: app)
         let track = app.buttons["ipa-watch-track-suggestion-dev.keyreach.beta"].firstMatch
-        // Featured is expanded by default. Do not tap its header and collapse it.
+        XCTAssertFalse(track.exists)
+        featured.tap()
         reveal(track, in: app)
         track.tap()
         let alert = app.alerts.firstMatch
@@ -1845,11 +1850,41 @@ final class IPAWatchUITests: XCTestCase {
         return best
     }
 
+    func testNotificationAndLibrarySettingsStartCollapsed() {
+        let app = launch()
+        let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let notifications = app.buttons["ipa-watch-settings-notifications"]
+        let library = app.buttons["ipa-watch-settings-library"]
+        let testNotification = app.buttons["ipa-watch-test-notification"]
+        let exportBackup = app.buttons["ipa-watch-backup-export"]
+        reveal(notifications, in: app)
+        XCTAssertFalse(testNotification.exists)
+        XCTAssertFalse(exportBackup.exists)
+        notifications.tap()
+        reveal(testNotification, in: app)
+        reveal(notifications, in: app, swipeTowardsTop: true)
+        notifications.tap()
+        XCTAssertFalse(testNotification.exists)
+        reveal(library, in: app)
+        library.tap()
+        reveal(exportBackup, in: app)
+        XCTAssertFalse(testNotification.exists)
+        app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch.tap()
+        settings.tap()
+        reveal(library, in: app)
+        XCTAssertFalse(exportBackup.exists)
+    }
+
     func testForegroundTestNotificationThroughIOS() {
         let app = launch(badgeFixture: true)
         let settings = app.descendants(matching: .any)["ipa-watch-settings-tab"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
+        let notificationSection = app.buttons["ipa-watch-settings-notifications"]
+        reveal(notificationSection, in: app)
+        notificationSection.tap()
         let test = app.buttons["ipa-watch-test-notification"]
         reveal(test, in: app)
         test.tap()
@@ -1870,6 +1905,8 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(summary.waitForExistence(timeout: 15))
         XCTAssertTrue(summary.label.contains("1 updates"))
         settings.tap()
+        reveal(notificationSection, in: app)
+        notificationSection.tap()
         let updateNotice = app.staticTexts["ipa-watch-delivered-update"]
         reveal(updateNotice, in: app)
         XCTAssertTrue(updateNotice.label.contains("Badge Test"))
@@ -1887,6 +1924,8 @@ final class IPAWatchUITests: XCTestCase {
         confirm.tap()
         waitForValue("", on: updates)
         settings.tap()
+        reveal(notificationSection, in: app)
+        notificationSection.tap()
         reveal(badge, in: app)
         waitForValue("0", on: badge)
     }

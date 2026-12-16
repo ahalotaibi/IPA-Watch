@@ -30,6 +30,9 @@ jobs:
             -only-testing:IPAWatchTests/CoreTests/testInstalledVersionChoiceRequiresVerifiedMatchingBundleAndBuild \
             -only-testing:IPAWatchTests/CoreTests/testDiscoverBuildsOffersVerifiedOptionsWithoutOverwritingInstalledBuild \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testManageCheckDoesNotRemoveAppFromMyApps \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testNotificationAndLibrarySettingsStartCollapsed \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testOpeningAddAndSwitchingTabsKeepsAppRunning \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFeaturedShowsKeyReachWithTrackAction \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorEnglish \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testInstalledVersionEditorArabic \
             -only-testing:IPAWatchTests/CheckResumeTests \
@@ -54,7 +57,7 @@ jobs:
           cd dist
           plist="Payload/IPAWatch.app/Info.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = 1.3.5
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = 5
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = 6
           /usr/bin/zip -q -r IPA-Watch-1.3.5-compact-details-beta-unsigned.ipa Payload
           /usr/bin/unzip -tq IPA-Watch-1.3.5-compact-details-beta-unsigned.ipa
           shasum -a 256 IPA-Watch-1.3.5-compact-details-beta-unsigned.ipa > SHA256SUMS.txt

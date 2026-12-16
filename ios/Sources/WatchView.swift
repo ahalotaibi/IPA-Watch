@@ -367,6 +367,8 @@ struct WatchView: View {
     @State private var presentingSelfUpdate = false
     @State private var presentingWhatsNew = false
     @State private var showingAdvancedSettings = false
+    @State private var showingNotificationSettings = false
+    @State private var showingLibrarySettings = false
     @AppStorage(OpenRouterSearch.enabledKey) private var usePersonalAIKey = false
     @AppStorage(PersonalAIProvider.preference) private var personalAIProvider: PersonalAIProvider = .openRouter
     @AppStorage(PersonalAIProvider.groqModelPreference) private var groqModel = "openai/gpt-oss-20b"
@@ -465,6 +467,16 @@ struct WatchView: View {
 
     private var themedRoot: some View {
         tabRoot
+        .onChange(of: page) { next in
+            if next != .settings {
+                showingNotificationSettings = false
+                showingLibrarySettings = false
+            }
+            if next != .add {
+                openSuggestedGroups.remove("suggested-featured")
+                if selectedSuggestedGroup == "suggested-featured" { selectedSuggestedGroup = nil }
+            }
+        }
         .onChange(of: Set(store.apps.map(\.id))) { knownIDs in
             // Keep folder membership for any saved record, even if it is temporarily
             // missing a source or excluded from a filtered view. Only explicit app
@@ -1156,7 +1168,7 @@ struct WatchView: View {
         return route
     }
     @State private var selectedSuggestedGroup: String?
-    @State private var openSuggestedGroups: Set<String> = ["suggested-featured"]
+    @State private var openSuggestedGroups: Set<String> = []
     @State private var closedSuggestedSearchGroups: Set<String> = []
     @State private var suggestedVersion = ""
     @State private var showSuggestedVersion = false
@@ -1211,6 +1223,7 @@ struct WatchView: View {
     ]
 
     private let featuredNames = ["KeyReach", "Andarium", "TubeHaus"]
+    private let addFeaturedNames = ["KeyReach", "SideStore", "LiveContainer", "Feather", "Stremio", "Andarium", "TubeHaus"]
 
     private let suggestedGroups = [
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent"]),
@@ -1226,9 +1239,8 @@ struct WatchView: View {
             let (name, bundle, _) = suggestedApps[index]
             return query.isEmpty || matchesAppSearch(query, fields: [name, bundle])
         }
-        let featured = featuredNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
+        let featured = addFeaturedNames.compactMap { name in suggestedApps.firstIndex { $0.0 == name } }
         let filtering = selectedSuggestedGroup != nil
-        let categorized = query.isEmpty && !filtering ? matches.filter { !featured.contains($0) } : matches
         let visible: [Int]
         if selectedSuggestedGroup == "suggested-featured" {
             visible = featured.filter { matches.contains($0) }
@@ -1265,7 +1277,7 @@ struct WatchView: View {
             }
             ForEach(suggestedGroups.indices, id: \.self) { groupIndex in
                 let (title, names) = suggestedGroups[groupIndex]
-                let entries = categorized.filter { names.contains(suggestedApps[$0].0) }
+                let entries = matches.filter { names.contains(suggestedApps[$0].0) }
                 if !filtering && !entries.isEmpty {
                     suggestedDisclosure(title, entries: entries, searching: filtering || !query.isEmpty)
                 }
@@ -2017,6 +2029,27 @@ struct WatchView: View {
         }
     }
 
+    private func settingsDisclosureRow(_ title: LocalizedStringKey, expanded: Binding<Bool>,
+                                       identifier: String) -> some View {
+        Button {
+            expanded.wrappedValue.toggle()
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityValue(Text(LocalizedStringKey(expanded.wrappedValue
+            ? "source-options-expanded" : "source-options-collapsed")))
+    }
+
     private var settingsListContent: AnyView {
         let list = List {
             settingsAppearanceSection
@@ -2030,24 +2063,29 @@ struct WatchView: View {
                 }.listRowBackground(settingsRowBackdrop)
             }
             #endif
-            Section("library-settings") {
-                Picker("preferred-signer", selection: $signer) {
-                    Text("ask-each-time").tag("")
-                    ForEach(SigningInstaller.allCases, id: \.self) { installer in
-                        Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+            Section {
+                settingsDisclosureRow("library-settings", expanded: $showingLibrarySettings,
+                                      identifier: "ipa-watch-settings-library")
+                if showingLibrarySettings {
+                    Picker("preferred-signer", selection: $signer) {
+                        Text("ask-each-time").tag("")
+                        ForEach(SigningInstaller.allCases, id: \.self) { installer in
+                            Text(LocalizedStringKey(installer.titleKey)).tag(String(describing: installer))
+                        }
                     }
-                }
-                Button("backup-export") {
-                    if let data = try? store.backup() {
-                        backupDocument = WatchBackup(data: data)
-                        exportingBackup = true
+                    Button("backup-export") {
+                        if let data = try? store.backup() {
+                            backupDocument = WatchBackup(data: data)
+                            exportingBackup = true
+                        }
                     }
+                    .accessibilityIdentifier("ipa-watch-backup-export")
+                    Button("backup-restore") { presentation = .importFiles(.backup) }
+                    Button("reset-my-apps", role: .destructive) { confirmingTrackedReset = true }
+                        .disabled(store.checkingAll || !store.pending.isEmpty || store.importing ||
+                                  !store.apps.contains(where: \.inMyApps))
+                    if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
                 }
-                Button("backup-restore") { presentation = .importFiles(.backup) }
-                Button("reset-my-apps", role: .destructive) { confirmingTrackedReset = true }
-                    .disabled(store.checkingAll || !store.pending.isEmpty || store.importing ||
-                              !store.apps.contains(where: \.inMyApps))
-                if let notice = store.notice, notice.hasPrefix("backup-") { Text(LocalizedStringKey(notice)) }
             }.listRowBackground(settingsRowBackdrop)
             personalAISection.listRowBackground(settingsRowBackdrop)
             Button {
@@ -2886,42 +2924,46 @@ struct WatchView: View {
     }
 
     private var notificationSection: some View {
-        Section("notification-settings") {
-            Toggle("notifications", isOn: Binding(get: { store.notifications }, set: { enabled in
-                Task { await store.setNotifications(enabled) }
-            }))
-            .disabled(store.notificationActionInProgress)
-            .accessibilityIdentifier("ipa-watch-enable-notifications")
-            Text(LocalizedStringKey(store.notificationAccess.summaryKey))
-                .font(.subheadline).foregroundStyle(.secondary)
-                .accessibilityIdentifier("ipa-watch-notification-permission")
-            Toggle("home-screen-badge", isOn: Binding(
-                get: { store.homeScreenBadge }, set: { store.setHomeScreenBadge($0) }
-            ))
-            .accessibilityIdentifier("ipa-watch-enable-home-screen-badge")
-            Text(LocalizedStringKey(store.homeScreenBadge && store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
-                .font(.subheadline).foregroundStyle(.secondary)
-                .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
-                .accessibilityIdentifier("ipa-watch-system-badge")
-            Button("test-notification") { Task { await store.testNotification() } }
-                .accessibilityIdentifier("ipa-watch-test-notification")
+        Section {
+            settingsDisclosureRow("notification-settings", expanded: $showingNotificationSettings,
+                                  identifier: "ipa-watch-settings-notifications")
+            if showingNotificationSettings {
+                Toggle("notifications", isOn: Binding(get: { store.notifications }, set: { enabled in
+                    Task { await store.setNotifications(enabled) }
+                }))
                 .disabled(store.notificationActionInProgress)
-            if let status = store.testNotificationStatus {
-                Text(LocalizedStringKey(status)).font(.subheadline).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("ipa-watch-test-status")
-            }
-            if let name = store.deliveredUpdateName {
-                Text("Update alert sent for \(name)").font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("ipa-watch-delivered-update")
-            }
-            if store.notificationAccess.authorization != .notDetermined,
-               !store.notificationAccess.alerts || !store.notificationAccess.canBadge {
-                Button("open-notification-settings") {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                .accessibilityIdentifier("ipa-watch-enable-notifications")
+                Text(LocalizedStringKey(store.notificationAccess.summaryKey))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("ipa-watch-notification-permission")
+                Toggle("home-screen-badge", isOn: Binding(
+                    get: { store.homeScreenBadge }, set: { store.setHomeScreenBadge($0) }
+                ))
+                .accessibilityIdentifier("ipa-watch-enable-home-screen-badge")
+                Text(LocalizedStringKey(store.homeScreenBadge && store.notificationAccess.canBadge ? "badges-on" : "badges-off"))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityValue(Text(store.lastBadge.map { String($0) } ?? ""))
+                    .accessibilityIdentifier("ipa-watch-system-badge")
+                Button("test-notification") { Task { await store.testNotification() } }
+                    .accessibilityIdentifier("ipa-watch-test-notification")
+                    .disabled(store.notificationActionInProgress)
+                if let status = store.testNotificationStatus {
+                    Text(LocalizedStringKey(status)).font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-test-status")
                 }
+                if let name = store.deliveredUpdateName {
+                    Text("Update alert sent for \(name)").font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ipa-watch-delivered-update")
+                }
+                if store.notificationAccess.authorization != .notDetermined,
+                   !store.notificationAccess.alerts || !store.notificationAccess.canBadge {
+                    Button("open-notification-settings") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                }
+                Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
+                Text("background-check-help").font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("automatic", isOn: Binding(get: { store.automatic }, set: store.setAutomatic))
-            Text("background-check-help").font(.caption).foregroundStyle(.secondary)
         }
     }
 
