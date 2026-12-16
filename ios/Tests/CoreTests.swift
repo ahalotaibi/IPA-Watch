@@ -66,7 +66,7 @@ final class CoreTests: XCTestCase {
         var feed = Release(tag: "1.2.3", url: second, assets: [])
         latest.verifiedPackage = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "149", assetURL: first)
         feed.verifiedPackage = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "150", assetURL: second)
-        let app = TrackedApp(repo: "fixture/app", installed: "1.2.3", latest: latest, feed: feed, bundleId: "test.match")
+        let app = TrackedApp(repo: "fixture/app", installed: "1.2.3", latest: latest, feed: feed, channel: .stable, bundleId: "test.match")
         defaults.set(try JSONEncoder().encode([app]), forKey: "ipa-watch-v1")
         let store = WatchStore(defaults: defaults)
         let options = await store.discoverInstalledVersionChoices(app.id)
