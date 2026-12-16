@@ -1611,17 +1611,30 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(saved.waitForExistence(timeout: 8))
         XCTAssertEqual(saved.label, arabic ? "تم الحفظ" : "Saved")
         XCTAssertTrue(editor.exists)
-        XCTAssertTrue(editor.label.contains("1.3.6c (149)"))
+        XCTAssertTrue(editor.label.contains("1.3.6c"))
         XCTAssertFalse(version.exists)
 
         app.terminate()
         app.launch()
         reveal(details, in: app)
         details.tap()
+        XCTAssertFalse(editor.exists)
+        reveal(versionSection, in: app)
+        versionSection.tap()
         reveal(editor, in: app)
-        XCTAssertTrue(editor.label.contains("1.3.6c (149)"))
+        XCTAssertTrue(editor.label.contains("1.3.6c"))
+        editor.tap()
+        XCTAssertTrue(version.waitForExistence(timeout: 8))
+        XCTAssertEqual(version.value as? String, "1.3.6c")
+        XCTAssertEqual(build.value as? String, "149")
+        app.buttons[arabic ? "إلغاء" : "Cancel"].tap()
+        reveal(versionSection, in: app)
+        versionSection.tap()
+        let manage = app.buttons["ipa-watch-details-manage"]
+        reveal(manage, in: app)
+        manage.tap()
         let monitor = app.switches["ipa-watch-monitor-app"].firstMatch
-        XCTAssertTrue(monitor.exists)
+        reveal(monitor, in: app)
         XCTAssertEqual(monitor.value as? String, "0")
     }
 
