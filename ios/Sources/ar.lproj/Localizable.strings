@@ -560,3 +560,6 @@
 "app-detail-technical" = "الإصدار المتاح";
 "app-detail-manage" = "إدارة التطبيق";
 "remove-from-my-apps" = "إزالة من برامجي";
+"version-discover-packages" = "استكشف الإصدارات المتاحة";
+"version-discover-packages-empty" = "ما قدرنا نتحقق من بناء مطابق. تقدر تعدّل الرقم يدويًا.";
+"version-discover-packages-hint" = "اختَر بس إذا يطابق النسخة اللي ثبّتّها، وبعدها اضغط حفظ.";

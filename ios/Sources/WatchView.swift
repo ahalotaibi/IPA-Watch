@@ -827,6 +827,8 @@ struct WatchView: View {
             InstalledVersionForm(initial: draft, tracksTweak: draft.tracksTweak,
                                  save: { version, build, tweak, tweakBuild in
                 saveVersion(draft.appID, version: version, build: build, tweak: tweak, tweakBuild: tweakBuild)
+            }, discover: {
+                await store.discoverInstalledVersionChoices(draft.appID)
             }) {
                 savedVersionID = draft.appID
             }
@@ -5449,17 +5451,23 @@ private struct InstalledVersionEditor: View {
 private struct InstalledVersionForm: View {
     let tracksTweak: Bool
     let save: (String, String, String, String) -> String?
+    let discover: () async -> [InstalledVersionChoice]
     let onSaved: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft: InstalledVersionDraft
     @State private var error: String?
+    @State private var searching = false
+    @State private var choices: [InstalledVersionChoice]?
+    @State private var discoveryTask: Task<Void, Never>?
     @FocusState private var focused: String?
 
     init(initial: InstalledVersionDraft, tracksTweak: Bool,
-         save: @escaping (String, String, String, String) -> String?, onSaved: @escaping () -> Void) {
+         save: @escaping (String, String, String, String) -> String?,
+         discover: @escaping () async -> [InstalledVersionChoice], onSaved: @escaping () -> Void) {
         _draft = State(initialValue: initial)
         self.tracksTweak = tracksTweak
         self.save = save
+        self.discover = discover
         self.onSaved = onSaved
     }
 
@@ -5475,6 +5483,42 @@ private struct InstalledVersionForm: View {
                     }
                     Text("installed-build-optional-help")
                         .font(.footnote).foregroundStyle(.secondary)
+                    Button("version-discover-packages") {
+                        focused = nil
+                        searching = true
+                        choices = nil
+                        discoveryTask = Task { @MainActor in
+                            let result = await discover()
+                            guard !Task.isCancelled else { return }
+                            choices = result
+                            searching = false
+                        }
+                    }
+                    .disabled(searching)
+                    .accessibilityIdentifier("ipa-watch-discover-builds")
+                    if searching { ProgressView("checking") }
+                    if let choices {
+                        if choices.isEmpty {
+                            Text("version-discover-packages-empty").font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text("version-discover-packages-hint").font(.footnote).foregroundStyle(.secondary)
+                            ForEach(choices) { choice in
+                                Button {
+                                    draft.version = choice.version
+                                    draft.build = choice.build
+                                    error = nil
+                                    choices = nil
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(verbatim: "\(choice.version) (\(choice.build))").font(.body.monospacedDigit())
+                                        Text(verbatim: choice.assetName).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                            }
+                        }
+                    }
                     if let error {
                         Text(LocalizedStringKey(error)).font(.footnote).foregroundStyle(.red)
                             .accessibilityIdentifier("ipa-watch-version-error")
@@ -5496,6 +5540,7 @@ private struct InstalledVersionForm: View {
             }
         }
         .interactiveDismissDisabled()
+        .onDisappear { discoveryTask?.cancel() }
     }
 
     private func editorField(_ label: String, text: Binding<String>) -> some View {

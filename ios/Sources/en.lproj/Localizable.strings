@@ -557,3 +557,6 @@
 "app-detail-technical" = "Release";
 "app-detail-manage" = "Manage app";
 "remove-from-my-apps" = "Remove from My Apps";
+"version-discover-packages" = "Find available builds";
+"version-discover-packages-empty" = "No matching IPA builds could be verified. You can still edit manually.";
+"version-discover-packages-hint" = "Pick this only if it matches the copy you installed, then tap Save.";
