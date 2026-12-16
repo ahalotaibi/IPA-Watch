@@ -5497,12 +5497,12 @@ private struct InstalledVersionForm: View {
                     .disabled(searching)
                     .accessibilityIdentifier("ipa-watch-discover-builds")
                     if searching { ProgressView("checking") }
-                    if let choices {
-                        if choices.isEmpty {
+                    if let results = choices {
+                        if results.isEmpty {
                             Text("version-discover-packages-empty").font(.footnote).foregroundStyle(.secondary)
                         } else {
                             Text("version-discover-packages-hint").font(.footnote).foregroundStyle(.secondary)
-                            ForEach(choices) { choice in
+                            ForEach(results) { choice in
                                 Button {
                                     draft.version = choice.version
                                     draft.build = choice.build
