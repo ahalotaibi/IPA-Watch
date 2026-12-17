@@ -169,6 +169,7 @@ struct WatchView: View {
     private enum Presentation: Identifiable {
         case importFiles(ImportMode), shareIPA(URL), sourcePreview, discovery(String), manualSource(String)
         case installedVersion(InstalledVersionDraft)
+        case buildVerificationDetails(String)
         case confirmInstallation(InstallConfirmation)
         case inventoryShortcutSetup
         case addSource
@@ -183,6 +184,7 @@ struct WatchView: View {
             case .inventoryShortcutSetup: return "inventory-shortcut-setup"
             case .discovery(let id): return "discovery:" + id
             case .manualSource(let id): return "manual-source:" + id
+            case .buildVerificationDetails(let id): return "unverified-build:" + id
             case .addSource: return "add-source"
             }
         }
@@ -794,6 +796,8 @@ struct WatchView: View {
             }
             .onAppear { installConfirmationError = nil }
             .presentationDetents([.medium, .large])
+        case .buildVerificationDetails(let id):
+            buildVerificationDetails(id)
         case .addSource:
             addSourceSheet
         case .sourcePreview:
@@ -2972,6 +2976,51 @@ struct WatchView: View {
         }
     }
 
+    private func buildVerificationDetails(_ id: String) -> AnyView {
+        AnyView(NavigationStack {
+            Form {
+                if let app = store.apps.first(where: { $0.id == id }) {
+                    compactAppDetails(app)
+                }
+            }
+            .navigationTitle(store.apps.first(where: { $0.id == id })?.displayName ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("done") { presentation = nil }
+                }
+            }
+        })
+    }
+
+    private func unverifiedBuildDisclosure(_ apps: [TrackedApp]) -> some View {
+        DisclosureGroup {
+            ForEach(apps) { app in
+                Button {
+                    openAppDetailSections.removeAll()
+                    openUpdateSources.remove(app.id)
+                    presentation = .buildVerificationDetails(app.id)
+                } label: {
+                    HStack {
+                        AppIcon(app: app)
+                        Text(verbatim: app.displayName)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("ipa-watch-unverified-build-app")
+            }
+        } label: {
+            Text(verbatim: String(format: WatchLanguage.text("check-matching-version-build-unverified"), apps.count))
+        }
+        .accessibilityIdentifier("ipa-watch-check-build-unverified")
+    }
+
     @ViewBuilder
     private var checkActivity: some View {
         if let progress = store.checkProgress {
@@ -3019,13 +3068,11 @@ struct WatchView: View {
                 let upToDate = successful.filter(isUpToDate).count
                 let buildUnverified = successful.filter { app in
                     app.isInstalled && app.release.map { app.comparison(with: $0) == .buildUnverified } == true
-                }.count
+                }.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
                 Text("Up to date: \(upToDate)")
                     .accessibilityIdentifier("ipa-watch-check-up-to-date")
-                if buildUnverified > 0 {
-                    Text(verbatim: String(format: WatchLanguage.text("check-matching-version-build-unverified"), buildUnverified))
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("ipa-watch-check-build-unverified")
+                if !buildUnverified.isEmpty {
+                    unverifiedBuildDisclosure(buildUnverified)
                 }
                 Button("Available updates: \(verifiedUpdates)") { page = .updates }
                     .buttonStyle(.borderless)

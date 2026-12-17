@@ -1776,6 +1776,35 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertEqual(checkAll.value as? String, "Check complete")
     }
 
+    func testUnverifiedBuildsListNamesAndOpensDetails() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--test-check-resume", UUID().uuidString, "--test-check-unverified",
+                               "-ipa-watch-language", "en"]
+        app.launch()
+        let checkAll = app.buttons["ipa-watch-check-all"]
+        reveal(checkAll, in: app)
+        checkAll.tap()
+        XCTAssertTrue(app.staticTexts["ipa-watch-check-summary"].waitForExistence(timeout: 45))
+        XCTAssertEqual(app.staticTexts["ipa-watch-check-up-to-date"].label, "Up to date: 2")
+        let rowTitle = "Version matches, build not verified: 2"
+        let disclosure = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", rowTitle)).firstMatch
+        reveal(disclosure, in: app)
+        XCTAssertEqual(app.buttons.matching(identifier: "ipa-watch-unverified-build-app").count, 0)
+        disclosure.tap()
+        let rows = app.buttons.matching(identifier: "ipa-watch-unverified-build-app")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 2)
+        let first = rows.matching(NSPredicate(format: "label CONTAINS %@", "Resume 1")).firstMatch
+        let second = rows.matching(NSPredicate(format: "label CONTAINS %@", "Resume 2")).firstMatch
+        XCTAssertTrue(first.exists)
+        XCTAssertTrue(second.exists)
+        first.tap()
+        XCTAssertTrue(app.navigationBars["Resume 1"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["ipa-watch-details-version"].exists)
+    }
+
     func testCheckAllKeepsProgressWhenLeavingAndReturning() {
         continueAfterFailure = false
         let app = XCUIApplication()

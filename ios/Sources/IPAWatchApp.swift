@@ -83,8 +83,10 @@ struct IPAWatchApp: App {
            ProcessInfo.processInfo.arguments.indices.contains(index + 1),
            let defaults = UserDefaults(suiteName: "org.ipawatch.test-check-resume." + ProcessInfo.processInfo.arguments[index + 1]) {
             if defaults.data(forKey: "ipa-watch-v1") == nil {
+                let includeUnverified = ProcessInfo.processInfo.arguments.contains("--test-check-unverified")
                 let apps = (1...21).map { number in
-                    TrackedApp(repo: "ipa-watch-fixture/resume-\(number)", installed: "1.0", latest: nil,
+                    TrackedApp(repo: "ipa-watch-fixture/resume-\(number)",
+                               installed: includeUnverified && number <= 2 ? "2.0" : "1.0", latest: nil,
                                channel: .stable, name: "Resume \(number)", monitorUpdates: true)
                 }
                 defaults.set(try? JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
