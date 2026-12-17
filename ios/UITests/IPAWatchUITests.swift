@@ -1802,7 +1802,7 @@ final class IPAWatchUITests: XCTestCase {
         XCTAssertTrue(second.exists)
         first.tap()
         XCTAssertTrue(app.navigationBars["Resume 1"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["ipa-watch-details-version"].exists)
+        XCTAssertTrue(app.navigationBars["Resume 1"].buttons["Done"].exists)
     }
 
     func testCheckAllKeepsProgressWhenLeavingAndReturning() {

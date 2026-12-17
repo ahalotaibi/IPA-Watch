@@ -86,16 +86,17 @@ struct IPAWatchApp: App {
                 let includeUnverified = ProcessInfo.processInfo.arguments.contains("--test-check-unverified")
                 let apps = (1...21).map { number in
                     TrackedApp(repo: "ipa-watch-fixture/resume-\(number)",
-                               installed: includeUnverified && number <= 2 ? "2.0" : "1.0", latest: nil,
+                               installed: includeUnverified && number <= 2 ? "1.0.1" : "1.0", latest: nil,
                                channel: .stable, name: "Resume \(number)", monitorUpdates: true)
                 }
                 defaults.set(try? JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
             }
             defaults.set(false, forKey: "ipa-watch-periodic")
             let configuration = URLSessionConfiguration.ephemeral
-            configuration.protocolClasses = [CheckResumeFixtureProtocol.self]
-            return WatchStore(defaults: defaults,
-                              releaseClient: ReleaseClient(session: URLSession(configuration: configuration)))
+            configuration.protocolClasses = [CheckResumeFixtureProtocol.self, UpdateFixtureProtocol.self]
+            let fixtureSession = URLSession(configuration: configuration)
+            return WatchStore(defaults: defaults, releaseClient: ReleaseClient(session: fixtureSession),
+                              websiteClient: WebsiteClient(session: fixtureSession))
         }
         if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--test-version-editor"),
            ProcessInfo.processInfo.arguments.indices.contains(index + 1),
@@ -2413,7 +2414,11 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, !self.stopped else { return }
             let name = url.path.split(separator: "/").dropLast().last.map(String.init) ?? "resume-1"
-            let payload = #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/\#(name)/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
+            let hasVerifiedVersion = ProcessInfo.processInfo.arguments.contains("--test-check-unverified")
+                && ["resume-1", "resume-2"].contains(name)
+            let payload = hasVerifiedVersion
+                ? #"[{"tag_name":"1.0.1","html_url":"https://github.com/ipa-watch-fixture/\#(name)/releases/tag/1.0.1","draft":false,"prerelease":false,"assets":[{"name":"Fixture.ipa","browser_download_url":"\#(UpdateFixtureProtocol.keyReachAsset)"}]}]"#
+                : #"[{"tag_name":"2.0","html_url":"https://github.com/ipa-watch-fixture/\#(name)/releases/tag/2.0","draft":false,"prerelease":false,"assets":[]}]"#
             guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                                  headerFields: ["Content-Type": "application/json"]) else {
                 self.client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
@@ -2430,7 +2435,7 @@ private final class CheckResumeFixtureProtocol: URLProtocol {
 
 private final class UpdateFixtureProtocol: URLProtocol {
     private static let keyReachReleasePath = "/repos/ahalotaibi/keyreach-releases/releases"
-    private static let keyReachAsset = "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.1/KeyReach-1.0.1-unsigned.ipa"
+    fileprivate static let keyReachAsset = "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.1/KeyReach-1.0.1-unsigned.ipa"
     // Minimal synthetic IPA; only the actual bundle ID, marketing version and build are represented.
     private static let keyReachIPA = Data(base64Encoded: "UEsDBBQAAAAIAMZqjF14QuHBjgAAALoAAAAfAAAAUGF5bG9hZC9LZXlSZWFjaC5hcHAvSW5mby5wbGlzdEsqyMksLjEwuMLIxMzCysbOES8g7OzmVJqXkpPqkllckJNY6ZeYmxovIAQT9UxJzSvJTMtMLYoXkIIJBmfkF5WEpRYVZ+bnBZcUZealxwvwwySh4hHeqZVBqYnJGfECgimpZXrZqZVFIK5eUmpJYqihnoGeYZCxGYeguk1kdklHHwMYMDJCaAZOBlQwEQBQSwECFAAUAAAACADGaoxdeELhwY4AAAC6AAAAHwAAAAAAAAAAAAAAgAEAAAAAUGF5bG9hZC9LZXlSZWFjaC5hcHAvSW5mby5wbGlzdFBLBQYAAAAAAQABAE0AAADLAAAAAAA=")!
 
