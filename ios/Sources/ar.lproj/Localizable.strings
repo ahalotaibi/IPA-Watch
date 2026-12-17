@@ -546,7 +546,8 @@
 "check-sources-progress" = "تحديث المصادر: %d من %d";
 "check-sources-finished" = "المصادر التي تم تحديثها: %d من %d";
 
-"whats-new-beta-heading" = "الجديد في %@ (تجريبي)";
+"whats-new-version-heading" = "الجديد في %@";
+"check-matching-version-build-unverified" = "الإصدار مطابق، رقم البناء غير مؤكد: %lld";
 "whats-new-beta-folders-title" = "مجلدات مع عدّاد";
 "whats-new-beta-folders-detail" = "افتح المجلد داخل تطبيقاتي أو السورسات من نفس القائمة، وشوف عدد التطبيقات قبل لا تفتحه.";
 "whats-new-beta-checks-title" = "افحص الكل بالخلفية";

@@ -1195,6 +1195,10 @@ final class IPAWatchUITests: XCTestCase {
             let notes = app.buttons["ipa-watch-whats-new"]
             reveal(notes, in: app)
             notes.tap()
+            let heading = app.descendants(matching: .any)["ipa-watch-whats-new-heading"].firstMatch
+            XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            let prefix = language == "en" ? "New in " : "الجديد في "
+            XCTAssertNotNil(heading.label.range(of: "^" + prefix + #"[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression))
             let summary = app.staticTexts["ipa-watch-whats-new-general-improvements"]
             XCTAssertTrue(summary.waitForExistence(timeout: 8))
             XCTAssertEqual(summary.label, language == "en" ? "General fixes and improvements" : "إصلاحات عامة وتحسينات")
