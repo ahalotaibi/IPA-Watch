@@ -1787,22 +1787,20 @@ final class IPAWatchUITests: XCTestCase {
         checkAll.tap()
         XCTAssertTrue(app.staticTexts["ipa-watch-check-summary"].waitForExistence(timeout: 45))
         XCTAssertEqual(app.staticTexts["ipa-watch-check-up-to-date"].label, "Up to date: 2")
-        let rowTitle = "Version matches, build not verified: 2"
-        let disclosure = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@", rowTitle)).firstMatch
+        let disclosure = app.buttons["ipa-watch-check-build-unverified"]
         reveal(disclosure, in: app)
-        XCTAssertEqual(app.buttons.matching(identifier: "ipa-watch-unverified-build-app").count, 0)
+        XCTAssertEqual(disclosure.label, "Version matches, build not verified: 2")
+        let first = app.buttons["ipa-watch-unverified-build-app-ipa-watch-fixture/resume-1"]
+        let second = app.buttons["ipa-watch-unverified-build-app-ipa-watch-fixture/resume-2"]
+        XCTAssertFalse(first.exists)
+        XCTAssertFalse(second.exists)
         disclosure.tap()
-        let rows = app.buttons.matching(identifier: "ipa-watch-unverified-build-app")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
-        XCTAssertEqual(rows.count, 2)
-        let first = rows.matching(NSPredicate(format: "label CONTAINS %@", "Resume 1")).firstMatch
-        let second = rows.matching(NSPredicate(format: "label CONTAINS %@", "Resume 2")).firstMatch
-        XCTAssertTrue(first.exists)
-        XCTAssertTrue(second.exists)
+        reveal(first, in: app)
+        XCTAssertEqual(first.label, "Resume 1")
+        XCTAssertEqual(second.label, "Resume 2")
         first.tap()
         XCTAssertTrue(app.navigationBars["Resume 1"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.navigationBars["Resume 1"].buttons["Done"].exists)
+        XCTAssertTrue(app.buttons["ipa-watch-details-version"].exists)
     }
 
     func testCheckAllKeepsProgressWhenLeavingAndReturning() {

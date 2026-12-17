@@ -324,6 +324,7 @@ struct WatchView: View {
     @State private var discoveryBundle = ""
     @State private var openUpdateSources: Set<String> = []
     @State private var openAppDetailSections: Set<String> = []
+    @State private var showUnverifiedBuilds = false
     @State private var catalogSearch: [String: String] = [:]
     @State private var openCatalogs: Set<String> = []
     @State private var localCatalogExpanded = false
@@ -1035,6 +1036,7 @@ struct WatchView: View {
     private func beginManualCheck() {
         guard manualCheckStarted == nil, !store.checkingAll else { return }
         clearManualCheckFeedback()
+        showUnverifiedBuilds = false
         field = nil
         manualFeedbackSuppressed = false
         manualCheckStarted = Date()
@@ -2994,31 +2996,46 @@ struct WatchView: View {
     }
 
     private func unverifiedBuildDisclosure(_ apps: [TrackedApp]) -> some View {
-        DisclosureGroup {
-            ForEach(apps) { app in
-                Button {
-                    openAppDetailSections.removeAll()
-                    openUpdateSources.remove(app.id)
-                    presentation = .buildVerificationDetails(app.id)
-                } label: {
-                    HStack {
-                        AppIcon(app: app)
-                        Text(verbatim: app.displayName)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.forward")
-                            .font(.caption)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                showUnverifiedBuilds.toggle()
+            } label: {
+                HStack {
+                    Text(verbatim: String(format: WatchLanguage.text("check-matching-version-build-unverified"), apps.count))
+                    Spacer(minLength: 8)
+                    Image(systemName: showUnverifiedBuilds ? "chevron.down" : "chevron.forward")
+                        .font(.caption)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("ipa-watch-unverified-build-app")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-        } label: {
-            Text(verbatim: String(format: WatchLanguage.text("check-matching-version-build-unverified"), apps.count))
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("ipa-watch-check-build-unverified")
+            if showUnverifiedBuilds {
+                ForEach(apps) { app in
+                    Button {
+                        openAppDetailSections.removeAll()
+                        openUpdateSources.remove(app.id)
+                        presentation = .buildVerificationDetails(app.id)
+                    } label: {
+                        HStack {
+                            AppIcon(app: app)
+                            Text(verbatim: app.displayName)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.forward")
+                                .font(.caption)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: app.displayName))
+                    .accessibilityIdentifier("ipa-watch-unverified-build-app-" + app.id)
+                }
+            }
         }
-        .accessibilityIdentifier("ipa-watch-check-build-unverified")
     }
 
     @ViewBuilder
