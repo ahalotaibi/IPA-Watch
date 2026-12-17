@@ -443,6 +443,8 @@ func repository(_ input: String) -> String? {
 
 enum VersionStatus: String {
     case update, current, ahead, unknown, buildUnverified, nightlyUnverified
+
+    var countsAsUpToDate: Bool { self == .current || self == .buildUnverified }
 }
 
 private struct Version {

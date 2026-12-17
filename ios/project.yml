@@ -32,7 +32,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Reset to 1 when MARKETING_VERSION changes; increment within that version only.
         MARKETING_VERSION: "1.3.6"
-        CURRENT_PROJECT_VERSION: 2
+        CURRENT_PROJECT_VERSION: 3
         SWIFT_VERSION: "5.0"
   IPAWatchTests:
     type: bundle.unit-test

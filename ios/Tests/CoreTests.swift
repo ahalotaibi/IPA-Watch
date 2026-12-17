@@ -44,6 +44,17 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(app.comparison(with: release), .current)
     }
 
+    func testUpToDateCountsMatchingVersionsWithoutVerifiedBuild() {
+        let results = Array(repeating: VersionStatus.current, count: 28)
+            + Array(repeating: VersionStatus.buildUnverified, count: 2)
+        XCTAssertEqual(results.filter(\.countsAsUpToDate).count, 30)
+        XCTAssertEqual(results.filter { $0 == .buildUnverified }.count, 2)
+        XCTAssertFalse(VersionStatus.update.countsAsUpToDate)
+        XCTAssertFalse(VersionStatus.unknown.countsAsUpToDate)
+        XCTAssertFalse(VersionStatus.ahead.countsAsUpToDate)
+        XCTAssertFalse(VersionStatus.nightlyUnverified.countsAsUpToDate)
+    }
+
     func testInstalledVersionChoiceRequiresVerifiedMatchingBundleAndBuild() throws {
         let url = try XCTUnwrap(URL(string: "https://example.org/Test.ipa"))
         let verified = VerifiedPackage(bundleID: "test.match", version: "1.2.3", build: "149", assetURL: url)

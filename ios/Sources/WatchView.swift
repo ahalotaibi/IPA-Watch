@@ -2645,7 +2645,7 @@ struct WatchView: View {
                 developerSocialLink("X (Twitter)", icon: "about-x",
                                     url: URL(string: "https://x.com/3ameral3otaibi")!, id: "ipa-watch-developer-x")
                 developerSocialLink("Reddit", icon: "about-reddit",
-                                    url: URL(string: "https://www.reddit.com/user/3ameral3otiabi/")!, id: "ipa-watch-developer-reddit")
+                                    url: URL(string: "https://www.reddit.com/user/3ameral3otaibi/")!, id: "ipa-watch-developer-reddit")
                 developerSocialLink("GitHub", icon: "about-github",
                                     url: URL(string: "https://github.com/ahalotaibi")!, id: "ipa-watch-developer-profile")
             }
@@ -3016,7 +3016,7 @@ struct WatchView: View {
                     store.apps.first { $0.id == id && !progress.checkedIDs.contains(id) }
                 }
                 Text("Successful checks: \(successful.count)")
-                let upToDate = successful.filter(isVerifiedCurrent).count
+                let upToDate = successful.filter(isUpToDate).count
                 let buildUnverified = successful.filter { app in
                     app.isInstalled && app.release.map { app.comparison(with: $0) == .buildUnverified } == true
                 }.count
@@ -3107,12 +3107,12 @@ struct WatchView: View {
 
     private var installedAppCount: Int { store.apps.filter(\.isInstalled).count }
 
-    private func isVerifiedCurrent(_ app: TrackedApp) -> Bool {
+    private func isUpToDate(_ app: TrackedApp) -> Bool {
         app.isInstalled && store.errors[app.id] == nil && store.checkReviewReason(app) == nil
-            && app.release.map { app.comparison(with: $0) == .current } == true
+            && app.release.map { app.comparison(with: $0).countsAsUpToDate } == true
     }
 
-    private var upToDateAppCount: Int { store.apps.filter(isVerifiedCurrent).count }
+    private var upToDateAppCount: Int { store.apps.filter(isUpToDate).count }
 
     private var homeGlassLight: Bool {
         isGlassLight || isSnowDay || (theme == .system && !isSystemDark)
