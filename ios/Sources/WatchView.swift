@@ -364,7 +364,8 @@ struct WatchView: View {
     @State private var pendingUnlink: String?
     @State private var sourceConflict = false
     @State private var downloadTasks: [URL: Task<Void, Never>] = [:]
-    @State private var expandedAppDetailID: String?
+    @State private var showcaseRoute: ShowcaseRoute?
+    @State private var afterShowcaseDismiss: (() -> Void)?
     @AppStorage("ipa-watch-self-update-dismissed") private var dismissedSelfUpdate = ""
     @State private var selfUpdate: SelfUpdate?
     @State private var presentingSelfUpdate = false
@@ -703,7 +704,18 @@ struct WatchView: View {
                       defaultFilename: "IPA-Watch-Backup") { result in
             if case .failure = result { store.notice = "backup-invalid" }
         }
-        .sheet(item: $presentation, onDismiss: {
+        .fullScreenCover(item: $showcaseRoute, onDismiss: {
+            let next = afterShowcaseDismiss
+            afterShowcaseDismiss = nil
+            if let next { next() }
+            else if scenePhase == .active { presentPendingInstallIfPossible() }
+        }) { route in
+            showcasePage(route)
+        }
+        .sheet(item: Binding(
+            get: { showcaseRoute == nil ? presentation : nil },
+            set: { if showcaseRoute == nil { presentation = $0 } }
+        ), onDismiss: {
             store.dismissCatalogPreview()
             if store.sourcePreview != nil, presentation == nil { presentation = .sourcePreview }
             else if scenePhase == .active { presentPendingInstallIfPossible() }
@@ -719,7 +731,7 @@ struct WatchView: View {
             Text("keep-tracked-apps")
         }
         .confirmationDialog("unlink-source", isPresented: Binding(
-            get: { pendingUnlink != nil }, set: { if !$0 { pendingUnlink = nil } }
+            get: { showcaseRoute == nil && pendingUnlink != nil }, set: { if !$0 { pendingUnlink = nil } }
         ), titleVisibility: .visible, presenting: pendingUnlink) { id in
             Button("unlink-source", role: .destructive) { store.unlinkUpdateSource(id) }
         } message: { _ in Text("unlink-keep-app") }
@@ -1318,7 +1330,7 @@ struct WatchView: View {
                             let listedName = suggestedApps.first { suggestion in
                                 repo.map { repository(suggestion.2) == $0.lowercased() } ?? false
                             }?.0
-                            Text(listedName ?? app.displayName).font(.subheadline.weight(.semibold))
+                            showcaseName(listedName ?? app.displayName, id: app.id) { catalogShowcase(app) }
                             if let repo, let url = URL(string: "https://github.com/" + repo) {
                                 Link(repo, destination: url).font(.caption)
                             } else if let url = app.sourceURL {
@@ -1363,7 +1375,7 @@ struct WatchView: View {
                         HStack {
                             AppIcon(app: preview)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(candidate.name).font(.subheadline.weight(.semibold))
+                                showcaseName(candidate.name, id: candidate.name) { candidateShowcase(candidate) }
                                 Link(candidate.repo ?? candidate.url.absoluteString, destination: candidate.url).font(.caption)
                                 Text("review-discovery").font(.caption2).foregroundStyle(.secondary)
                             }
@@ -1492,7 +1504,7 @@ struct WatchView: View {
             HStack(alignment: .top) {
                 AppIcon(app: preview)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(candidate.name).font(.subheadline.weight(.semibold))
+                    showcaseName(candidate.name, id: candidate.name) { candidateShowcase(candidate) }
                     Link(candidate.repo ?? candidate.url.host ?? candidate.url.absoluteString,
                          destination: candidate.url).font(.caption)
                     if let website = candidate.release?.url, website != candidate.url, publicURL(website.absoluteString) != nil {
@@ -1683,8 +1695,12 @@ struct WatchView: View {
     private func suggestedAppRow(_ index: Int) -> AnyView {
         let (name, bundleID, source) = suggestedApps[index]
         return AnyView(HStack(alignment: .center, spacing: 10) {
-            suggestedIcon(name: name, bundleID: bundleID, source: source)
-            suggestedAppControls(name: name, bundleID: bundleID, source: source)
+            Button { suggestedShowcase(index) } label: {
+                suggestedIcon(name: name, bundleID: bundleID, source: source)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(verbatim: name))
+            suggestedAppControls(name: name, bundleID: bundleID, source: source, index: index)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
@@ -1698,15 +1714,15 @@ struct WatchView: View {
         })
     }
 
-    private func suggestedAppControls(name: String, bundleID: String, source: String) -> AnyView {
+    private func suggestedAppControls(name: String, bundleID: String, source: String, index: Int) -> AnyView {
         if name == "LCSign" {
             return AnyView(VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.subheadline.weight(.semibold))
+                showcaseName(name, id: name) { suggestedShowcase(index) }
                 lcSignAction(installed: store.apps.contains { $0.isLCSign && $0.isInstalled })
             })
         } else if let url = publicURL(source), isAppStoreURL(url) {
             return AnyView(HStack {
-                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                showcaseName(name, id: name) { suggestedShowcase(index) }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     Link("suggested-open-app-store", destination: url)
@@ -1723,7 +1739,7 @@ struct WatchView: View {
             let repo = url.host == "github.com" ? repository(source) : nil
             return AnyView(HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    showcaseName(name, id: name) { suggestedShowcase(index) }
                     Link(url.host ?? source, destination: url).font(.caption2)
                     if repo == "biolend83/tubehaus" {
                         tubeHausDownloadLink.font(.caption)
@@ -1749,10 +1765,140 @@ struct WatchView: View {
             })
         } else {
             return AnyView(VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                showcaseName(name, id: name) { suggestedShowcase(index) }
                 Text("no-discovery-match").font(.caption2).foregroundStyle(.secondary)
             })
         }
+    }
+
+    private struct ShowcaseRoute: Identifiable {
+        let app: TrackedApp
+        var tracked = false
+        var trackingAction: (() -> Void)? = nil
+        var id: String { app.id }
+    }
+
+    private func presentShowcase(_ route: ShowcaseRoute) {
+        field = nil
+        if route.tracked {
+            openAppDetailSections.removeAll()
+            openUpdateSources.remove(route.app.id)
+        }
+        showcaseRoute = route
+    }
+
+    private func suggestedShowcase(_ index: Int) {
+        let (name, bundle, address) = suggestedApps[index]
+        let url = publicURL(address) ?? (name == "Minis" ? publicURL("https://openminis.app/") : nil)
+        let repo = url?.host == "github.com" ? repository(address) : nil
+        let iconData = name == "KeyReach" ? UIImage(named: "KeyReachSuggestedIcon")?.pngData() : nil
+        let existing = store.apps.first { app in
+            (repo != nil && app.repo.caseInsensitiveCompare(repo ?? "") == .orderedSame) ||
+            (url != nil && app.sourceURL == url && app.catalogVariant == sourceVariant(bundle, name))
+        }
+        let tracked = repo != nil ? existing?.inMyApps == true :
+            (url.map { store.hasTrackedCatalogSuggestion(name: name, bundleID: bundle, source: $0) } ?? false)
+        let preview = TrackedApp(repo: repo ?? "", installed: existing?.installed ?? "", latest: existing?.latest,
+                                 key: "showcase-suggestion:" + name, provider: repo == nil ? .website : .github,
+                                 name: name, bundleId: bundle.isEmpty ? existing?.bundleId : bundle,
+                                 developerName: existing?.developerName,
+                                 iconURL: suggestedCatalogIcons[name].flatMap { publicURL($0) } ?? existing?.displayIconURL,
+                                 iconData: iconData ?? existing?.iconData, sourceURL: url, showcase: existing?.showcase)
+        var route = ShowcaseRoute(app: preview)
+        if !tracked, let url, !isAppStoreURL(url), repo != "stikdebug/stikpair", repo != nil || !bundle.isEmpty {
+            route.trackingAction = {
+                suggestedVersion = ""
+                onlineAppDraft = nil
+                suggestedDraft = (name, bundle, url, repo)
+                showSuggestedVersion = true
+            }
+        }
+        presentShowcase(route)
+    }
+
+    private func candidateShowcase(_ candidate: DiscoveryCandidate) {
+        let preview = candidate.entry ?? TrackedApp(repo: candidate.repo ?? "", installed: "", latest: candidate.release,
+            key: "showcase-result:" + candidate.url.absoluteString + "|" + candidate.name,
+            provider: candidate.kind, name: candidate.name, bundleId: candidate.bundleID,
+            developerName: candidate.developer, iconURL: candidate.iconURL,
+            iconData: candidate.iconData, sourceURL: candidate.url)
+        var route = ShowcaseRoute(app: preview)
+        let alreadyTracked = store.apps.contains { app in
+            app.inMyApps && (app.id == candidate.entry?.id ||
+                            (candidate.repo != nil && app.repo == candidate.repo) ||
+                            (preview.catalogVariant != nil && app.catalogVariant == preview.catalogVariant))
+        }
+        if !alreadyTracked {
+            if let entry = candidate.entry {
+                route.trackingAction = { store.trackApp(entry.id) }
+            } else if candidate.repo != nil && candidate.bundleID != nil {
+                route.trackingAction = {
+                    suggestedVersion = ""
+                    suggestedDraft = nil
+                    onlineAppDraft = candidate
+                    showSuggestedVersion = true
+                }
+            }
+        }
+        presentShowcase(route)
+    }
+
+    private func catalogShowcase(_ app: TrackedApp) {
+        var route = ShowcaseRoute(app: app)
+        if !app.inMyApps && !store.apps.contains(where: {
+            $0.inMyApps && $0.catalogVariant != nil && $0.catalogVariant == app.catalogVariant
+        }) {
+            route.trackingAction = { store.trackApp(app.id) }
+        }
+        presentShowcase(route)
+    }
+
+    private func showcaseName(_ name: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(verbatim: name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Image(systemName: "chevron.forward")
+                    .font(.caption2.weight(.semibold)).foregroundStyle(themeAccent)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("ipa-watch-showcase-open-" + id)
+    }
+
+    private func showcasePage(_ route: ShowcaseRoute) -> AnyView {
+        let app = route.tracked ? (store.apps.first { $0.id == route.app.id } ?? route.app) : route.app
+        let settings = route.tracked ? AnyView(addCard { compactAppDetails(app) }) : nil
+        let action: (() -> Void)?
+        if route.tracked && app.canCheck { action = { Task { await store.check(app.id) } } }
+        else if let track = route.trackingAction {
+            action = { afterShowcaseDismiss = track; showcaseRoute = nil }
+        } else { action = nil }
+        return AnyView(NavigationStack {
+            AppShowcasePage(app: app, tracked: route.tracked, busy: store.pending.contains(app.id),
+                            settings: settings, action: action, load: { await store.showcaseMetadata(app) })
+                .background { themeBackground }
+                .tint(themeAccent)
+                .navigationTitle("app-details")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { showcaseRoute = nil } label: {
+                            Label(LocalizedStringKey(route.tracked ? "my-apps" : "add-tab"), systemImage: "chevron.backward")
+                        }
+                        .accessibilityIdentifier("ipa-watch-showcase-back")
+                    }
+                }
+        }
+        .preferredColorScheme(isSnowDay || isGlassLight ? .light : (usesCustomTheme ? .dark : nil))
+        .sheet(item: $presentation) { item in presentationContent(item) }
+        .confirmationDialog("unlink-source", isPresented: Binding(
+            get: { pendingUnlink != nil },
+            set: { if !$0 { pendingUnlink = nil } }
+        ), titleVisibility: .visible, presenting: pendingUnlink) { id in
+            Button("unlink-source", role: .destructive) { store.unlinkUpdateSource(id) }
+        } message: { _ in Text("unlink-keep-app") })
     }
 
     private func saveSuggestedApp(installed: String) {
@@ -3681,7 +3827,7 @@ struct WatchView: View {
         HStack {
             AppIcon(app: app)
             VStack(alignment: .leading) {
-                Text(app.displayName)
+                showcaseName(app.displayName, id: app.id) { catalogShowcase(app) }
                 if let imported = app.importedVersion {
                     Text("IPA version: \(imported)").font(.caption).foregroundStyle(.secondary)
                 } else if let release = app.release {
@@ -4037,7 +4183,7 @@ struct WatchView: View {
         guard !store.pending.contains(app.id) else { return }
         store.remove(app.id)
         if !appFolders.isEmpty { moveApp(app.id, to: nil) }
-        if expandedAppDetailID == app.id { expandedAppDetailID = nil }
+        if showcaseRoute?.app.id == app.id { showcaseRoute = nil }
         if revealedRemovalID == app.id { revealedRemovalID = nil }
         openUpdateSources.remove(app.id)
     }
@@ -4168,7 +4314,11 @@ struct WatchView: View {
             HStack(alignment: .top, spacing: 12) {
                 AppIcon(app: app)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(app.displayName).font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
+                    Button { presentShowcase(ShowcaseRoute(app: app, tracked: true)) } label: {
+                        Text(app.displayName).font(.headline).foregroundStyle(theme == .lighthouse ? themeAccent : .primary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("ipa-watch-showcase-tracked-" + app.id)
                     if let release = app.release, !app.isInstalled,
                        let label = release.verifiedPackage?.label ?? (app.kind == .github ? nil : release.versionLabel) {
                         Text(label).font(.caption.monospacedDigit())
@@ -4195,18 +4345,13 @@ struct WatchView: View {
             if let version = app.markableVersion {
                 markInstalledButton(appID: app.id, version: version)
             }
-            let detailsExpanded = expandedAppDetailID == app.id
             Button {
-                // Keep the list position stable: expand only this card inline.
-                openAppDetailSections.removeAll()
-                if let previous = expandedAppDetailID { openUpdateSources.remove(previous) }
-                openUpdateSources.remove(app.id)
-                expandedAppDetailID = detailsExpanded ? nil : app.id
+                presentShowcase(ShowcaseRoute(app: app, tracked: true))
             } label: {
                 HStack {
                     Text("app-details")
                     Spacer(minLength: 8)
-                    Image(systemName: detailsExpanded ? "chevron.down" : "chevron.forward")
+                    Image(systemName: "chevron.forward")
                         .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
@@ -4215,10 +4360,6 @@ struct WatchView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("ipa-watch-app-details")
-            .accessibilityValue(Text(LocalizedStringKey(detailsExpanded ? "source-options-expanded" : "source-options-collapsed")))
-            if detailsExpanded {
-                compactAppDetails(app)
-            }
         }
         .padding(.horizontal, usesCustomTheme ? 12 : 0)
         .padding(.vertical, usesCustomTheme ? 12 : 5)
@@ -5495,8 +5636,9 @@ struct ImportDocumentPicker: UIViewControllerRepresentable {
         }
     }
 }
-private struct AppIcon: View {
+struct AppIcon: View {
     let app: TrackedApp
+    var size: CGFloat = 44
 
     var body: some View {
         ZStack {
@@ -5510,14 +5652,16 @@ private struct AppIcon: View {
             }
             if let data = app.iconData, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
+            } else if app.hasKeyReachShowcase, let image = UIImage(named: "KeyReachSuggestedIcon") {
+                Image(uiImage: image).resizable().scaledToFill()
             } else if let url = app.displayIconURL, publicURL(url.absoluteString) != nil {
                 AsyncImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
                 }
             }
         }
-        .frame(width: 44, height: 44)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.23))
         .accessibilityHidden(true)
     }
 }

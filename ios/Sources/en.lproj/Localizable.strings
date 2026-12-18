@@ -563,3 +563,14 @@
 "version-discover-packages-hint" = "Pick this only if it matches the copy you installed, then tap Save.";
 
 "whats-new-general-improvements" = "General fixes and improvements";
+
+"showcase-screenshots" = "Screenshots";
+"showcase-screenshot" = "Open screenshot";
+"showcase-about" = "About";
+"showcase-settings" = "App Settings";
+"showcase-view-source" = "View Source";
+"showcase-check" = "Check for Update";
+"showcase-features" = "Features";
+"keyreach-showcase-keyboard" = "Arabic and English keyboard with swipe-to-switch";
+"keyreach-showcase-clipboard" = "Clipboard history, favorites, and Kuwaiti stickers";
+"keyreach-showcase-themes" = "Customizable themes and layout";

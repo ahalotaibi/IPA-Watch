@@ -4,6 +4,29 @@ import UIKit
 @testable import IPAWatch
 
 final class CoreTests: XCTestCase {
+    func testAppShowcaseImportsPublisherMediaAndPreservesItInCatalogCopy() throws {
+        let data = Data(#"""
+        {"name":"Publisher","apps":[{"name":"Sample","bundleIdentifier":"org.example.sample",
+          "subtitle":" Small tools ","localizedDescription":"Made by the publisher.",
+          "screenshots":{"iphone":["./phone.png",{"imageURL":"https://example.org/wide.png","width":1920,"height":1080},
+                         "http://example.org/invalid.jpg","https://user:pass@example.org/private.png"],
+                         "ipad":["./phone.png"]},"screenshotURLs":["./legacy.jpg"]}]}
+        """#.utf8)
+        let feed = try XCTUnwrap(URL(string: "https://example.org/source/feed.json"))
+        let app = try XCTUnwrap(try sourceApps(data, url: feed).first)
+        let details = try XCTUnwrap(app.showcase)
+        XCTAssertEqual(details.subtitle, "Small tools")
+        XCTAssertEqual(details.description, "Made by the publisher.")
+        XCTAssertEqual(details.screenshots.map(\.url.absoluteString), [
+            "https://example.org/source/phone.png", "https://example.org/wide.png", "https://example.org/source/legacy.jpg"
+        ])
+        XCTAssertEqual(details.screenshots[1].aspectRatio, 1920.0 / 1080.0, accuracy: 0.001)
+        XCTAssertEqual(app.untrackedCatalogEntry?.showcase, details)
+        let roundTrip = try JSONDecoder().decode(TrackedApp.self, from: JSONEncoder().encode(app))
+        XCTAssertEqual(roundTrip.showcase, details)
+    }
+
+
     func testBuildNumbersStayInternalAndResetAcrossReleaseVersions() throws {
         let url = try XCTUnwrap(URL(string: "https://example.org/"))
         let next = Release(tag: "1.3.5 (1)", url: url, assets: [], build: "1")

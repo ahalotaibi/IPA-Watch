@@ -54,6 +54,7 @@ struct TrackedApp: Identifiable, Codable {
     var websiteDirect: Bool? = nil
     var websiteAsset: Release.Asset? = nil
     var websiteChecked: Date? = nil
+    var showcase: AppShowcase? = nil
 
     var selectedChannel: ReleaseChannel { channel ?? .stable }
     var kind: AppProvider { provider ?? .github }
@@ -81,7 +82,7 @@ struct TrackedApp: Identifiable, Codable {
                           developerName: developerName, developerURL: developerURL,
                           iconURL: iconURL, iconData: iconData, sourceURL: sourceURL,
                           versionLayout: versionLayout, catalogID: catalogID,
-                          catalogLabel: catalogLabel, sourceEntryName: sourceEntryName)
+                          catalogLabel: catalogLabel, sourceEntryName: sourceEntryName, showcase: showcase)
     }
 
     var inMyApps: Bool {

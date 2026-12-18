@@ -89,7 +89,8 @@ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -
                           name: name, bundleId: bundleId, developerName: app["developerName"] as? String,
                           developerURL: (app["website"] as? String).flatMap { publicURL($0, base: url) },
                           iconURL: iconURL, sourceURL: url,
-                          catalogID: catalogID, catalogLabel: catalogName)
+                          catalogID: catalogID, catalogLabel: catalogName,
+                          showcase: AppShowcase.fromCatalog(app, base: url))
     }
 }
 

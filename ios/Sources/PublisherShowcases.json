@@ -1,0 +1,625 @@
+[
+  {
+    "name": "WQFiles",
+    "bundle": "",
+    "source": "https://github.com/kolbicz/WQFiles",
+    "description": "A file manager for browsing and organizing files on iPhone and iPad.",
+    "features": [
+      "Browse folders",
+      "Preview and organize files"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/kolbicz/WQFiles/HEAD/screenshots/ipad-home.webp"
+    ]
+  },
+  {
+    "name": "WQ Toolkit",
+    "bundle": "",
+    "source": "https://github.com/MchinaMd57764/WQToolkit",
+    "description": "A maintenance toolkit for inspecting your own apps' shared containers.",
+    "features": [
+      "Browse and manage app files",
+      "Inspect device information",
+      "Review cache and storage usage"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "Regitela",
+    "bundle": "",
+    "source": "https://github.com/ichitaso/Regitela",
+    "description": "An iOS settings customization utility for supported devices.",
+    "features": [
+      "Device and display preferences",
+      "Region-related settings"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "Feather",
+    "bundle": "",
+    "source": "https://github.com/claration/Feather",
+    "description": "An on-device app manager that signs and installs IPAs with user-provided developer credentials.",
+    "features": [
+      "Import and organize IPAs",
+      "Manage signing certificates",
+      "Install signed apps"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "SideInstaller",
+    "bundle": "",
+    "source": "https://github.com/FrizzleM/SideInstaller",
+    "description": "An app manager for iPhone focused on installing and maintaining sideloaded apps.",
+    "features": [
+      "Manage sideloaded apps",
+      "View app identifiers and installed versions"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "AltLoad",
+    "bundle": "com.mirazbakis.altload",
+    "source": "https://raw.githubusercontent.com/mirazbakis/AltLoad/main/source.json",
+    "description": "Sets up supported sideloading apps directly on your iPhone.",
+    "features": [
+      "On-device setup",
+      "Install AltStore, SideStore or LiveContainer"
+    ],
+    "screenshots": [
+      "https://altload.org/assets/app-home.jpg",
+      "https://altload.org/assets/app-picker.jpg",
+      "https://altload.org/assets/app-tools.jpg"
+    ]
+  },
+  {
+    "name": "WireGuard",
+    "bundle": "",
+    "source": "https://apps.apple.com/kw/app/wireguard/id1441195209",
+    "description": "The official WireGuard client for managing VPN tunnels.",
+    "features": [
+      "Import a tunnel from a file or QR code",
+      "Create and manage tunnel configurations"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/51/b6/93/51b693db-0de5-fb56-6c46-1a069644cc17/mzl.wklfkvba.png/392x696bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/7d/1e/05/7d1e05dc-7c57-47da-8a8e-7d7f86fc5639/mzl.igptsrmk.png/392x696bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple123/v4/d4/83/ee/d483eef4-b92a-5dbd-e054-260f5753e7e7/mzl.fqpkqhdm.png/392x696bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/22/b0/cd/22b0cd83-2b16-a0b8-636a-d40c09521a21/mzl.rtfmjpgn.png/392x696bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/eb/4e/f8/eb4ef897-e05e-ae83-cbb2-9318f1e09575/mzl.hbkuhtvg.png/576x768bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/d8/80/db/d880dbae-c962-fee4-3963-10b83514ccb5/mzl.deaxcdyv.png/576x768bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple113/v4/a6/2c/ab/a62cab55-58df-4841-88c2-4324e0dea328/mzl.kbskwfmg.png/576x768bb.png"
+    ]
+  },
+  {
+    "name": "SideStore",
+    "bundle": "",
+    "source": "https://github.com/SideStore/SideStore",
+    "description": "An alternative app store for installing and refreshing sideloaded apps.",
+    "features": [
+      "Install IPAs from files or sources",
+      "Refresh app signing on the device"
+    ],
+    "screenshots": [
+      "https://sidestore.io/hero_render2.c4104718.webp"
+    ]
+  },
+  {
+    "name": "SideTVstore",
+    "bundle": "io.github.hubzzzgr.SideStoreTV",
+    "source": "https://github.com/hubzzzgr/SideStore-tvOS",
+    "description": "Manage Apple TV apps from your iPhone.",
+    "features": [
+      "Pair an Apple TV over Wi-Fi",
+      "Install and refresh tvOS apps",
+      "See signing expiry and upload progress"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/hubzzzgr/SideStore-tvOS/HEAD/docs/images/apple-tv-setup.jpg",
+      "https://raw.githubusercontent.com/hubzzzgr/SideStore-tvOS/HEAD/docs/images/apple-tv-pairing.jpg",
+      "https://raw.githubusercontent.com/hubzzzgr/SideStore-tvOS/HEAD/docs/images/my-apps.jpg"
+    ]
+  },
+  {
+    "name": "StikDebug",
+    "bundle": "com.stik.stikdebug",
+    "source": "https://stikdebug.xyz/index.json",
+    "description": "An on-device debugger and development toolbox for supported iPhones and iPads.",
+    "features": [
+      "Inspect and debug your apps",
+      "Organize developer scripts"
+    ],
+    "screenshots": [
+      "https://stikdebug.xyz/assets/source/home.png",
+      "https://stikdebug.xyz/assets/source/scripts.png",
+      "https://stikdebug.xyz/assets/source/settings.png"
+    ]
+  },
+  {
+    "name": "StikPair",
+    "bundle": "",
+    "source": "https://github.com/StikDebug/StikPair",
+    "description": "A tool for establishing trusted pairing for compatible Apple devices.",
+    "features": [
+      "Device pairing",
+      "Pairing file management"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "GestaltX",
+    "bundle": "",
+    "source": "https://github.com/huamidev/GestaltX",
+    "description": "An iOS utility for viewing and customizing supported device configuration settings.",
+    "features": [
+      "View device settings",
+      "Manage supported preferences"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "LiveContainer",
+    "bundle": "",
+    "source": "https://github.com/LiveContainer/LiveContainer",
+    "description": "Launch compatible iOS apps inside a single container.",
+    "features": [
+      "Import apps via the share sheet",
+      "Organize apps and their data",
+      "Standalone and SideStore editions"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "ryP0",
+    "bundle": "",
+    "source": "https://github.com/Sami-Wali/ryP0",
+    "description": "A catalog for discovering independent iOS apps and their releases.",
+    "features": [
+      "Browse categories and screenshots",
+      "Add external JSON sources",
+      "View older versions and release notes"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/screenshots/1.PNG",
+      "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/screenshots/2.PNG",
+      "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/screenshots/3.PNG",
+      "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/screenshots/4.PNG",
+      "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/screenshots/5.PNG",
+      "https://raw.githubusercontent.com/Sami-Wali/ryP0/HEAD/assets/screenshots/6.PNG"
+    ]
+  },
+  {
+    "name": "LCSign",
+    "bundle": "",
+    "source": "https://www.sign.lc/",
+    "description": "An iOS app for signing and managing IPA files.",
+    "features": [
+      "Import and sign IPAs",
+      "Manage installed packages"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "Zeus",
+    "bundle": "app.reiko.zeus",
+    "source": "https://repo.getzeus.app/",
+    "description": "Sign, install and renew apps using your Apple Account.",
+    "features": [
+      "See signing time remaining",
+      "Refresh installed apps together"
+    ],
+    "screenshots": [
+      "https://repo.getzeus.app/assets/apps/zeus/screenshots/1.jpg",
+      "https://repo.getzeus.app/assets/apps/zeus/screenshots/2.jpg",
+      "https://repo.getzeus.app/assets/apps/zeus/screenshots/3.jpg",
+      "https://repo.getzeus.app/assets/apps/zeus/screenshots/4.jpg",
+      "https://repo.getzeus.app/assets/apps/zeus/screenshots/5.jpg",
+      "https://repo.getzeus.app/assets/apps/zeus/screenshots/6.jpg"
+    ]
+  },
+  {
+    "name": "ESign Reborn",
+    "bundle": "dev.esignreborn.app",
+    "source": "https://esignreborn.com/source.json",
+    "description": "An independent IPA signer, installer and file manager for iPhone and iPad.",
+    "features": [
+      "Manage files and app sources",
+      "Sign IPAs with your developer certificate"
+    ],
+    "screenshots": [
+      "https://esignreborn.com/assets/screenshots/01-files.png",
+      "https://esignreborn.com/assets/screenshots/02-apps.png",
+      "https://esignreborn.com/assets/screenshots/03-signing.png"
+    ]
+  },
+  {
+    "name": "Carlizu",
+    "bundle": "",
+    "source": "https://apps.apple.com/us/app/carlizu/id6818243651",
+    "description": "A media and navigation app for iPhone and compatible car displays.",
+    "features": [
+      "Turn-by-turn navigation on iPhone",
+      "Personal playlists and media servers",
+      "Video on supported car displays while parked"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/02/5d/ed/025ded14-3bd5-865a-4108-3a1b6907e5d7/00_video.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/7c/ff/f7/7cfff72d-7c73-ef9e-27d5-119af5965e9b/01_navigation.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/97/cf/b6/97cfb646-549b-67c9-009e-fc68a0eab0c8/02_routes.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/73/c7/30/73c7307a-745d-2c22-676a-34054d7273f7/03_drive.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/1f/94/cb/1f94cbb2-636a-85f0-965d-c135b6c2a83c/04_parked.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/f4/56/7a/f4567a90-f96e-858c-5249-e46d6663e12d/06_media.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/4c/21/72/4c217279-455b-70e6-d49d-566529ec94f9/07_library.png/320x480bb.jpg"
+    ]
+  },
+  {
+    "name": "CastCar",
+    "bundle": "",
+    "source": "https://apps.apple.com/us/app/castcar-watch-everything/id6834363699",
+    "description": "Navigation, screen mirroring and a browser for compatible CarPlay displays.",
+    "features": [
+      "Route previews and spoken directions",
+      "Bring your own playlists",
+      "Car display video while parked"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/ff/25/94/ff259433-179c-4856-b75d-b7d6c9d69475/1.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/a4/ad/ce/a4adcea8-11b9-b519-6d0f-e941051c3007/2.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/9e/3c/41/9e3c4120-ee02-0a4f-7519-7612a13181e9/3.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/2b/c0/3d/2bc03d99-0831-1591-9071-974974c77c90/4.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/76/1e/2c/761e2c80-f736-f034-8b91-1eb8d8ea4ce9/5.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/06/cb/5b/06cb5ba3-7059-ee60-b527-6d22e0127424/6.png/320x480bb.jpg"
+    ]
+  },
+  {
+    "name": "CarScreen",
+    "bundle": "",
+    "source": "https://apps.apple.com/us/app/carscreen-video-iptv/id6824029240",
+    "description": "A player for your own playlists, media servers and local videos.",
+    "features": [
+      "IPTV guide and catch-up",
+      "Picture in Picture and AirPlay",
+      "Parked video on compatible car displays"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/17/9f/2d/179f2da4-767b-e96b-5cec-a72ee38b57d1/01-arac.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/36/2d/c1/362dc1c6-06dd-69a4-e23d-0cf157144790/02-kesfet.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/f1/7f/11/f17f114e-701b-fbe8-2e30-1331ebd4b6ab/03-arac-modu.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/b7/ec/77/b7ec77aa-46c7-9426-1013-78d3e0b71589/04-yansitma.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/9f/80/fd/9f80fd48-3a0f-56dc-37d7-547ae071a725/05-favoriler.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/4a/0e/ea/4a0eea55-44a6-bb11-b2d6-0c09791a4f42/06-tarayici.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/50/ac/ad/50acad3d-9894-416c-83fa-5a994324021c/01-arac.png/360x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/5a/5e/bf/5a5ebfb2-49de-f480-d5b5-368be3f6bbba/02-kesfet.png/360x480bb.jpg"
+    ]
+  },
+  {
+    "name": "APTV",
+    "bundle": "",
+    "source": "https://aptv.app",
+    "description": "A cross-platform player for your own live TV sources and playlists.",
+    "features": [
+      "Channel lists and favorites",
+      "iCloud sync"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/99/7d/6c/997d6cba-56bd-d8ae-e667-319df2a5b10f/f564ed80-c133-4ea9-95b1-c0f429ba6754_channel.png/392x696bb.png",
+      "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/42/06/c5/4206c50a-59b6-09f0-86b8-52f507998b96/23ea9b12-c88e-4d1e-9761-d6f718cfb7c5_favourite.png/392x696bb.png"
+    ]
+  },
+  {
+    "name": "Nuvio",
+    "bundle": "",
+    "source": "https://github.com/NuvioMedia/NuvioMobile",
+    "description": "A media library and streaming organizer for iPhone.",
+    "features": [
+      "Discover and organize titles",
+      "Browse a media library"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "Harbor",
+    "bundle": "",
+    "source": "https://github.com/fslalhaitham-crypto/harbor-on-ios-",
+    "description": "An iPhone port of the Harbor media center.",
+    "features": [
+      "Browse media libraries",
+      "Manage playback"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "MovieBoxPro",
+    "bundle": "com.xd.mbp31",
+    "source": "https://www.movieboxpro.app/ipa",
+    "description": "A media browsing and playback app.",
+    "features": [
+      "Browse titles",
+      "Play video"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "CarCanvas",
+    "bundle": "com.carcanvas.wq",
+    "source": "https://linkpass888.github.io/Sideload/source.json",
+    "description": "A CarPlay interface for supported iPhones and car displays.",
+    "features": [
+      "CarPlay controls",
+      "Display customization"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "Andarium",
+    "bundle": "",
+    "source": "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/source.json",
+    "description": "Run Android on iPhone and iPad using the Kernarium runtime.",
+    "features": [
+      "Launch an Android environment",
+      "Run compatible Android apps"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "KeyReach",
+    "bundle": "dev.keyreach.beta",
+    "source": "https://github.com/ahalotaibi/KeyReach-Releases",
+    "description": "An Arabic and English keyboard for iPhone.",
+    "features": [
+      "Swipe to change language",
+      "Clipboard favorites",
+      "Customizable keyboard themes"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/ahalotaibi/KeyReach-Releases/main/assets/screenshots/tools.jpg",
+      "https://raw.githubusercontent.com/ahalotaibi/KeyReach-Releases/main/assets/screenshots/mac-silver-ar.jpg",
+      "https://raw.githubusercontent.com/ahalotaibi/KeyReach-Releases/main/assets/screenshots/mac-silver-en.jpg",
+      "https://raw.githubusercontent.com/ahalotaibi/KeyReach-Releases/main/assets/screenshots/windows-style-folders.jpg"
+    ]
+  },
+  {
+    "name": "TubeHaus",
+    "bundle": "",
+    "source": "https://github.com/biolend83/tubehaus",
+    "description": "A private YouTube client for phones, tablets, TVs and browsers.",
+    "features": [
+      "Browse and play videos",
+      "Sync a personal library across devices"
+    ],
+    "screenshots": [
+      "https://biolend83.github.io/tubehaus/devices.jpg"
+    ]
+  },
+  {
+    "name": "rootshell",
+    "bundle": "",
+    "source": "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662",
+    "description": "A desktop-style terminal for Apple devices with remote connections.",
+    "features": [
+      "Tabs and split panes",
+      "SSH, Git and screen sharing"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/ec/59/40/ec59400a-c4a4-3f63-b3d4-03315a65ea7f/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.47.32_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/ff/af/49/ffaf497d-64a0-af98-6cac-f671e602d96b/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.51.14_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/43/54/7b/43547b6d-a61f-5825-3177-d39118383f70/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.52.06_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/75/db/dd/75dbddba-9839-db60-d8c6-706b76153887/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.55.58_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/bd/8f/a7/bd8fa71b-aa1f-e9cb-ab85-23b775d2194a/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.53.39_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/60/9c/0e/609c0e0e-22bb-1601-f44b-bd4b05a4fd55/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.58.06_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/cd/ea/8c/cdea8c78-4643-ec5e-5b7b-86e29bb664d3/Screenshot_iPhone_18_Pro_Max_09-20-2026_at_7.58.27_U202fAM.png/320x480bb.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/9c/e2/08/9ce20870-7650-8902-97b8-4e5f10848b7c/Screenshot_iPad_Pro_13-inch__U0028M5_U0029_09-20-2026_at_8.07.15_U202fAM.png/360x480bb.jpg"
+    ]
+  },
+  {
+    "name": "iCTRL",
+    "bundle": "",
+    "source": "https://github.com/OpenMinis/iCTRL",
+    "description": "A developer tool for authorized testing and automation on your iPhone or iPad.",
+    "features": [
+      "Inspect the current screen",
+      "Automate taps and text entry"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "Minis",
+    "bundle": "",
+    "source": "https://openminis.app/",
+    "description": "An AI assistant for iPhone and other platforms.",
+    "features": [
+      "Connect to supported AI providers",
+      "Work with calendar, reminders and other apps you authorize"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "iSH",
+    "bundle": "app.ish.iSH",
+    "source": "https://community-apps.sidestore.io/sidecommunity.json",
+    "description": "A local Linux shell for iOS using a usermode x86 emulator.",
+    "features": [
+      "Run Linux command-line tools",
+      "Manage files in a local shell"
+    ],
+    "screenshots": [
+      "https://ish.app/assets/front-iphone-full.png",
+      "https://user-images.githubusercontent.com/64176728/216813647-1f660131-b5fe-4951-b46b-44fcfad0c2f2.png"
+    ]
+  },
+  {
+    "name": "iTorrent",
+    "bundle": "com.xitrix.iTorrent2",
+    "source": "https://github.com/XITRIX/iTorrent",
+    "description": "A torrent client for iPhone and iPad.",
+    "features": [
+      "Manage torrent transfers",
+      "Access completed downloads in Files"
+    ],
+    "screenshots": [
+      "https://github.com/user-attachments/assets/73256524-4861-4b8f-afba-5bd657badb2f",
+      "https://github.com/user-attachments/assets/9ac2c682-a3b4-4498-8daa-6c5c6f742946",
+      "https://github.com/user-attachments/assets/c2f06516-862a-47b5-b69b-aed4f6043aae",
+      "https://github.com/user-attachments/assets/c7dff083-4fe7-4440-9961-9eb472e22142",
+      "https://github.com/user-attachments/assets/be15d663-0d5b-40ed-aa6c-1f3eb9e00a1e",
+      "https://github.com/user-attachments/assets/20aac5d9-8746-4357-b1d8-7aa15bac2747",
+      "https://github.com/user-attachments/assets/5152a496-6949-4c33-a0b9-4ec9e1ea32e8",
+      "https://github.com/user-attachments/assets/5af9eb69-4eb4-419c-bcae-2b42f5553eea"
+    ]
+  },
+  {
+    "name": "Stremio",
+    "bundle": "com.stremio.pal",
+    "source": "https://dl.strem.io/apple/altstore/source.json",
+    "description": "Organize movies, series and other video in one library.",
+    "features": [
+      "Discover titles",
+      "Track a personal watchlist"
+    ],
+    "screenshots": [
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/6a/ee/19/6aee194d-7b33-aaab-b3bf-64b9773e6120/login.png/1242x2688ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/8a/9d/46/8a9d46c5-68f5-4396-7e97-a0fdc2e4c99b/7A634238-A47C-4B30-9373-0EDCE5E01D8C.png/1242x2688ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/e0/3b/96/e03b96c3-e1a5-ad13-b45a-a267cf9860a5/D1DC7867-6EE9-4837-919E-81902FC3344F.png/1242x2688ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/9d/ec/de/9decdee5-5e8c-4ac8-f213-6cd259ce7eeb/5EA57C1E-F7EC-4C2D-AC9A-771814B51ED4.png/1242x2688ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/71/54/b9/7154b96c-b3e1-148b-0711-b5c26c6dc280/login-ipad.png/2048x2732ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/7d/ae/9c/7dae9cc9-d812-92df-46a3-301fc6b6ce1a/9B597930-50BE-4D8E-AEEC-EEF762C1E768.png/2048x2732ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/76/0d/24/760d2486-cdb1-5935-3d98-f21e695d7151/9A77F888-EADE-4EEB-9549-EDDA02E1BEE3.png/2048x2732ss.jpg",
+      "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/40/2b/cd/402bcd56-0df9-17c3-508b-b19540d6205e/D452C7D4-67E6-4AFF-BA25-3DF914C326DA.png/2048x2732ss.jpg"
+    ]
+  },
+  {
+    "name": "VidGrab",
+    "bundle": "com.t4mag0.vidgrab",
+    "source": "https://iamjhe08.github.io/repo/vidgrab-source.json",
+    "description": "A free iPhone utility for downloading supported video and audio.",
+    "features": [
+      "Download video or audio",
+      "Manage downloaded files"
+    ],
+    "screenshots": [
+      "https://iamjhe08.github.io/repo/depictions/screenshots/vidgrab-1.jpg",
+      "https://iamjhe08.github.io/repo/depictions/screenshots/vidgrab-2.jpg",
+      "https://iamjhe08.github.io/repo/depictions/screenshots/vidgrab-3.jpg"
+    ]
+  },
+  {
+    "name": "Mori",
+    "bundle": "com.mori.downloader",
+    "source": "https://github.com/coflyn/Mori",
+    "description": "A media downloader with a gallery and media conversion tools.",
+    "features": [
+      "Manage downloads in one place",
+      "Convert video, audio and images"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-1.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-2.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-3.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-4.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-5.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-6.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-7.webp",
+      "https://raw.githubusercontent.com/coflyn/Mori/HEAD/assets/preview-8.webp"
+    ]
+  },
+  {
+    "name": "Husk",
+    "bundle": "com.husk.app",
+    "source": "https://itslevii.dev/repo.json",
+    "description": "Runs supported Android apps and games on iPhone.",
+    "features": [
+      "Launch supported Android apps",
+      "Manage separate runtime settings"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/beach-buggy-racing-2.jpeg",
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/game-settings.png",
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/geometry-dash.jpeg",
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/gta-san-andreas.jpeg",
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/library.png",
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/minecraft-dungeons.jpeg",
+      "https://raw.githubusercontent.com/Leviidev/Husk/main/Screenshots/settings.png"
+    ]
+  },
+  {
+    "name": "ASJTok",
+    "bundle": "",
+    "source": "https://github.com/asjrx/ASJTok",
+    "description": "An iOS customization project for TikTok.",
+    "features": [
+      "Appearance and interface options",
+      "Playback preferences"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/1-glass-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/2-clear-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/3-menu-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/4-details-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/5-privacy-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/6-feed-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/7-profile-light.webp",
+      "https://raw.githubusercontent.com/asjrx/ASJTok/HEAD/screenshots/8-comments-light.webp"
+    ]
+  },
+  {
+    "name": "BHTikTok",
+    "bundle": "",
+    "source": "https://github.com/BandarHL/BHTikTok",
+    "description": "A TikTok customization project for iOS.",
+    "features": [
+      "Adjust playback controls",
+      "Copy video links and descriptions"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "BHInstagram",
+    "bundle": "",
+    "source": "https://github.com/BandarHL/BHInstagram",
+    "description": "An Instagram customization project for iOS.",
+    "features": [
+      "Adjust feed and interface options",
+      "Copy descriptions"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "BHTwitter",
+    "bundle": "",
+    "source": "https://github.com/BandarHL/BHTwitter",
+    "description": "An iOS customization project for the X/Twitter interface.",
+    "features": [
+      "Appearance and interface preferences",
+      "Manage feed presentation"
+    ],
+    "screenshots": [
+      "https://raw.githubusercontent.com/BandarHL/BHTwitter/HEAD/1.png",
+      "https://raw.githubusercontent.com/BandarHL/BHTwitter/HEAD/2.png",
+      "https://raw.githubusercontent.com/BandarHL/BHTwitter/HEAD/3.png",
+      "https://raw.githubusercontent.com/BandarHL/BHTwitter/HEAD/4.png"
+    ]
+  },
+  {
+    "name": "RyukGram",
+    "bundle": "com.burbn.instagram",
+    "source": "https://source.ryuksign.com/",
+    "description": "An Instagram client variant with additional privacy and appearance settings.",
+    "features": [
+      "Privacy preferences",
+      "Appearance customization"
+    ],
+    "screenshots": []
+  },
+  {
+    "name": "RyukGram (Duplicate)",
+    "bundle": "com.ryuk.ryukgram",
+    "source": "https://source.ryuksign.com/",
+    "description": "A separate installation of RyukGram that can coexist with Instagram.",
+    "features": [
+      "Separate app icon and sign-in",
+      "Keep both apps installed"
+    ],
+    "screenshots": []
+  }
+]

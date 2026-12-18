@@ -1,0 +1,114 @@
+name: IPA Watch 1.3.6 Build 8 Matrix, Featured, and app showcase beta
+on:
+  push:
+    branches: [validation/ipawatch-showcase-20261218]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Xcode project
+        run: |
+          set -euo pipefail
+          xcode=$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | python3 -c 'import re,sys; print(next(iter(sorted(sys.stdin.read().splitlines(), key=lambda p:tuple(map(int,re.findall(r"\d+",p))),reverse=True)), ""))' | tail -1)
+          test -n "$xcode"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - name: Test app details, Featured, and Matrix behavior
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; groups=json.load(sys.stdin)["devices"]; print(next(d["udid"] for k in sorted(groups,reverse=True) if ".iOS-" in k for d in groups[k] if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
+            -only-testing:IPAWatchTests/CoreTests/testAppShowcaseImportsPublisherMediaAndPreservesItInCatalogCopy \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testAppShowcaseUsesSamePageInAddAndMyApps \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testSourcePickerOffersAIWithExistingVerifiedSource \
+            -only-testing:IPAWatchTests/CoreTests/testBuildNumbersStayInternalAndResetAcrossReleaseVersions \
+            -only-testing:IPAWatchTests/CoreTests/testMatchingVersionWithoutBuildIsInformational \
+            -only-testing:IPAWatchTests/CoreTests/testUpToDateCountsMatchingVersionsWithoutVerifiedBuild \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testBetaWhatsNewShowsGroupedFeaturesInEnglishAndArabic \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testUnverifiedBuildsListNamesAndOpensDetails \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFeaturedListsAltLoadAndWireGuardWithDistinctActions \
+            -only-testing:IPAWatchUITests/IPAWatchUITests/testFeaturedShowsSideTVstoreImmediatelyAfterSideStore \
+            -only-testing:IPAWatchUITests/InventoryPreviewUITests/testScanResultsKeepHeaderAboveRowsAndSelectionWorking \
+            -resultBundlePath "$RUNNER_TEMP/background.xcresult" CODE_SIGNING_ALLOWED=NO
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | sort | tail -1)
+          test -n "$xcode"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          brew install xcodegen
+          xcodegen generate --spec ios/project.yml --project ios
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/ipawatch-device-target
+          key: idevice-7bd551c16-ios-arm64-${{ runner.arch }}-v1
+      - name: Build pinned iOS device-services library
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/ipawatch-idevice"
+          git init "$library"
+          git -C "$library" fetch --depth=1 https://github.com/jkcoxson/idevice.git 7bd551c16c6dd2e058740d85a2d9399a51a776e9
+          git -C "$library" checkout --detach FETCH_HEAD
+          rustup target add aarch64-apple-ios
+          python3 tools/prepare-ios-pairing.py "$library"
+          cd "$library"
+          export IPHONEOS_DEPLOYMENT_TARGET=16.0
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/ipawatch-device-target"
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
+          cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios
+      - name: Build and package unsigned device app
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="$RUNNER_TEMP/ipawatch-idevice"
+          build_dir="$RUNNER_TEMP/ipa-watch-build"
+          archive="$RUNNER_TEMP/ipawatch-device-target/aarch64-apple-ios/release/libidevice_ffi.a"
+          test -s "$archive"
+          xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=8 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN' ENABLE_DEBUG_DYLIB=NO \
+            SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
+            OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
+          app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
+          test -x "$app/IPAWatch"
+          test -s "$app/lighthouse-loop.mp4"
+          test -s "$app/PublisherShowcases.json"
+          /usr/bin/otool -L "$app/IPAWatch" | awk '
+            NR > 1 && $1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\/Library\// { print "Unexpected dynamic dependency: " $1; failed=1 }
+            END { exit failed }
+          '
+          test -f "$app/idevice-LICENSE.txt"
+          LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
+          grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt"
+          grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt"
+          test ! -d "$app/PlugIns/InventoryTunnelProbe.appex"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 8
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.6
+          mkdir -p dist/Payload
+          ditto "$app" dist/Payload/IPAWatch.app
+          cd dist
+          /usr/bin/zip -q -r IPA-Watch-1.3.6-build-8-matrix-showcase-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.6-build-8-matrix-showcase-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.6-build-8-matrix-showcase-unsigned.ipa > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-1.3.6-build-8-matrix-showcase-unsigned
+          path: |
+            dist/IPA-Watch-1.3.6-build-8-matrix-showcase-unsigned.ipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error

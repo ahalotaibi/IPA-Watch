@@ -205,6 +205,27 @@ final class WebsiteClient {
         return result
     }
 
+    func appStoreShowcase(_ url: URL, bundleID: String?) async -> AppShowcase? {
+        guard isAppStoreURL(url),
+              let component = url.pathComponents.last,
+              component.hasPrefix("id"), let id = Int(component.dropFirst(2)),
+              var lookup = URLComponents(string: "https://itunes.apple.com/lookup") else { return nil }
+        let country = url.pathComponents.dropFirst().first.flatMap { $0.count == 2 ? $0 : nil } ?? "us"
+        lookup.queryItems = [.init(name: "id", value: String(id)), .init(name: "country", value: country),
+                             .init(name: "entity", value: "software")]
+        guard let endpoint = lookup.url, let (data, _) = try? await response(endpoint),
+              let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let listings = payload["results"] as? [[String: Any]],
+              let listing = listings.first(where: {
+                  ($0["trackId"] as? Int) == id && $0["kind"] as? String == "software" &&
+                      (bundleID == nil || ($0["bundleId"] as? String)?.lowercased() == bundleID?.lowercased())
+              }) else { return nil }
+        let screenshots = (listing["screenshotUrls"] as? [Any] ?? []) + (listing["ipadScreenshotUrls"] as? [Any] ?? [])
+        let item = AppShowcase(description: appShowcaseText(listing["description"], limit: 4000),
+                               screenshots: appShowcaseScreenshots(screenshots, base: nil))
+        return item.hasContent ? item : nil
+    }
+
     func findAppStorePage(bundleID: String) async throws -> (URL, WebsiteRelease)? {
         guard bundleID.range(of: #"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil,
               var lookup = URLComponents(string: "https://itunes.apple.com/lookup") else { return nil }

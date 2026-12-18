@@ -566,3 +566,14 @@
 "version-discover-packages-hint" = "اختَر بس إذا يطابق النسخة اللي ثبّتّها، وبعدها اضغط حفظ.";
 
 "whats-new-general-improvements" = "إصلاحات عامة وتحسينات";
+
+"showcase-screenshots" = "صور البرنامج";
+"showcase-screenshot" = "افتح الصورة";
+"showcase-about" = "عن البرنامج";
+"showcase-settings" = "إعدادات البرنامج";
+"showcase-view-source" = "عرض المصدر";
+"showcase-check" = "فحص التحديث";
+"showcase-features" = "المميزات";
+"keyreach-showcase-keyboard" = "كيبورد عربي وإنجليزي، تبدّل اللغة بالسحب";
+"keyreach-showcase-clipboard" = "سجل الحافظة والمفضلة وستيكرات كويتية";
+"keyreach-showcase-themes" = "ثيمات وتخطيط قابلين للتخصيص";

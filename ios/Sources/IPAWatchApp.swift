@@ -336,6 +336,7 @@ final class WatchStore: ObservableObject {
     private let client: ReleaseClient
     private let discovery: SourceDiscovery
     private let sources = SourceClient()
+    private let showcaseClient = AppShowcaseClient()
     private let catalogLoader: (@MainActor (URL, Bool) async throws -> [TrackedApp])?
     private let websites: WebsiteClient
     private var anonymousReset: Date?
@@ -423,6 +424,21 @@ final class WatchStore: ObservableObject {
         save()
         Task { await scheduleBackground() }
         return repo
+    }
+
+    func showcaseMetadata(_ app: TrackedApp) async -> AppShowcase? {
+        if let media = app.showcase { return media }
+        if app.kind == .github, let repo = repository(app.repo) {
+            if let verified = PublisherShowcase.lookup(app) { return verified }
+            return await showcaseClient.github(repo)
+        }
+        guard let url = app.sourceURL else { return nil }
+        if isAppStoreURL(url) { return await websites.appStoreShowcase(url, bundleID: app.bundleId) }
+        guard let variant = app.catalogVariant else { return nil }
+        let label = app.sourceEntryName ?? app.displayName
+        let match = app.bundleId.map { sourceVariant($0, label) } ?? variant
+        let entries = try? await sources.read(url)
+        return entries?.first { $0.catalogVariant == match }?.showcase
     }
 
     func searchNewApps(_ query: String) async -> [DiscoveryCandidate] {
@@ -1215,6 +1231,7 @@ final class WatchStore: ObservableObject {
         app.repo = candidate.repo ?? ""
         if app.isRyukGramRepository { app.versionLayout = "split" }
         app.sourceDisplayName = candidate.name
+        app.showcase = candidate.entry?.showcase
         app.sourceURL = candidate.kind == .github ? nil : candidate.url
         app.websiteDirect = candidate.direct
         app.catalogID = candidate.entry?.catalogID
@@ -1253,6 +1270,7 @@ final class WatchStore: ObservableObject {
         if apps[index].sourceAddedBundleID == true { apps[index].bundleId = nil }
         apps[index].sourceAddedBundleID = nil
         apps[index].sourceDisplayName = nil
+        apps[index].showcase = nil
         apps[index].sourceIconURL = nil
         apps[index].sourceURL = nil
         apps[index].sourceEntryName = nil
@@ -1452,6 +1470,7 @@ final class WatchStore: ObservableObject {
             apps[index].catalogID = entry.catalogID ?? apps[index].catalogID
             apps[index].catalogLabel = entry.catalogLabel ?? apps[index].catalogLabel
             apps[index].sourceMissing = nil
+            apps[index].showcase = entry.showcase
             if apps[index].latest == nil || (refreshUntracked && !apps[index].inMyApps) {
                 apps[index].latest = entry.latest
             }
@@ -1778,6 +1797,7 @@ final class WatchStore: ObservableObject {
         }
         if let sourceMetadata {
             apps[index].sourceDisplayName = sourceMetadata.name
+            apps[index].showcase = sourceMetadata.showcase
             apps[index].sourceIconURL = sourceMetadata.iconURL ?? apps[index].sourceIconURL
         }
         if let site = websiteMetadata, let sourceURL = app.sourceURL {

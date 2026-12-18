@@ -308,6 +308,52 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+
+    func testAppShowcaseUsesSamePageInAddAndMyApps() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora",
+                               "--test-featured-keyreach", UUID().uuidString]
+        app.launch()
+        let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        add.tap()
+        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
+        reveal(featured, in: app)
+        featured.tap()
+        let preview = app.buttons["ipa-watch-showcase-open-KeyReach"].firstMatch
+        reveal(preview, in: app)
+        preview.tap()
+        XCTAssertTrue(app.staticTexts["ipa-watch-showcase-title"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["ipa-watch-showcase-title"].label, "KeyReach")
+        reveal(app.staticTexts["ipa-watch-showcase-gallery"], in: app)
+        XCTAssertFalse(app.staticTexts["ipa-watch-showcase-settings"].exists)
+        let track = app.buttons["ipa-watch-showcase-primary"].firstMatch
+        reveal(track, in: app)
+        track.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 8))
+        alert.buttons["Track without version"].tap()
+
+        let home = app.descendants(matching: .any)["ipa-watch-apps-tab"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 8))
+        home.tap()
+        let details = app.buttons["ipa-watch-app-details"].firstMatch
+        reveal(details, in: app)
+        details.tap()
+        XCTAssertTrue(app.staticTexts["ipa-watch-showcase-title"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["ipa-watch-showcase-title"].label, "KeyReach")
+        reveal(app.staticTexts["ipa-watch-showcase-settings"], in: app)
+        let version = app.buttons["ipa-watch-details-version"].firstMatch
+        reveal(version, in: app)
+        XCTAssertTrue(version.exists)
+        let manage = app.buttons["ipa-watch-details-manage"].firstMatch
+        reveal(manage, in: app)
+        manage.tap()
+        XCTAssertTrue(app.buttons["ipa-watch-details-remove"].firstMatch.exists)
+    }
+
     func testFeaturedShowsSideTVstoreImmediatelyAfterSideStore() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -321,9 +367,9 @@ final class IPAWatchUITests: XCTestCase {
         let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
         reveal(featured, in: app)
         featured.tap()
-        let store = app.staticTexts["SideStore"].firstMatch
+        let store = app.buttons["ipa-watch-showcase-open-SideStore"].firstMatch
         reveal(store, in: app)
-        let tv = app.staticTexts["SideTVstore"].firstMatch
+        let tv = app.buttons["ipa-watch-showcase-open-SideTVstore"].firstMatch
         XCTAssertTrue(tv.exists)
         XCTAssertGreaterThan(tv.frame.midY, store.frame.midY)
         let track = app.buttons["ipa-watch-track-suggestion-io.github.hubzzzgr.SideStoreTV"].firstMatch
