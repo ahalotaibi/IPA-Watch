@@ -1213,7 +1213,6 @@ struct WatchView: View {
         ("SideStore", "", "https://github.com/SideStore/SideStore"),
         ("SideTVstore", "io.github.hubzzzgr.SideStoreTV", "https://github.com/hubzzzgr/SideStore-tvOS"),
         ("StikDebug", "com.stik.stikdebug", "https://stikdebug.xyz/index.json"),
-        ("StikPair", "", "https://github.com/StikDebug/StikPair"),
         ("GestaltX", "", "https://github.com/huamidev/GestaltX"),
         ("LiveContainer", "", "https://github.com/LiveContainer/LiveContainer"),
         ("ryP0", "", "https://github.com/Sami-Wali/ryP0"),
@@ -1252,7 +1251,7 @@ struct WatchView: View {
     private let addFeaturedNames = ["KeyReach", "SideStore", "SideTVstore", "LiveContainer", "Feather", "Stremio", "Andarium", "TubeHaus", "AltLoad", "WireGuard"]
 
     private let suggestedGroups = [
-        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "WireGuard"]),
+        ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "WireGuard"]),
         ("suggested-signing", ["SideStore", "Feather", "SideInstaller", "AltLoad", "LiveContainer", "ryP0", "LCSign", "Zeus", "ESign Reborn", "Husk"]),
         ("suggested-social", ["ASJTok", "BHTikTok", "BHInstagram", "BHTwitter", "RyukGram", "RyukGram (Duplicate)"]),
         ("suggested-entertainment", ["Stremio", "MovieBoxPro", "Nuvio", "Harbor", "VidGrab", "Mori"]),
@@ -1648,7 +1647,6 @@ struct WatchView: View {
         "LCSign": "https://www.sign.lc/icon.png",
         "Andarium": "https://raw.githubusercontent.com/imxieyi/Kernarium/main/sideload/andarium.png",
         "TubeHaus": "https://raw.githubusercontent.com/biolend83/tubehaus/ios-app/ios/app/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
-        "StikPair": "https://raw.githubusercontent.com/StikDebug/StikPair/main/App/Assets.xcassets/AppLogo.imageset/StikPair-iOS-Default-1024%401x.png",
         "ESign Reborn": "https://esignreborn.com/assets/icon.png",
         "StikDebug": "https://raw.githubusercontent.com/StikDebug/StikDebug/main/assets/StikDebug.png",
         "iSH": "https://ish.app/assets/icon-full.png",
@@ -1746,9 +1744,7 @@ struct WatchView: View {
                     }
                 }
                 Spacer()
-                if repo == "stikdebug/stikpair" {
-                    Text("suggested-archived").font(.caption2).foregroundStyle(.secondary)
-                } else if suggestedPending == name {
+                if suggestedPending == name {
                     ProgressView()
                 } else if repo.map({ linked in store.apps.contains { $0.inMyApps && $0.repo == linked } })
                             ?? store.hasTrackedCatalogSuggestion(name: name, bundleID: bundleID, source: url) {
@@ -1805,7 +1801,7 @@ struct WatchView: View {
                                  iconURL: suggestedCatalogIcons[name].flatMap { publicURL($0) } ?? existing?.displayIconURL,
                                  iconData: iconData ?? existing?.iconData, sourceURL: url, showcase: existing?.showcase)
         var route = ShowcaseRoute(app: preview)
-        if !tracked, let url, !isAppStoreURL(url), repo != "stikdebug/stikpair", repo != nil || !bundle.isEmpty {
+        if !tracked, let url, !isAppStoreURL(url), repo != nil || !bundle.isEmpty {
             route.trackingAction = {
                 suggestedVersion = ""
                 onlineAppDraft = nil

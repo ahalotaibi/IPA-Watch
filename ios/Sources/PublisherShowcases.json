@@ -142,17 +142,6 @@
     ]
   },
   {
-    "name": "StikPair",
-    "bundle": "",
-    "source": "https://github.com/StikDebug/StikPair",
-    "description": "A tool for establishing trusted pairing for compatible Apple devices.",
-    "features": [
-      "Device pairing",
-      "Pairing file management"
-    ],
-    "screenshots": []
-  },
-  {
     "name": "GestaltX",
     "bundle": "",
     "source": "https://github.com/huamidev/GestaltX",
