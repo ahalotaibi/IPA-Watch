@@ -308,6 +308,27 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testFeaturedListsAltLoadAndWireGuardWithDistinctActions() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora",
+                               "--test-featured-keyreach", UUID().uuidString]
+        app.launch()
+        let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        add.tap()
+        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
+        reveal(featured, in: app)
+        featured.tap()
+        let altLoad = app.buttons["ipa-watch-track-suggestion-com.mirazbakis.altload"].firstMatch
+        reveal(altLoad, in: app)
+        XCTAssertTrue(altLoad.exists)
+        let wireGuard = app.descendants(matching: .any)["ipa-watch-open-store-WireGuard"].firstMatch
+        reveal(wireGuard, in: app)
+        XCTAssertTrue(wireGuard.exists)
+    }
+
     func testFeaturedShowsKeyReachWithTrackAction() {
         continueAfterFailure = false
         let app = XCUIApplication()
