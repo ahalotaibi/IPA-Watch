@@ -1273,7 +1273,7 @@ struct WatchView: View {
                   let names = suggestedGroups.first(where: { $0.0 == selectedSuggestedGroup })?.1 {
             visible = matches.filter { names.contains(suggestedApps[$0].0) }
         } else { visible = matches }
-        return VStack(alignment: .leading, spacing: 7) {
+        return LazyVStack(alignment: .leading, spacing: 7) {
             Text("suggested-apps").font(.subheadline.weight(.semibold))
                 .foregroundStyle(themeAccent)
             if addAIRoute == nil { addSearchField }
@@ -1564,6 +1564,7 @@ struct WatchView: View {
                 .overlay { Capsule().strokeBorder(accent.opacity(selected ? 0.72 : 0.22)) }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("ipa-watch-suggested-filter-" + title)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
@@ -1627,7 +1628,7 @@ struct WatchView: View {
             .accessibilityIdentifier("ipa-watch-suggested-group-" + title)
             .accessibilityValue(Text(LocalizedStringKey(expanded ? "source-options-expanded" : "source-options-collapsed")))
         )
-        return AnyView(VStack(alignment: .leading, spacing: 8) {
+        return AnyView(LazyVStack(alignment: .leading, spacing: 8) {
             header
             if expanded {
                 ForEach(entries, id: \.self) { index in

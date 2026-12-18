@@ -386,15 +386,24 @@ final class IPAWatchUITests: XCTestCase {
         let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: 12))
         add.tap()
-        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
-        reveal(featured, in: app)
-        featured.tap()
+        // Exercise the actual Featured filter and narrow the rows via Add's
+        // search. Do not depend on a full-screen fling through offscreen rows.
+        let featuredFilter = app.buttons["ipa-watch-suggested-filter-suggested-featured"].firstMatch
+        XCTAssertTrue(featuredFilter.waitForExistence(timeout: 10))
+        featuredFilter.tap()
+        let search = app.textFields["ipa-watch-add-search"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("AltLoad\n")
         let altLoad = app.buttons["ipa-watch-track-suggestion-com.mirazbakis.altload"].firstMatch
-        reveal(altLoad, in: app)
-        XCTAssertTrue(altLoad.exists)
+        XCTAssertTrue(altLoad.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["ipa-watch-open-store-WireGuard"].firstMatch.exists)
+        search.tap()
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "AltLoad".count))
+        search.typeText("WireGuard\n")
         let wireGuard = app.descendants(matching: .any)["ipa-watch-open-store-WireGuard"].firstMatch
-        reveal(wireGuard, in: app)
-        XCTAssertTrue(wireGuard.exists)
+        XCTAssertTrue(wireGuard.waitForExistence(timeout: 10))
+        XCTAssertFalse(altLoad.exists)
     }
 
     func testFeaturedShowsKeyReachWithTrackAction() {
