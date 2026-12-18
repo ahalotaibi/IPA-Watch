@@ -18,6 +18,9 @@ jobs:
           export DEVELOPER_DIR="$xcode/Contents/Developer"
           brew install xcodegen
           xcodegen generate --spec ios/project.yml --project ios
+          for rights in ios/SigningProbe/{App,Provider}.entitlements; do
+            test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.networking.networkextension:0' "$rights")" = packet-tunnel-provider
+          done
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -sdk iphoneos -destination generic/platform=iOS \
             -derivedDataPath "$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO \

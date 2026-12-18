@@ -15,8 +15,6 @@ targets:
       - package: ZIPFoundation
       - target: InventoryTunnelProbe
         embed: true
-    entitlements:
-      path: SigningProbe/App.entitlements
     info:
       path: Generated/Info.plist
       properties:
@@ -29,6 +27,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.app
+        CODE_SIGN_ENTITLEMENTS: SigningProbe/App.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: IPA Watch
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -49,12 +48,11 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).InventoryTunnelProbe
-    entitlements:
-      path: SigningProbe/Provider.entitlements
     settings:
       base:
         APPLICATION_EXTENSION_API_ONLY: YES
         PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.app.InventoryTunnelProbe
+        CODE_SIGN_ENTITLEMENTS: SigningProbe/Provider.entitlements
         MARKETING_VERSION: "1.3.6"
         CURRENT_PROJECT_VERSION: 6
         SWIFT_VERSION: "5.0"
