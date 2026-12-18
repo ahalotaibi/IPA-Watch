@@ -308,6 +308,28 @@ final class IPAWatchUITests: XCTestCase {
         }
     }
 
+    func testFeaturedShowsSideTVstoreImmediatelyAfterSideStore() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-ipa-watch-language", "en", "-ipa-watch-theme", "aurora",
+                               "--test-featured-keyreach", UUID().uuidString]
+        app.launch()
+        let add = app.descendants(matching: .any)["ipa-watch-add-tab"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        add.tap()
+        let featured = app.buttons["ipa-watch-suggested-group-suggested-featured"].firstMatch
+        reveal(featured, in: app)
+        featured.tap()
+        let store = app.staticTexts["SideStore"].firstMatch
+        reveal(store, in: app)
+        let tv = app.staticTexts["SideTVstore"].firstMatch
+        XCTAssertTrue(tv.exists)
+        XCTAssertGreaterThan(tv.frame.midY, store.frame.midY)
+        let track = app.buttons["ipa-watch-track-suggestion-io.github.hubzzzgr.SideStoreTV"].firstMatch
+        XCTAssertTrue(track.exists)
+    }
+
     func testFeaturedListsAltLoadAndWireGuardWithDistinctActions() {
         continueAfterFailure = false
         let app = XCUIApplication()
