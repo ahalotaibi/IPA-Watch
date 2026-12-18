@@ -32,7 +32,8 @@ struct AppShowcasePage: View {
                 .compactMap { publicURL(folder + $0) }
                 .map { AppShowcaseScreenshot(url: $0) }
         }
-        return media?.screenshots ?? []
+        let publisher = media?.screenshots ?? []
+        return publisher.isEmpty ? BundledShowcasePreviews.screenshots(for: app) : publisher
     }
 
     var body: some View {
@@ -70,11 +71,7 @@ struct AppShowcasePage: View {
         .sheet(item: $selectedScreenshot) { image in
             NavigationStack {
                 ScrollView {
-                    AsyncImage(url: image.url) { phase in
-                        if let picture = phase.image { picture.resizable().scaledToFit() }
-                        else if phase.error != nil { Image(systemName: "photo").font(.largeTitle).padding(40) }
-                        else { ProgressView().padding(40) }
-                    }
+                    screenshotArtwork(image, expanded: true)
                     .frame(maxWidth: 600)
                     .frame(maxWidth: .infinity)
                     .padding(12)
@@ -153,11 +150,7 @@ struct AppShowcasePage: View {
                 LazyHStack(spacing: 12) {
                     ForEach(screenshots) { image in
                         Button { selectedScreenshot = image } label: {
-                            AsyncImage(url: image.url) { phase in
-                                if let picture = phase.image { picture.resizable().scaledToFit() }
-                                else if phase.error != nil { Image(systemName: "photo").foregroundStyle(.secondary) }
-                                else { ProgressView() }
-                            }
+                            screenshotArtwork(image, expanded: false)
                             .frame(width: CGFloat(image.aspectRatio) * 210, height: 210)
                             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 13))
                             .clipShape(RoundedRectangle(cornerRadius: 13))
@@ -166,6 +159,23 @@ struct AppShowcasePage: View {
                         .accessibilityLabel(Text("showcase-screenshot"))
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func screenshotArtwork(_ image: AppShowcaseScreenshot, expanded: Bool) -> some View {
+        if image.url.isFileURL {
+            if let bitmap = UIImage(contentsOfFile: image.url.path) {
+                Image(uiImage: bitmap).resizable().scaledToFit()
+            } else {
+                Image(systemName: "photo").foregroundStyle(.secondary).padding(expanded ? 40 : 0)
+            }
+        } else {
+            AsyncImage(url: image.url) { phase in
+                if let picture = phase.image { picture.resizable().scaledToFit() }
+                else if phase.error != nil { Image(systemName: "photo").foregroundStyle(.secondary).padding(expanded ? 40 : 0) }
+                else { ProgressView().padding(expanded ? 40 : 0) }
             }
         }
     }

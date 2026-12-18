@@ -132,3 +132,39 @@ enum PublisherShowcase {
         return item.hasContent ? item : nil
     }
 }
+
+/// Optional local preview images for a privately delivered build. The app
+/// reads them only from its own resource directory, never from a catalog URL.
+enum BundledShowcasePreviews {
+    private struct Preview: Decodable {
+        let name: String
+        let bundle: String?
+        let source: String?
+        let files: [String]
+    }
+
+    private static let records: [Preview] = {
+        guard let manifest = Bundle.main.url(forResource: "BundledShowcasePreviews", withExtension: "json"),
+              let data = try? Data(contentsOf: manifest), data.count <= 64 * 1024 else { return [] }
+        return (try? JSONDecoder().decode([Preview].self, from: data)) ?? []
+    }()
+
+    static func screenshots(for app: TrackedApp) -> [AppShowcaseScreenshot] {
+        let name = discoveryIdentity(app.sourceEntryName ?? app.displayName)
+        let record = records.first { row in
+            guard discoveryIdentity(row.name) == name else { return false }
+            if let bundle = row.bundle,
+               bundle.caseInsensitiveCompare(app.bundleId ?? "") == .orderedSame { return true }
+            if let source = row.source, let expected = publicURL(source) {
+                if app.sourceURL == expected || app.showcaseURL == expected { return true }
+            }
+            return row.bundle == nil && row.source == nil
+        }
+        guard let record else { return [] }
+        return record.files.prefix(8).compactMap { name in
+            guard name.range(of: #"^[A-Za-z0-9][A-Za-z0-9-]{0,90}$"#, options: .regularExpression) != nil,
+                  let url = Bundle.main.url(forResource: name, withExtension: "jpg") else { return nil }
+            return AppShowcaseScreenshot(url: url)
+        }
+    }
+}
