@@ -45,7 +45,12 @@
       "Manage signing certificates",
       "Install signed apps"
     ],
-    "screenshots": []
+    "screenshots": [
+      "https://raw.githubusercontent.com/khcrysalis/Feather/v1.x/Images/Library.png",
+      "https://raw.githubusercontent.com/khcrysalis/Feather/v1.x/Images/Repos.png",
+      "https://raw.githubusercontent.com/khcrysalis/Feather/v1.x/Images/Sign.png",
+      "https://raw.githubusercontent.com/khcrysalis/Feather/v1.x/Images/Store.png"
+    ]
   },
   {
     "name": "SideInstaller",

@@ -10,15 +10,17 @@ struct AppShowcase: Codable, Equatable {
 
     static func fromCatalog(_ json: [String: Any], base: URL?) -> Self? {
         let nested = json["screenshots"] as? [String: [Any]]
-        let images = (json["screenshots"] as? [Any] ?? []) +
-            (nested?["iphone"] ?? []) + (nested?["ipad"] ?? []) +
-            (json["screenshotURLs"] as? [Any] ?? [])
-        let item = Self(subtitle: appShowcaseText(json["subtitle"], limit: 200),
-                        description: appShowcaseText(json["localizedDescription"] ?? json["description"], limit: 4000),
-                        screenshots: appShowcaseScreenshots(images, base: base),
-                        features: (json["features"] as? [Any]).map { entries in
-                            entries.prefix(8).compactMap { appShowcaseText($0, limit: 240) }
-                        })
+        var images: [Any] = json["screenshots"] as? [Any] ?? []
+        if let phone = nested?["iphone"] { images.append(contentsOf: phone.prefix(48)) }
+        if let tablet = nested?["ipad"] { images.append(contentsOf: tablet.prefix(48)) }
+        if let legacy = json["screenshotURLs"] as? [Any] { images.append(contentsOf: legacy.prefix(48)) }
+        let subtitle = appShowcaseText(json["subtitle"], limit: 200)
+        let description = appShowcaseText(json["localizedDescription"] ?? json["description"], limit: 4000)
+        let screenshots = appShowcaseScreenshots(images, base: base)
+        let features: [String]? = (json["features"] as? [Any]).map {
+            $0.prefix(8).compactMap { appShowcaseText($0, limit: 240) }
+        }
+        let item = Self(subtitle: subtitle, description: description, screenshots: screenshots, features: features)
         return item.hasContent ? item : nil
     }
 }
