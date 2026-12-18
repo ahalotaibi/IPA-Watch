@@ -13,6 +13,10 @@ targets:
     sources: [Sources]
     dependencies:
       - package: ZIPFoundation
+      - target: InventoryTunnelProbe
+        embed: true
+    entitlements:
+      path: SigningProbe/App.entitlements
     info:
       path: Generated/Info.plist
       properties:
@@ -32,7 +36,27 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Reset to 1 when MARKETING_VERSION changes; increment within that version only.
         MARKETING_VERSION: "1.3.6"
-        CURRENT_PROJECT_VERSION: 5
+        CURRENT_PROJECT_VERSION: 6
+        SWIFT_VERSION: "5.0"
+  InventoryTunnelProbe:
+    type: app-extension
+    platform: iOS
+    sources:
+      - SigningProbe/Probe.swift
+    info:
+      path: Generated/InventoryTunnelProbe-Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).InventoryTunnelProbe
+    entitlements:
+      path: SigningProbe/Provider.entitlements
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.app.InventoryTunnelProbe
+        MARKETING_VERSION: "1.3.6"
+        CURRENT_PROJECT_VERSION: 6
         SWIFT_VERSION: "5.0"
   IPAWatchTests:
     type: bundle.unit-test
