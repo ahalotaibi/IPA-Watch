@@ -1199,6 +1199,7 @@ struct WatchView: View {
         ("AltLoad", "com.mirazbakis.altload", "https://raw.githubusercontent.com/mirazbakis/AltLoad/main/source.json"),
         ("WireGuard", "", "https://apps.apple.com/kw/app/wireguard/id1441195209"),
         ("SideStore", "", "https://github.com/SideStore/SideStore"),
+        ("SideTVstore", "io.github.hubzzzgr.SideStoreTV", "https://github.com/hubzzzgr/SideStore-tvOS"),
         ("StikDebug", "com.stik.stikdebug", "https://stikdebug.xyz/index.json"),
         ("StikPair", "", "https://github.com/StikDebug/StikPair"),
         ("GestaltX", "", "https://github.com/huamidev/GestaltX"),
@@ -1236,7 +1237,7 @@ struct WatchView: View {
     ]
 
     private let featuredNames = ["KeyReach", "Andarium", "TubeHaus"]
-    private let addFeaturedNames = ["KeyReach", "SideStore", "LiveContainer", "Feather", "Stremio", "Andarium", "TubeHaus", "AltLoad", "WireGuard"]
+    private let addFeaturedNames = ["KeyReach", "SideStore", "SideTVstore", "LiveContainer", "Feather", "Stremio", "Andarium", "TubeHaus", "AltLoad", "WireGuard"]
 
     private let suggestedGroups = [
         ("suggested-tools", ["WQFiles", "WQ Toolkit", "Regitela", "StikDebug", "StikPair", "GestaltX", "iCTRL", "rootshell", "Minis", "iSH", "iTorrent", "WireGuard"]),
