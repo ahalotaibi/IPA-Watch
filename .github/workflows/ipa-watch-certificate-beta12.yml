@@ -1,4 +1,4 @@
-name: IPA Watch 1.3.6 Build 15 Signing Diagnostics Beta
+name: IPA Watch 1.3.6 Build 16 Provisioning Profile Fix Beta
 on:
   push:
     branches: [validation/ipawatch-certificate-picker-20261219]
@@ -989,6 +989,21 @@ jobs:
           git init ios/Vendor/Zsign
           git -C ios/Vendor/Zsign fetch --depth=1 https://github.com/khcrysalis/Zsign-Package c4ba9da4283031c07efa03bce42c4b8602d22e73
           git -C ios/Vendor/Zsign checkout --detach FETCH_HEAD
+          test "$(git -C ios/Vendor/Zsign rev-parse HEAD)" = c4ba9da4283031c07efa03bce42c4b8602d22e73
+          python3 - "$RUNNER_TEMP/zsign-profile-retention.patch" <<'PY_ZSIGN_PROFILE'
+          import base64, pathlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(
+          'LS0tIGEvc3JjL2J1bmRsZS5jcHAKKysrIGIvc3JjL2J1bmRsZS5jcHAKQEAgLTY4MCw3ICs2ODAsNyBAQAogCiAJWkZpbGU6OlJl'
+          'bW92ZUZpbGVWKCIlcy9lbWJlZGRlZC5tb2JpbGVwcm92aXNpb24iLCBtX3N0ckFwcEZvbGRlci5jX3N0cigpKTsKIAlpZiAoIXBT'
+          'aWduQXNzZXQtPm1fc3RyUHJvdkRhdGEuZW1wdHkoKSkgewotCQlpZiAoYlJlbW92ZVByb3Zpc2lvbikgeworCQlpZiAoIWJSZW1v'
+          'dmVQcm92aXNpb24pIHsKIAkJCWlmICghWkZpbGU6OldyaXRlRmlsZVYocFNpZ25Bc3NldC0+bV9zdHJQcm92RGF0YSwgIiVzL2Vt'
+          'YmVkZGVkLm1vYmlsZXByb3Zpc2lvbiIsIG1fc3RyQXBwRm9sZGVyLmNfc3RyKCkpKSB7IC8vIGVtYmVkZGVkLm1vYmlsZXByb3Zp'
+          'c2lvbgogCQkJCVpMb2c6OkVycm9yVigiPj4+IENhbid0IHdyaXRlIGVtYmVkZGVkLm1vYmlsZXByb3Zpc2lvbiFcbiIpOwogCQkJ'
+          'CXJldHVybiBmYWxzZTsK'
+          ))
+          PY_ZSIGN_PROFILE
+          git -C ios/Vendor/Zsign apply --check "$RUNNER_TEMP/zsign-profile-retention.patch"
+          git -C ios/Vendor/Zsign apply "$RUNNER_TEMP/zsign-profile-retention.patch"
           python3 - <<'PY_PIN'
           from pathlib import Path
           p = Path('ios/Vendor/Zsign/Package.swift')
@@ -2006,6 +2021,21 @@ jobs:
           git init ios/Vendor/Zsign
           git -C ios/Vendor/Zsign fetch --depth=1 https://github.com/khcrysalis/Zsign-Package c4ba9da4283031c07efa03bce42c4b8602d22e73
           git -C ios/Vendor/Zsign checkout --detach FETCH_HEAD
+          test "$(git -C ios/Vendor/Zsign rev-parse HEAD)" = c4ba9da4283031c07efa03bce42c4b8602d22e73
+          python3 - "$RUNNER_TEMP/zsign-profile-retention.patch" <<'PY_ZSIGN_PROFILE'
+          import base64, pathlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(
+          'LS0tIGEvc3JjL2J1bmRsZS5jcHAKKysrIGIvc3JjL2J1bmRsZS5jcHAKQEAgLTY4MCw3ICs2ODAsNyBAQAogCiAJWkZpbGU6OlJl'
+          'bW92ZUZpbGVWKCIlcy9lbWJlZGRlZC5tb2JpbGVwcm92aXNpb24iLCBtX3N0ckFwcEZvbGRlci5jX3N0cigpKTsKIAlpZiAoIXBT'
+          'aWduQXNzZXQtPm1fc3RyUHJvdkRhdGEuZW1wdHkoKSkgewotCQlpZiAoYlJlbW92ZVByb3Zpc2lvbikgeworCQlpZiAoIWJSZW1v'
+          'dmVQcm92aXNpb24pIHsKIAkJCWlmICghWkZpbGU6OldyaXRlRmlsZVYocFNpZ25Bc3NldC0+bV9zdHJQcm92RGF0YSwgIiVzL2Vt'
+          'YmVkZGVkLm1vYmlsZXByb3Zpc2lvbiIsIG1fc3RyQXBwRm9sZGVyLmNfc3RyKCkpKSB7IC8vIGVtYmVkZGVkLm1vYmlsZXByb3Zp'
+          'c2lvbgogCQkJCVpMb2c6OkVycm9yVigiPj4+IENhbid0IHdyaXRlIGVtYmVkZGVkLm1vYmlsZXByb3Zpc2lvbiFcbiIpOwogCQkJ'
+          'CXJldHVybiBmYWxzZTsK'
+          ))
+          PY_ZSIGN_PROFILE
+          git -C ios/Vendor/Zsign apply --check "$RUNNER_TEMP/zsign-profile-retention.patch"
+          git -C ios/Vendor/Zsign apply "$RUNNER_TEMP/zsign-profile-retention.patch"
           python3 - <<'PY_PIN'
           from pathlib import Path
           p = Path('ios/Vendor/Zsign/Package.swift')
@@ -2056,7 +2086,7 @@ jobs:
           test -s "$archive"
           xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=15 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING' ENABLE_DEBUG_DYLIB=NO \
+            -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=16 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING' ENABLE_DEBUG_DYLIB=NO \
             SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
             OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
           app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -2078,18 +2108,18 @@ jobs:
           grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt"
           grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt"
           test ! -d "$app/PlugIns/InventoryTunnelProbe.appex"
-          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 15
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 16
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.6
           mkdir -p dist/Payload
           ditto "$app" dist/Payload/IPAWatch.app
           cd dist
-          /usr/bin/zip -q -r IPA-Watch-1.3.6-build-15-signing-diagnostics-unsigned.ipa Payload
-          /usr/bin/unzip -tq IPA-Watch-1.3.6-build-15-signing-diagnostics-unsigned.ipa
-          shasum -a 256 IPA-Watch-1.3.6-build-15-signing-diagnostics-unsigned.ipa > SHA256SUMS.txt
+          /usr/bin/zip -q -r IPA-Watch-1.3.6-build-16-provisioning-fix-unsigned.ipa Payload
+          /usr/bin/unzip -tq IPA-Watch-1.3.6-build-16-provisioning-fix-unsigned.ipa
+          shasum -a 256 IPA-Watch-1.3.6-build-16-provisioning-fix-unsigned.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: IPA-Watch-1.3.6-build-15-signing-diagnostics-unsigned
+          name: IPA-Watch-1.3.6-build-16-provisioning-fix-unsigned
           path: |
-            dist/IPA-Watch-1.3.6-build-15-signing-diagnostics-unsigned.ipa
+            dist/IPA-Watch-1.3.6-build-16-provisioning-fix-unsigned.ipa
             dist/SHA256SUMS.txt
           if-no-files-found: error
