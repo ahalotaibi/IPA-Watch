@@ -1,0 +1,89 @@
+name: IPA Watch test HTTPS certificate
+on:
+  push:
+    branches: [validation/ipawatch-certificate-picker-20261219]
+    paths: [.github/workflows/ipa-watch-tls-issue.yml]
+permissions: {}
+jobs:
+  issue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - name: Install certificate client
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 20 -o /dev/null https://acme-v02.api.letsencrypt.org/directory
+          python3 -m venv "$RUNNER_TEMP/ipa-certbot"
+          "$RUNNER_TEMP/ipa-certbot/bin/pip" -q install certbot
+      - name: Verify DNS and issue public certificate
+        env:
+          IPA_CSR: ${{ secrets.IPAWATCH_LOCAL_TEST_CSR }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cd "$tmp"
+          request_path="$PWD/phone.csr"
+          test -n "$IPA_CSR" || { echo "Phone public CSR input missing"; exit 1; }
+          printf '%s' "$IPA_CSR" | base64 -d > "$request_path"
+          unset IPA_CSR
+          openssl req -inform DER -in "$request_path" -noout -verify
+          openssl req -inform DER -in "$request_path" -noout -text | grep -F 'DNS:ipawatch-local-test.dynv6.net' >/dev/null
+          export IPA_CHALLENGE_FILE="$PWD/dns-challenge"
+          cat > "$PWD/verify-dns" <<'HOOK'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          test "$CERTBOT_DOMAIN" = ipawatch-local-test.dynv6.net
+          [[ "$CERTBOT_VALIDATION" =~ ^[A-Za-z0-9_-]{43}$ ]]
+          record="_acme-challenge.$CERTBOT_DOMAIN"
+          printf 'DNS TXT Name: %s\nDNS TXT Value: %s\n' "$record" "$CERTBOT_VALIDATION" > "$IPA_CHALLENGE_FILE.next"
+          mv "$IPA_CHALLENGE_FILE.next" "$IPA_CHALLENGE_FILE"
+          for i in $(seq 1 72); do
+            if dig +time=3 +tries=1 +short TXT "$record" | grep -Fxq "\"$CERTBOT_VALIDATION\""; then
+              sleep 30
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "DNS TXT record did not become visible before timeout." >&2
+          exit 1
+          HOOK
+          chmod 700 "$PWD/verify-dns"
+          (
+            for i in $(seq 1 90); do
+              if [ -s "$IPA_CHALLENGE_FILE" ]; then
+                printf 'Add this public DNS record to the test zone.\n'
+                cat "$IPA_CHALLENGE_FILE"
+                exit
+              fi
+              sleep 2
+            done
+          ) &
+          watcher="$!"
+          "$RUNNER_TEMP/ipa-certbot/bin/certbot" certonly --server https://acme-v02.api.letsencrypt.org/directory \
+            --manual --preferred-challenges dns --manual-auth-hook "$PWD/verify-dns" \
+            --non-interactive --agree-tos --register-unsafely-without-email \
+            --config-dir "$PWD/config" --work-dir "$PWD/work" --logs-dir "$PWD/logs" \
+            --csr "$request_path" --cert-path leaf.pem --chain-path chain.pem --fullchain-path fullchain.pem
+          kill "$watcher" 2>/dev/null || true
+          openssl verify -purpose sslserver -verify_hostname ipawatch-local-test.dynv6.net -untrusted chain.pem leaf.pem
+          cmp <(openssl req -inform DER -in "$request_path" -noout -pubkey) <(openssl x509 -in leaf.pem -noout -pubkey)
+          mkdir -p "$GITHUB_WORKSPACE/cert-out"
+          python3 - "$GITHUB_WORKSPACE/cert-out/IPAWatch-Local-HTTPS.json" <<'PY'
+          import base64,json,re,sys
+          from pathlib import Path
+          material=Path("fullchain.pem").read_text()
+          certs=re.findall(r"-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----",material)
+          assert 2 <= len(certs) <= 5 and "PRIVATE KEY" not in material
+          clean=["".join(c.split()) for c in certs]
+          for c in clean: base64.b64decode(c,validate=True)
+          Path(sys.argv[1]).write_text(json.dumps(clean))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-local-HTTPS-public-certificate
+          path: cert-out/IPAWatch-Local-HTTPS.json
+          if-no-files-found: error
+          retention-days: 2
