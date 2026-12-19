@@ -1259,7 +1259,7 @@ jobs:
             -only-testing:IPAWatchTests/CoreTests/testInstallHandoffBuildsOnlySameHostAppleInstallLinks \
             -only-testing:IPAWatchTests/CoreTests/testSideTVstorePublicTagIncludesBuildAndOfficialIcon \
             -only-testing:IPAWatchUITests/IPAWatchUITests/testLocalSigningPageStartsWithoutCredentialsAndExportDisabled \
-            -resultBundlePath "$RUNNER_TEMP/background.xcresult" CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=IPA_WATCH_LOCAL_SIGNING
+            -resultBundlePath "$RUNNER_TEMP/background.xcresult" CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS=IPA_WATCH_LOCAL_SIGNING
   build:
     runs-on: macos-15
     steps:
