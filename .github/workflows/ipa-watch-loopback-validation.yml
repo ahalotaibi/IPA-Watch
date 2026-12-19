@@ -1,0 +1,140 @@
+name: IPA Watch loopback install compile and tests
+on:
+  push:
+    branches: [validation/ipawatch-certificate-picker-20261219]
+    paths: [.github/workflows/ipa-watch-loopback-validation.yml]
+permissions:
+  contents: read
+jobs:
+  local-install:
+    runs-on: macos-15
+    timeout-minutes: 22
+    steps:
+      - name: Prepare isolated Swift package
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir -p loopback/Sources loopback/Tests
+          cd loopback
+          python3 - <<'PY_SOURCE'
+          import json, base64, gzip, pathlib
+          encoded = (
+              'H4sIAAAAAAACA7VcjXPbNrL/VxBdp0PeUbTkrzi8OE7qJK+e5sPPcq9vxtJ4aBKy+EyROn5Ydn3+3293AZAgSMpuk7qdWCKAxWKx'
+              'H79dgH4YTNIyC3i+9SkN/PgkyQs/jj/7STTneeHm62heDDw2iJarNCvYx7RMQr+I0mQK/+VFVgYF6xrJHqYJgx+elEt2ktz6cRR6'
+              '7EOWpRl7YIGfc7ZI88Jhfp5z+LXkhQ+EffYoxsW8YGkWXUeJx349+1Q/zPi/S6B/8h6e/3ryHtnApiiJCgspemxSZFFy7TBkGDqd'
+              'JMV43zHHsUP6Zdk2KxZZus4Vw/iztcXOF5xFeV7yjK2y9DbKYck581nIb3mcrng2DNKkyNI45iF7/2XCEn/JHZZAc8b8hPnZVVRk'
+              'fnbfoBqm6yRO/RCXBEtnZQ6E8nK1iiMgs5Syc2DlwBUnmiydA70UvmYMet9GAXdrmiiREBg7JGm6cbrmGQo3tOxmp9i/4jH2g95u'
+              'DvMVVs5XfuYXaeax6cCdDmDaZVQUILsPy1VxPymvcpRZAsrhsbkf51yjeV36WSipugFoRcHeHLJth+iXxfxAPnwND/d2xGawF4ds'
+              '5NQ0JHeCBujOBBQrn99bD+IZ7KnZF3+sseu6+zu2ixvgR0luUW9tUpv9+KMg4c6jLKd5p4PhdFA/j/3m466JNLI1c6C81quXwMF4'
+              'e1tj4YeRzf7zH2btHkDT3st2yw8jdnjIdveUftc/j3ZbJLBhRRzCbknhILsOPlKrlMTXoBXc28BTB/EXuEMLP5+U83l0Z8HWx2i/'
+              'qD/Tge30tUMbA1Y4TEYGo4zaxYH6qm79jAUpuIuEJwVqHOj6cfVd18u6l5sHCw66jhuyKIpVPh10dqO5SIc7m0nJDoGzwsKPbXUF'
+              'uV6h6znUR5VZ/LyV5Tyeu8IpAQUkZLRVPgaaq8+iz6NyVCieVcZBtMpTwbzTwRao4T/qQW5ZRqFobhi1YgepKHdx6hcLjZYgDsSA'
+              'qOrigsHj9urDV35w41/zDaP91cqNVr4xLEuvNg3KuB/eN4f4ZbEAsRX3jRVPp5aQJcn5he3VD3DzXthNImopoE0UEYCG7A1s8iQE'
+              'sshVpWnWk7K0+0ZOB6bc7Hr/5mUSQFQL0pBbVxAMY44hRcUc8P4YKeoHRVTEXH2tYs3wDXuPwe7B1NAXiqQb5eSFwR4lTe0JEa2+'
+              'mwZekTDd8F7Fn9G0vysZNZ7vjbefoN7w2tb+HjihV6MOv9jrMrscb9fPMzxr/Xm/0+9VnINzOyWNtSjuoc/T22rHZ7RVM0MTtbWm'
+              'qMSbRKggE/Cbfpa3/PXxAgJvUPBswgtX4ojqWd29YwK5S9+HfE290/2ZkExFJuk4wMf9dQZYuR7oc5WncVlwQaDJSlTwpccuRJPH'
+              '3iX3M2Droik2oIYYE2IKdL2YDm6iJMTP00Gezou1n/GhXBJioOkA4gE2y2ezmWOSU4IhgtOB0I9hFALr0TziGT5XSoMEZQepHNgq'
+              'P2JjmxvBBe00NtCHWc2D9jHjRZklrMju2WmGoLS4/wT+asKzCHbwd8LpLnJqzbN0qXchxlF6Qir4CRbK5mm29KHRvVvGAAdXSADA'
+              '38iughj8D+xpSUO6ugJBSfSPpHnCszpv+Fs0Z2luRV8nQEMmEe/9bI3YriOnkI++8GKdZjfV9wkPSgwg6IS3AEefZtGtXwDeziGw'
+              'FMM4ugX4HEteCCYDD4ThAXADcF6WEMkrHA/AO8GFxoJYfg9ML4eQy8DvkJ1/mjCxl8U9CoSQuEL4SDTKWXG/4hLrlysE9DmbRzHP'
+              'HUFRbDimCzcc/LUfo91h6gDgndE8BPH9IOCrIid2kmHFPs7lJznYCQD9eZT4MQsAAOasR9geewsxacGDG+B+AvbkX8W8kX999KO4'
+              'RM/QyL8gqVAUHUAz4YlctIMtZxjGHVYm/i0MRorU51wwD58+wnqVZ1iJ7SCTBJsv0Te8j/KVXwSL/8XvAqKjkqfZNRr2GpvcSCyk'
+              'WjqYe5tgXC3zy29qye1eeurXbs2j64SHJ6fvtGRSbzcDebuHEdjbHRqBvt2M6jGJfocegE6bzQIwJwkPpLldfL36f/hyUjkUXPpx'
+              '1YNcnDdrE8lScJNeZzp+1O6tMI5HUKSjQ16k4J4xC6Hkb0OmrczFQ0Ot1agpdYf9abikwaRLYAf9XdciJVeiriCy/7GRBkNkg5gk'
+              'aVT8AXDPyaH9i5otsPpf+D3uBICsM35dQphFff8FrRkeTe6XV2kcBZ+i5EY8U9sL32attKOeJ8qRDAlDcNKkj+AF3APXWvWpMGGl'
+              '5q58MYfZYV1yoOLHEeny3s7+5cHL0eWrsY7AcIiR1ElP4RoG3kyhijhXmwwz5jy4VApwGQD8L7ilvvdTrwgY4KKgIsWX3yBYFWmQ'
+              'xuCN3a8iDumpI066kl0uZZy6hCB/SblqxY8F5NxcBg9FUpJz9HU8h/QySi5hSN0otXfzJC6s4BbEbmKozF/KleJHjhECCXnIFbAW'
+              'rDxdCsentRQ0UoIM5Z1RxkMyig9JuEqjBBNhyqxOwRCkZUwH4+2X7gj+GyPIECbi+om+fOVupY3UPtcqcwJZYk7bSH1lZr6hCkXd'
+              'KlNAxVGfjT7KTWCOLT8aPaTgUd0lpmq2kxfBBRCGarYpyyAGfudGdq78H/iVIgpEshflKkx+TeJ765IWiWCg9lOQz/2UprHuqMgh'
+              '87yMsQaZ5P6cfy4LjKOnuDk8e+2HIQyep2+OTBu7RnwpGi01FwTlKJb//Cjo2uguRo4MLxnJX7Qoq5P4kNy3bmghn3OEAfOM82om'
+              'ImGblZwE8ownF4AhAkc3h+b+mhSyDiCqdb1A34J8g9FknHQVJ9LlV4tD9nFJqzl3/ehy7i+j+B7X/+7j5cmXD+dCCsgR1nbaA7DF'
+              '6co1sVbU0z/miY1Fzc98mWb3n/x7CK+v8xSyAmi8jJI3LvncJ2TdiDzAHA5211GxEGTP+BXCX6tIPabRdlFXHcBpkIVQYB3bMMcP'
+              'o4pHsEVi0s3plzmjkBzWvne2ravoGpxC5EOcJS6E4ty9nI/wZ/ycFWh7iRGo2Uhb1yn2hN9pSvHYylwUWcMKEUOfcQxSBL4JJiYA'
+              'nTGLAbQM4ZlfZyg2wE1pBvkjVrEBqxZRzCDTYJDEM6xD0WiZx7k1acwLqIyF9fdc4n8WQG4EaCsQ8AcSYEpJAInjLCJiwkoZ+i6Y'
+              'DAIdhQ4QlqsVhlYZFtW5ZTM/v4fvdb2HSlbNICAx+8+16zQ9AeDkqGDnfn7jhiAPGBBa4KJkMc0tYcGEtDCxI3axFjxBN2c4LW0q'
+              'LAq7pAc9+b+K0lp+YEZpQpoyQggeUaOPxSTnSAXcIiDWIkpKIcYHZgVYmaAeesvrLiTniEzljd06A6D0whXCfWgbtKyiiVgj8Ksj'
+              '/H5cpaYF7jBYANhYUa7U2gMEgeWSW4Vk39MFQemQ/U+lt4/tmak2KooZf3yd6EGDNs0Oxn9dgV7yn32Mi+jrHphYT/dZiY7aZGg4'
+              'VFwaZv/YPR4SecjU5CQP3X0om3Sp8Ov11/PUtIcYxPq7hWnfNO0lyXp/U0z48MjN/DWB+V7Vph3tW3Wfrm/IOioUpHCVcQLRKVwc'
+              'o/IwOQVN57YKzA1kpCVOOh6q0qcaBD2HAbVA+r25v9AhZSlCc0jhaeyGyR5BSVCPHgwStbFxNASwMGG6i7LAs1LL7tshoXNz2E+0'
+              'cDfA+IBnsd+ugH0MKt3RSiI9CwZ45RPuuwKbuOnu07Gsx6ccQMLXdRVAdwEXa5iHOs+okgDegL4duaLEZOFD++kJQK8hVyAXK5WI'
+              'Pts94zRf/G4OiNAKwabiKIHBYGFr2Lx/sD27z5y/1TM9Yzuf2srKsff4vqYqPn/HniOY8cHINrau2rV+9X/sRFNtn0nwYn4tTl8n'
+              'PEf3ALozj65LARRcvsIT18w3RAeDwHMsOdjzCaJ8AAof0+xM1keA3kG7P57YThZpGYcTXhyn6U1EJRYD9FeFCsFNgzVU0Jo3D6ka'
+              '4lYpixwNaVwS5QtERvm7JJRHFlh6sLvAt0B70sW5TxxbUJ9vObyQR6B2mw8Li/F4FyWHzjkCcQ1CqaVVBXtP8O3A4mN+7WNt70t6'
+              'xkNI9YOiUQdo2hPuh8gFaRaAokfs5/PzU5D3mXzmUCeCFGV+TPj9kG2PRvI5HonDAzF9l3HQuRD0wNLhJonhIaHdSQEZpWkIrwpY'
+              '4wooXtW3kxuLbgN8rkqVYirtLNg4HjJk0ld9ojK2qSjS3eDxT9KKW0Y6BNDSdAhiEgpjLSNtnh6L0cBXA8y2I1+7LCGG113a58eq'
+              'aNvrQuuqbjOR2wwzGy72qYDU3VmEaF1qeLiiwpVWAHdlkfaBHlbj9EXovTPIo2/5u7hBWmGaBisa0qqed4tYhs1LbaJmDX6D6J0G'
+              'd/IsnR20jIAQDFpBXaXDpeCp1qVNN1QUFUCDoqSHngN7oOU1anmtTE4brOTXlbzQGSrqgnniYNUE7E6xX0ThrMFkV68moDCxxHOi'
+              '5K4RJB1GHwPtMMTMfKK5iH5VF2laR24QpznXV9YTTsG98uhW7+mgRpTLMgYNCcWBSeV/uzVI0ehXoQ6aDa3SxKiILSHoLUvwj3h7'
+              'CRbJP/HkGm/ijB1Q7jtsU08Oxq+2TXwRLMrkBrTLYWq8I/xVS4Z1LBFCF70OD0X9UdQugNYf1LbqwiIFD335sNNEsIsL7F1fScF1'
+              'qWnJYbY2tW9mqRdgS3iDDIlmfnLNrXQuN/RivOOwMYRA8Xtm2/0VBqDilmDt2U9UhjqUFDlCkZDfCRkV/A59jYhMFPo96nbhuq+R'
+              'AMEJIjBzxJUiQqciaLZn/lOr1u6mYeQPG0q9AIPD00Vk1JjwUUwHQnuhlKVLGpL0E/aCi+6m37ecDsvsszOxLGFnpoWpBao6vVGA'
+              'Q2dDd2epm1vfCVR3Y3n4071Hd9WyKUw/ME5xJOQBChaRktdNj45wyMDuumfLGkS0HAgDVnVLWeo7qBWo4sV08D8fzsWtkJ8/vHs/'
+              'HczqMzypXHLcBWptK9Koxu2ZCByIBbfG4gwI567iojLnajd6gwbEiDjEA1JLndxKEWNQELIIs3T1EeVh2SRZPyg++ysgj80bPE4k'
+              'KQhhkjmRjU4HnnYHVbIF/qgHxtGOoKVFswZud4j4Bc0QEXEfg4/HItt13ZkLy1gusXpZXZiy8A66u15EBeiaH/BcR96tA1IhmXoD'
+              'hTDE1yE4anNzZP95hJdELKrxj8Q2iRu5WK1d+ivRMjYug1Il/0KA4uqW5ax9baxiyrw3DLpVgBvMIbkaKg8kNA37gikMYwooDZ1D'
+              'FnHyNup4WnHQ1OrbsaCvUiVJrzWUKsqOqtt41oiMiJzwerrUfVp+dS/VxtJFAoYL20W8ECDDtXjPTFfoeg8qHPrFrVUMi0aZIOse'
+              '/Ws/wYt+M3cTO/WF/8aMd8v4j82nXeW1vXa8pThHGbmua0zXNeqCyka6Np26487sUlCqo/H4mTtf5/6xgkJnSOr1SVK86QzTNBMq'
+              'iphRONbecCyP1HPKa+j8Q8R2+hcFXqK41dGvciJ9VZ9NyvMM7XCeutMqsm4ksTveF4KAxL5g4iZthJVFpAjkMx97HUtTpJ4eu0Lm'
+              '2N+3plOrWlFHgGr7xOcWsCRsPpQi7Q/cVccR+NnqYL1j32kpdLv/HWVWYim5XItiHlCgJfdb3m1mIpKyXimADCo+NDxlDxsNGlID'
+              'F2w/R3KyLikKKFKnBEwQ92a8ev3CHGq98PF1noAqWVspRJBiCMbK/SXs6XNvO9c60iGP7dGIff1FSmV7tM9OIcmK/JhJCWm6Q7/s'
+              'loGRE+5Qf8q3Uf+tSumzqmAkYSAZryvbT7MU4iGaXTPTuKxrmZpnaIQMXZfanPSfAlEQoVKDLJ7hPSVRe8B7W1jPBcf4kcpn1Q2T'
+              'HrPA4YIWrJrfWEX6dT7PuXxrbH+3W7d6iH034XWnZB05SCspw/FVzSu7P1KLE3sAnrlRUPnnEwX2ugRO6ivdoSDpyd9UkQAPSImL'
+              'YRE9cnrsKqRXx0MNdemtfVcnLN/urHVvPNolP0wXkhsewUxB9OtBItJciuBa32SUMecEX0cbvtHC3VG7dCTfn8PLPESl8YYCObrD'
+              'J6GvCIFRpsK8hr/3OzOR4Z964w+nqMFt+/UQam+8FQIgo+Mduu7XOR4R0m5cJngvnAKAY/0+DOXafhSrV7+wfTzDzceHINaa2tK/'
+              's0ZycyAWYAeA/a/F987LjlTC0imPkLJ4+loSehbH44rjuiuR2Ty/qFc014XP3hxKJjZObsyDFSQLRtcSGNNZlP2Ma3DN6HdSRzyl'
+              '8cqQ1HcZg7Q7cuY7T2SkdT5K0ZyIyKisQv65MOKphRMabarghWPreH6sFd3IpcjHeIVmeCxeifFYkkJoTjPZCBRkvJSQQC/EPHYV'
+              '4ivn0119aDgjU1rCBeGtwc2ooClVwlAKABgipjb0E0aVYx1lPRBGMtgEMPhvvZnitwEoEKgRhjiSfpZVtIxqsREQkZXviiQ6t0WE'
+              'q56KkAxfNWpohDBy1y3/XHUQPrqufx42wiye+1nl6jw9Fr4fja0a6rD9vcu9nX0bXymj0codtK9hdYbuzRlWh7BluffbocdfCzf+'
+              'EMSod2Io1teCGps0QzDWpRg9lXd1ukRXieRrAV73YYltan7zvMtkR3utpz7TBZ4mgrijHY7jIfd7eQLsbHrXpzpgLLNYHaxfqmNl'
+              'T6OIkTG/8Yw5NvihdRTHpzzD18PQWSt+MflTGNdrHzEnfH0mK6Sy2kJTymcbpqtVVh4qeuwtzwN/hRv/tlq2VRM7ovjyrzQKbTqP'
+              'MMZboLO2huLg/7/h2f1cvM12DhS6/wAGtWz8Kxjy0f8dY9dp8hbCAd2SZrIBso/fENtiaG2+zNUzmydpHft1akS7ipRVz184X+U/'
+              'pcXiDAtA+ddk4i85bsDkK11usLrenalO++gvX9RlL0SDwfZo/Coc7Q/5y7294e7L0Xx4sD8aw6dxMHr1ku+O/THElhdNasbdtQ3X'
+              '46YD8fqbeufL5Xc+bpKbZtf1uwgH4+2dxp/qiEKj5C7PjnC26iXt1mU58ZqZmiEEE8YpqjtzEEHdET6R1+Wmg/fQhf0ICXS7xJ+m'
+              'anWwLb8m68xfWf0vW660FnmHQ1z5UG9WkiLihYzGS6t2+7XW1qQWslK/tTkTVBpkZvaRqJQZ9Oj91zZBpHRRvx1rUhS/O4kCkXcw'
+              'Kis+/Lv0Y4soVG/WzpzOV2sNnsTdjyZHig69gTtz57GPRwZo5i69dSaKnp5t97MCQ+Ufk3DqvyWxubu4tFlpk365BJs2D0a97Rls'
+              'XADtGuwXC22wXsbtHad2rX4JedbUJ7lt9tFF9RIx7Uhbx5u3UtC9nHEMPvmZvz45xbviX8Fmsijk2h2rz3LeTg8zJ/RA/RC3AQfa'
+              '3xZxzPeP5P54W1uGM6ichfb8Lf0JHBe53FhImw60QVsoYUFRe+rt7u40ppF/4ASfDO+anmlm1qGq7aBr7jnd37aecH5SJLqXAxQo'
+              'n3YfJv1V3rVLscyVPOVYn+tRQdG+x3RP+PFpsmFiUvHGO+hNfceqDFX1/OyesAIeqjTAoGF+fS+8iyqQqtaMhq+QKVkDGo9gt7FE'
+              'Ph7Z30h4Z/hqZFLe+S6Uhzsm3Zffhe7B0KR70Ev3S/RcquORQfYbyQ13nL3h/vck+coUaK2RCnri31J4/C97XF7ygU0AAA=='
+          )
+          for rel, value in json.loads(gzip.decompress(base64.b64decode(encoded))).items():
+              pathlib.Path(rel).write_text(value)
+          PY_SOURCE
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version: 5.10
+          import PackageDescription
+          let package = Package(
+            name: "IPAWatch",
+            platforms: [.iOS(.v17)],
+            products: [.library(name: "IPAWatch", targets: ["IPAWatch"])],
+            targets: [
+              .target(name: "IPAWatch", path: "Sources"),
+              .testTarget(name: "IPAWatchTests", dependencies: ["IPAWatch"], path: "Tests")
+            ]
+          )
+          SWIFT
+          cat > Sources/SelfUpdate.swift <<'SWIFT'
+          import Foundation
+          enum SelfUpdate {
+            static func systemInstallLink(httpsManifest: String) -> URL? {
+              var components = URLComponents()
+              components.scheme = "itms-services"
+              components.host = ""
+              components.queryItems = [
+                URLQueryItem(name: "action", value: "download-manifest"),
+                URLQueryItem(name: "url", value: httpsManifest)
+              ]
+              return components.url
+            }
+          }
+          SWIFT
+          xcode=$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | python3 -c 'import re,sys; print(next(iter(sorted(sys.stdin.read().splitlines(), key=lambda p:tuple(map(int,re.findall(r"\d+",p))),reverse=True)), ""))')
+          test -n "$xcode"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Run install-manifest and routing tests on an iPhone simulator
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/loopback"
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$udid" -b
+          xcodebuild test -scheme IPAWatch -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO -only-testing:IPAWatchTests/LocalInstallManifestTests
