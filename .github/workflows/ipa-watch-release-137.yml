@@ -1169,7 +1169,7 @@ jobs:
         test ! -e Payload/IPAWatch.app/_CodeSignature/CodeResources
 
         test "$("$pb" -c 'Print :CFBundleIdentifier' "$plist")" = org.ipawatch.app
-        /usr/bin/lipo -verify_arch arm64 "$app/IPAWatch"
+        /usr/bin/lipo "$app/IPAWatch" -verify_arch arm64
         if find Payload -type f \( -iname '*.p12' -o -iname '*.mobileprovision' -o -iname '*.key' -o -name 'automatic-install-public-chain.json' \) | grep .; then
           echo 'Unexpected signing material in release payload' >&2
           exit 1
