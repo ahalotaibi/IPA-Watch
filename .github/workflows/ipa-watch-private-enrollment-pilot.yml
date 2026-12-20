@@ -1,4 +1,4 @@
-name: Build IPA Watch private on-device enrollment pilot
+name: Build IPA Watch private daily-use app
 'on':
   push:
     branches:
@@ -995,6 +995,80 @@ jobs:
         PATCH
         git apply --check "$PWD/app-widget.patch"
         git apply "$PWD/app-widget.patch"
+    - name: Retain local installation without pilot enrollment
+      run: |
+        set -euo pipefail
+        python3 - <<'DAILY_OVERLAY'
+        from pathlib import Path
+        root = Path('ios/Sources')
+        p = root / 'LoopbackInstallCoordinator.swift'
+        s = p.read_text()
+        a = s.index('#if IPA_WATCH_AUTOMATIC_TLS')
+        b = s.index('#endif', a) + len('#endif')
+        s = s[:a] + '''#if IPA_WATCH_SAVED_INSTALL_TLS
+            // Retain only the already-issued, locally stored identity; no enrollment.
+            static var automaticReady: Bool { (try? savedInstallIdentity()) != nil }
+        
+            private struct SavedInstallChain: Decodable {
+                let host: String
+                let chain: [Data]
+            }
+        
+            static func savedInstallIdentity() throws -> (host: String, identity: SecIdentity, intermediates: [SecCertificate])? {
+                let url = try chainLocation().deletingLastPathComponent()
+                    .appendingPathComponent("automatic-install-public-chain.json")
+                guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+                let metadata = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard metadata.isRegularFile == true, let length = metadata.fileSize,
+                      (1...180_000).contains(length) else { return nil }
+                let ready = try JSONDecoder().decode(SavedInstallChain.self, from: Data(contentsOf: url))
+                let suffix = ".ipawatch-stg.dynv6.net"
+                let label = ready.host.dropLast(suffix.count)
+                guard ready.host.hasSuffix(suffix), label.utf8.count == 32,
+                      label.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                      let leaf = ready.chain.first,
+                      AutomaticCertificateName.matches(leaf, hostname: ready.host) else { return nil }
+                let (identity, intermediates) = try LoopbackTLSIdentity(host: ready.host).validateAndInstall(chain: ready.chain)
+                return (ready.host, identity, intermediates)
+            }
+        #endif''' + s[b:]
+        old = 'if let operation = Self.automatic, let automatic = try? operation.installedIdentity() {'
+        assert s.count(old) == 1
+        s = s.replace(old, 'if let saved = try? Self.savedInstallIdentity() {').replace('prepared = automatic','prepared = saved')
+        a = s.index('#if IPA_WATCH_AUTOMATIC_TLS', s.index('struct LocalInstallEnrollmentControls'))
+        b = s.index('    @ViewBuilder private var manualControls:', a)
+        s = s[:a] + '''    @State private var manual = false
+        
+            var body: some View {
+        #if IPA_WATCH_SAVED_INSTALL_TLS
+                if LoopbackInstallCoordinator.automaticReady {
+                    Text("Local installation is ready.")
+                    DisclosureGroup("Manual setup", isExpanded: $manual) { manualControls }
+                } else {
+                    manualControls
+                }
+        #else
+                manualControls
+        #endif
+            }
+        
+        ''' + s[b:]
+        s = s.replace('IPA_WATCH_AUTOMATIC_TLS','IPA_WATCH_SAVED_INSTALL_TLS')
+        assert all(x not in s for x in ('Private test invitation','.enroll(', 'IPAWatchEnrollmentOrigin','AutomaticTLSClient'))
+        p.write_text(s)
+        for file in [root/'AutomaticCertificateName.swift', Path('ios/Tests/AutomaticCertificateNameTests.swift')]:
+            t = file.read_text()
+            assert 'IPA_WATCH_AUTOMATIC_TLS' in t
+            file.write_text(t.replace('IPA_WATCH_AUTOMATIC_TLS','IPA_WATCH_SAVED_INSTALL_TLS'))
+        for file in [root/'AutomaticTLSOperation.swift',root/'AutomaticTLSClient.swift',Path('ios/Tests/AutomaticTLSClientTests.swift')]:
+            file.unlink()
+        for lang,old,new in [('en','This beta','IPA Watch'),('ar','التجريبي','IPA Watch')]:
+            file = root/lang / 'Localizable.strings'
+            file = root/(lang+'.lproj')/'Localizable.strings'
+            t = file.read_text()
+            t = '\n'.join(row.replace(old,new) if row.startswith('"local-sign-') else row for row in t.split('\n'))
+            file.write_text(t)
+        DAILY_OVERLAY
     - name: Prepare Xcode project
       run: |
         set -euo pipefail
@@ -1003,13 +1077,13 @@ jobs:
         echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
         brew install xcodegen
         xcodegen generate --spec ios/project.yml --project ios
-    - name: Test local installer and widget signing rules
+    - name: Test local installation and secure certificate matching
       run: |
         set -euo pipefail
         udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
         xcrun simctl bootstatus "$udid" -b
         xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$udid" \
-          -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/AutomaticTLSClientTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_WIDGET_SIGNING IPA_WATCH_AUTOMATIC_TLS'
+          -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS'
     - uses: actions/cache@v4
       with:
         path: |
@@ -1033,7 +1107,7 @@ jobs:
         export CARGO_TARGET_DIR="$RUNNER_TEMP/ipawatch-device-target"
         export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)"
         cargo build --locked --release -p idevice-ffi --target aarch64-apple-ios
-    - name: Build and encrypt the private iPhone pilot
+    - name: Build and encrypt the private daily-use iPhone package
       run: |
         set -euo pipefail
         library="$RUNNER_TEMP/ipawatch-idevice"
@@ -1042,7 +1116,7 @@ jobs:
         test -s "$archive"
         xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
           -configuration Release -destination 'generic/platform=iOS' \
-          -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=27 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_WIDGET_SIGNING IPA_WATCH_AUTOMATIC_TLS' ENABLE_DEBUG_DYLIB=NO \
+          -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=28 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS' ENABLE_DEBUG_DYLIB=NO \
           SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
           OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
         app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -1064,24 +1138,22 @@ jobs:
         grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt"
         test ! -d "$app/PlugIns/InventoryTunnelProbe.appex"
-        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 27
+        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 28
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.6
 
-        # Configure only the public issuer origin and trial zone on the unsigned bundle.
         plist="$app/Info.plist"
         pb=/usr/libexec/PlistBuddy
-        "$pb" -c 'Add :IPAWatchEnrollmentOrigin string https://ipawatch-enrollment-staging.a-h-alotaibi.workers.dev' "$plist"
-        "$pb" -c 'Add :IPAWatchEnrollmentZone string ipawatch-stg.dynv6.net' "$plist"
-        test "$("$pb" -c 'Print :IPAWatchEnrollmentOrigin' "$plist")" = 'https://ipawatch-enrollment-staging.a-h-alotaibi.workers.dev'
-        test "$("$pb" -c 'Print :IPAWatchEnrollmentZone' "$plist")" = 'ipawatch-stg.dynv6.net'
+        ! "$pb" -c 'Print :IPAWatchEnrollmentOrigin' "$plist"
         ! "$pb" -c 'Print :IPAWatchEnrollmentGrant' "$plist"
-        grep -Fq 'Private test invitation' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        ! grep -Fq 'Private test invitation' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        ! grep -Fq 'Extension provisioning profiles' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        grep -Fq 'Local installation is ready.' "$RUNNER_TEMP/ipa-watch-strings.txt"
         mkdir -p dist/Payload
         ditto "$app" dist/Payload/IPAWatch.app
         cd dist
-        /usr/bin/zip -q -r IPA-Watch-1.3.6-beta-27-private-enrollment-unsigned.ipa Payload
-        /usr/bin/unzip -tq IPA-Watch-1.3.6-beta-27-private-enrollment-unsigned.ipa
-        shasum -a 256 IPA-Watch-1.3.6-beta-27-private-enrollment-unsigned.ipa > SHA256SUMS.txt
+        /usr/bin/zip -q -r IPA-Watch-1.3.6-Daily-unsigned.ipa Payload
+        /usr/bin/unzip -tq IPA-Watch-1.3.6-Daily-unsigned.ipa
+        shasum -a 256 IPA-Watch-1.3.6-Daily-unsigned.ipa > SHA256SUMS.txt
 
         grep -Fq 'ipa-watch-local-sign-run' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'local-tls-import-files' "$RUNNER_TEMP/ipa-watch-strings.txt"
@@ -1089,42 +1161,41 @@ jobs:
 
         cat > "$RUNNER_TEMP/artifact-public-recipient.pem" <<'RECIPIENT_PEM'
         -----BEGIN CERTIFICATE-----
-        MIIETTCCArWgAwIBAgIUFtwoOD030Q7stxQcPl5G4UGUPQ8wDQYJKoZIhvcNAQEL
-        BQAwNjE0MDIGA1UEAwwrSVBBIFdhdGNoIHByaXZhdGUgYmV0YTI3IGFydGlmYWN0
-        IHJlY2lwaWVudDAeFw0yNjEyMjAwNDMyNDVaFw0yNjEyMjUwNDMyNDVaMDYxNDAy
-        BgNVBAMMK0lQQSBXYXRjaCBwcml2YXRlIGJldGEyNyBhcnRpZmFjdCByZWNpcGll
-        bnQwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDm87ZBvtWN5u7wJjRj
-        ygNIoqJ29XP2lpzHlaaJzW4yTQvAsEIBkczFPOxpNzxayytaHyFNQzfM1pjb2ZZv
-        aizkGMs2X3xWpgpFaGG3aS27y0JQys3/dq9Ss6yul3nOJm47Vceib9Nb88sEUicw
-        euEC5mhkAJZnM0LliaSLlg/TVF2qI8xc82fIIMDEj0hUWK9pBAjRnyjEENpjLDfD
-        9FH5HH9AmJpLpyTe0yw0mjHkurrpHzL/EuU7dixbv0qC7E6cyuFzGQCB1V3bhfln
-        LOVhvG4T2aGgDaOrvgFBzTytZx2eynUCsHIA6TWng595ZfDDQKaQE9PPwQzBpdsv
-        MLJ9kS0Qp2Dd9cD48v+r9wN585MUefD9GS3STpB0gUE601fGc4pRbOYWaIiNTFaL
-        Y4W5B5Jv1EHmAdjzBVUOW6RT8xPRpGHyyzWJC0QPWW8Gi41RnhzaIHKBfrdYR2g+
-        dI6RBqhIE5houniQXxKxbbMkiRExlTfA72xATz2IgsQi+PcCAwEAAaNTMFEwHQYD
-        VR0OBBYEFGOrqugYYgTUxDldIi3YXtSaa7ejMB8GA1UdIwQYMBaAFGOrqugYYgTU
-        xDldIi3YXtSaa7ejMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
-        ABnMVzN9WBEHlmid9D9R+DumoT1PxbPha+Gyw77+GG1obCQLubRHEx9Hnpn6jc02
-        sGS0h3j2FJ9bD8uGTvwnt8UrycBqtsBVNeNy3MgFB9oVgH/ZmgAA3HPGxbdrE+pn
-        qTi29jrk84ScErc4jyLFx1BxIdc4XPdxjNRuY12GcMSYQfhJ5OKgNpWWlgSPv5sQ
-        A3jlSxiQJv3Iw6thgDGGSCCMiPgDcQx+taHNwmyh7EYlnLIbPD+M6NB1zUwuDnu/
-        mt3LeQCFPXLJsvjgBh2WnZ9wYbGCjCI1fOhEE/Cud0L8VvpEQQSnzDk2zW943mXL
-        IHMNxivZRJYR18quX0UNdN3uZbwA2/JBkfljhW2A1J+rSDFCSIv/ET98MNJXxCvK
-        pHQ2yurpe97eNbDFuUac0Qhh9q32miR9Lbw1+dByl/iqUQF9YhGoihsETd9NpPRk
-        Vxe+frkeDK2tRb4a2MdJ9SEUEkQNvQ2sHz8uk4dkT26ZLVtDfYWWKb43b26SoEQG
-        KQ==
+        MIIESTCCArGgAwIBAgIUIROPHb56dmlwC73LFvHdXLVFwe4wDQYJKoZIhvcNAQEL
+        BQAwNDEyMDAGA1UEAwwpSVBBIFdhdGNoIHByaXZhdGUgZGFpbHkgYnVpbGQgMjgg
+        YXJ0aWZhY3QwHhcNMjYxMjIwMDUzMTI0WhcNMjYxMjI1MDUzMTI0WjA0MTIwMAYD
+        VQQDDClJUEEgV2F0Y2ggcHJpdmF0ZSBkYWlseSBidWlsZCAyOCBhcnRpZmFjdDCC
+        AaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAO7fZvAOe5TM/+WUjt4WqWIL
+        Nt5aOWCVOLAnSRq65zAV7FPUzlQjuTg824aJAPp76vF7O2S9VvtMlQp6LSY663zV
+        7Gh/e6sJLnmvnz56wJojEMGpK7M0BciBdL7JKrbfa+7vUqL/jqvGpGsZoSlPNRnH
+        wE8m2ptQbQmwHUubB5qiNspvK/mx1hYIG7mWOmAo2NI8QLYOE/jcJu0MrHabGRFv
+        2fLEIyheeJZaNCyWsC9UUZuZW3HuHy4Gr+/MW3qshXBkLhWXY1ue/yo1CkdLZPIW
+        +5/odX9blnUaMkMFdekPyvRzFM/y51KnPg2N5IqRS8WFCHWVd+IneKDiDbr+4dkK
+        QbAGzCguQMzFwzXeqdldMVHsuREDIRhCBWxURstj4rs5zvQYdaAkXn2tPWmow0zD
+        sw2VLFfIOSBKtLQfkB5iplFFLuMGjD7IQ0EgpWjNK+OufxhmhM16c9VCS5bh65en
+        LmamI4B6gD9EQb7OnG3uKD8UqchQ3UXk3FPjuO7y6QIDAQABo1MwUTAdBgNVHQ4E
+        FgQUaSxIqhg/H+DYhlu9S07TPLlMtgIwHwYDVR0jBBgwFoAUaSxIqhg/H+DYhlu9
+        S07TPLlMtgIwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAmrSF
+        ak6jn0odJEMtaLCWtQO3qRvy2JVbUOsHpHXPh3+x32v2ohOoVylRfUEZDgzwn9vS
+        dvoHianiy+LfzsWA4ASBPIZkXzt3A62eUOSQDO0J6jIj0m9TFFUU1MPu50qHsclM
+        URLK537strd8rP7epWVnzzaFk2LohkkFXjGRjLf05jD6MDAxsUlWC9UopjziDvqo
+        Rd73vwRSgLNIgxBZBmQbKC8pB4C/KTAHJ+Z+gm1Y1xx5xyqO517bOoPaBbMGS+F9
+        azN8Lsl3rAhTr0nOq7X0SttvTLjPrkoEJRMRMyvjyCeaQp4//pAlig6fjS56S+4B
+        rrAfKM+PayPj4pLK2/O/9Fmr8Bp6W183bigm2IV+gF9pRWhyrJrgQPgjvxbL5yOr
+        aeJWiqDGJMWxJKXt3SmV8oHSHkswlgKdPYL6dEQUIr/g5+J46jQjq3xyV2vgKB6T
+        7f9UGhVFcbr8ET/OCZA1CGTvA6ySHkxL5J9PVCo2S+cxJwr0SryqPRTTqDbj
         -----END CERTIFICATE-----
         RECIPIENT_PEM
         openssl3="$(brew --prefix openssl@3)/bin/openssl"
         if ! test -x "$openssl3"; then brew install openssl@3; fi
-        "$openssl3" cms -encrypt -binary -aes-256-gcm -in IPA-Watch-1.3.6-beta-27-private-enrollment-unsigned.ipa \
-          -outform DER -out IPA-Watch-beta27.ipa.cms "$RUNNER_TEMP/artifact-public-recipient.pem"
-        test -s IPA-Watch-beta27.ipa.cms
-        rm -- IPA-Watch-1.3.6-beta-27-private-enrollment-unsigned.ipa SHA256SUMS.txt
+        "$openssl3" cms -encrypt -binary -aes-256-gcm -in IPA-Watch-1.3.6-Daily-unsigned.ipa \
+          -outform DER -out IPA-Watch-daily28.ipa.cms "$RUNNER_TEMP/artifact-public-recipient.pem"
+        test -s IPA-Watch-daily28.ipa.cms
+        rm -- IPA-Watch-1.3.6-Daily-unsigned.ipa SHA256SUMS.txt
         rm -rf -- Payload
     - uses: actions/upload-artifact@v4
       with:
-        name: IPA-Watch-beta27-encrypted
-        path: dist/IPA-Watch-beta27.ipa.cms
+        name: IPA-Watch-daily28-encrypted
+        path: dist/IPA-Watch-daily28.ipa.cms
         if-no-files-found: error
         retention-days: 2
