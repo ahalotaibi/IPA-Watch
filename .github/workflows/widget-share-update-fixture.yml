@@ -1,0 +1,227 @@
+name: Widget and share update fixture
+'on':
+  push:
+    branches:
+      - validation/widget-share-update-fixture
+    paths:
+      - '.github/workflows/widget-share-update-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build and verify unsigned iPhone packages
+        shell: bash
+        run: |
+          mkdir -p fixture/{App,Widget,Share,Generated}
+          cat > fixture/project.yml <<'FIXTURE_0'
+          name: WatchExtensionFixture
+          options:
+            deploymentTarget:
+              iOS: "16.0"
+          settings:
+            base:
+              SWIFT_VERSION: "5.0"
+              MARKETING_VERSION: "1.0"
+              CURRENT_PROJECT_VERSION: "1"
+              CODE_SIGNING_ALLOWED: NO
+              TARGETED_DEVICE_FAMILY: "1,2"
+          targets:
+            WatchExtensionFixture:
+              type: application
+              platform: iOS
+              sources: [App]
+              dependencies:
+                - target: FixtureWidget
+                  embed: true
+                - target: FixtureShare
+                  embed: true
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.extensionfixture
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_CFBundleDisplayName: Watch Extension Test
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+            FixtureWidget:
+              type: app-extension
+              platform: iOS
+              sources: [Widget]
+              info:
+                path: Generated/Widget-Info.plist
+                properties:
+                  CFBundleShortVersionString: "$(MARKETING_VERSION)"
+                  CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+                  CFBundleDisplayName: Fixture Widget
+                  NSExtension:
+                    NSExtensionPointIdentifier: com.apple.widgetkit-extension
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.extensionfixture.widget
+                  APPLICATION_EXTENSION_API_ONLY: YES
+                  SKIP_INSTALL: YES
+            FixtureShare:
+              type: app-extension
+              platform: iOS
+              sources: [Share]
+              info:
+                path: Generated/Share-Info.plist
+                properties:
+                  CFBundleShortVersionString: "$(MARKETING_VERSION)"
+                  CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+                  CFBundleDisplayName: Fixture Share
+                  NSExtension:
+                    NSExtensionPointIdentifier: com.apple.share-services
+                    NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShareViewController"
+                    NSExtensionAttributes:
+                      NSExtensionActivationRule:
+                        NSExtensionActivationSupportsText: true
+                        NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: org.ipawatch.extensionfixture.share
+                  APPLICATION_EXTENSION_API_ONLY: YES
+                  SKIP_INSTALL: YES
+          FIXTURE_0
+          cat > fixture/App/App.swift <<'FIXTURE_1'
+          import SwiftUI
+          @main struct FixtureApp: App {
+            var body: some Scene { WindowGroup { ContentView() } }
+          }
+          struct ContentView: View {
+            @AppStorage("fixture.taps") private var taps = 0
+            private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            var body: some View {
+              VStack(spacing: 22) {
+                Text("Watch Extension Test").font(.title)
+                Text("Version \(version)")
+                Text("Saved count: \(taps)").font(.headline)
+                Button("Add 1") { taps += 1 }.buttonStyle(.borderedProminent)
+              }.padding()
+            }
+          }
+          FIXTURE_1
+          cat > fixture/Widget/Widget.swift <<'FIXTURE_2'
+          import SwiftUI
+          import WidgetKit
+          struct FixtureEntry: TimelineEntry { let date: Date }
+          struct FixtureProvider: TimelineProvider {
+            func placeholder(in context: Context) -> FixtureEntry { .init(date: .now) }
+            func getSnapshot(in context: Context, completion: @escaping (FixtureEntry) -> Void) {
+              completion(.init(date: .now))
+            }
+            func getTimeline(in context: Context, completion: @escaping (Timeline<FixtureEntry>) -> Void) {
+              completion(Timeline(entries: [.init(date: .now)], policy: .never))
+            }
+          }
+          @main struct FixtureWidget: Widget {
+            var body: some WidgetConfiguration {
+              StaticConfiguration(kind: "org.ipawatch.extensionfixture.widget", provider: FixtureProvider()) { _ in
+                if #available(iOS 17.0, *) {
+                  content.containerBackground(.fill.tertiary, for: .widget)
+                } else {
+                  content.padding()
+                }
+              }.configurationDisplayName("Fixture Widget")
+                .description("Checks whether the widget survives an app update.")
+                .supportedFamilies([.systemSmall])
+            }
+            private var content: some View {
+              VStack {
+                Text("Widget works")
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
+              }
+            }
+          }
+          FIXTURE_2
+          cat > fixture/Share/ShareViewController.swift <<'FIXTURE_3'
+          import UIKit
+          final class ShareViewController: UIViewController {
+            override func viewDidLoad() {
+              super.viewDidLoad()
+              view.backgroundColor = .systemBackground
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+              let label = UILabel()
+              label.text = "Share extension works • \(version)"
+              label.numberOfLines = 0
+              label.textAlignment = .center
+              let done = UIButton(type: .system)
+              done.setTitle("Done", for: .normal)
+              done.addTarget(self, action: #selector(close), for: .touchUpInside)
+              let stack = UIStackView(arrangedSubviews: [label, done])
+              stack.axis = .vertical
+              stack.spacing = 18
+              stack.translatesAutoresizingMaskIntoConstraints = false
+              view.addSubview(stack)
+              NSLayoutConstraint.activate([
+                stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+                stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
+                stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20)
+              ])
+            }
+            @objc private func close() {
+              extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+            }
+          }
+          FIXTURE_3
+          cat > fixture/build.sh <<'FIXTURE_4'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          cd "$(dirname "$0")"
+          xcodegen generate
+          mkdir -p out
+          for build in 1 2; do
+            version="$build.0"
+            work="$(mktemp -d)"
+            xcodebuild -project WatchExtensionFixture.xcodeproj -scheme WatchExtensionFixture \
+              -configuration Release -destination generic/platform=iOS -derivedDataPath "$work/derived" \
+              MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" CODE_SIGNING_ALLOWED=NO build
+            mkdir "$work/Payload"
+            ditto "$work/derived/Build/Products/Release-iphoneos/WatchExtensionFixture.app" "$work/Payload/WatchExtensionFixture.app"
+            python3 - "$work/Payload/WatchExtensionFixture.app" "$version" "$build" <<'PY'
+          import pathlib, plistlib, sys
+          a=pathlib.Path(sys.argv[1])
+          expect=[
+              (a,"org.ipawatch.extensionfixture",None),
+              (a/"PlugIns/FixtureWidget.appex","org.ipawatch.extensionfixture.widget","com.apple.widgetkit-extension"),
+              (a/"PlugIns/FixtureShare.appex","org.ipawatch.extensionfixture.share","com.apple.share-services"),
+          ]
+          assert len(list((a/"PlugIns").glob("*.appex")))==2
+          for path,bundle,kind in expect:
+              p=plistlib.loads((path/"Info.plist").read_bytes())
+              assert p["CFBundleIdentifier"]==bundle,p
+              assert p["CFBundleShortVersionString"]==sys.argv[2],p
+              assert p["CFBundleVersion"]==sys.argv[3],p
+              assert (path/p["CFBundleExecutable"]).is_file()
+              if kind: assert p["NSExtension"]["NSExtensionPointIdentifier"]==kind,p
+              assert not (path/"embedded.mobileprovision").exists()
+          PY
+            ditto -c -k --keepParent "$work/Payload" "$PWD/out/Watch-Extension-Test-$version-unsigned.ipa"
+            unzip -tq "$PWD/out/Watch-Extension-Test-$version-unsigned.ipa"
+          done
+          (cd out && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          FIXTURE_4
+          cat > fixture/README.md <<'FIXTURE_5'
+          # IPA Watch extension update fixture
+          
+          Synthetic app only. Builds 1.0 (1) and 2.0 (2) use the same app and extension identifiers. There are no credentials, network calls, App Groups or special entitlements. Apple provisioning must authorize the main app plus both extension identifiers on the test device. The artifacts are unsigned.
+          
+          1. Sign and install 1.0 with profiles valid for the test app and extensions. Tap Add 1, add Fixture Widget, and open Fixture Share from a Safari page.
+          2. Update to 2.0 from IPA Watch without uninstalling 1.0. Confirm the version changes, the tap count survives, the widget shows 2.0, and Fixture Share opens from Safari with 2.0.
+          3. Confirm the app and both extensions work on the physical iPhone before making any release decision.
+          
+          Local build (Mac with Xcode and XcodeGen): bash build.sh.
+          FIXTURE_5
+          bash fixture/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPA-Watch-Extension-Update-Fixture
+          path: fixture/out/
+          if-no-files-found: error
+          retention-days: 7
