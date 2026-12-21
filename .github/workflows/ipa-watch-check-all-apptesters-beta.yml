@@ -1,3 +1,4 @@
+# Validation artifacts only; does not publish a GitHub Release.
 name: IPA Watch Check All and AppTesters beta
 'on':
   push:
