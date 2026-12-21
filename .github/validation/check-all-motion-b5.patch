@@ -2,7 +2,7 @@ diff --git a/ios/Sources/IPAWatchApp.swift b/ios/Sources/IPAWatchApp.swift
 index 373c104..a094e84 100644
 --- a/ios/Sources/IPAWatchApp.swift
 +++ b/ios/Sources/IPAWatchApp.swift
-@@ -1434,31 +1434,60 @@ final class WatchStore: ObservableObject {
+@@ -1434,32 +1434,61 @@ final class WatchStore: ObservableObject {
      }
  
      private func mergeSource(_ entries: [TrackedApp], refreshUntracked: Bool = false) -> Int {
@@ -51,6 +51,7 @@ index 373c104..a094e84 100644
 -            apps[index].catalogID = entry.catalogID ?? apps[index].catalogID
 -            apps[index].catalogLabel = entry.catalogLabel ?? apps[index].catalogLabel
 -            apps[index].sourceMissing = nil
+-            apps[index].showcase = entry.showcase
 -            if apps[index].latest == nil || (refreshUntracked && !apps[index].inMyApps) {
 -                apps[index].latest = entry.latest
 +            var app = merged[index]
@@ -61,6 +62,7 @@ index 373c104..a094e84 100644
 +            app.catalogID = entry.catalogID ?? app.catalogID
 +            app.catalogLabel = entry.catalogLabel ?? app.catalogLabel
 +            app.sourceMissing = nil
++            app.showcase = entry.showcase
 +            if app.latest == nil || (refreshUntracked && !app.inMyApps) {
 +                app.latest = entry.latest
 +            }
