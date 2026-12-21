@@ -1,0 +1,227 @@
+diff --git a/ios/Sources/IPAWatchApp.swift b/ios/Sources/IPAWatchApp.swift
+index 373c104..a094e84 100644
+--- a/ios/Sources/IPAWatchApp.swift
++++ b/ios/Sources/IPAWatchApp.swift
+@@ -1434,31 +1434,60 @@ final class WatchStore: ObservableObject {
+     }
+ 
+     private func mergeSource(_ entries: [TrackedApp], refreshUntracked: Bool = false) -> Int {
++        guard !entries.isEmpty else { return 0 }
++        struct EntryKey: Hashable {
++            let group: String
++            let variant: String
++        }
++        func matchKey(_ app: TrackedApp) -> EntryKey? {
++            guard let group = app.catalogGroup, let variant = app.catalogVariant else { return nil }
++            return EntryKey(group: group, variant: variant)
++        }
++
++        // Preserve the first match, as before. Index once and publish once rather
++        // than scanning the entire catalog and invalidating SwiftUI per field.
++        var merged = apps
++        var indices: [EntryKey: Int] = [:]
++        var ids = Set<String>()
++        for (index, app) in merged.enumerated() {
++            ids.insert(app.id)
++            if let key = matchKey(app), indices[key] == nil { indices[key] = index }
++        }
+         for entry in entries {
+-            // A catalog import may refresh its own copy, not relink a tracked
+-            // app or move an identically named app out of a different source.
+-            let sameVariant = apps.firstIndex { $0.isSameCatalogEntry(as: entry) }
+-            guard let index = sameVariant else {
++            let key = matchKey(entry)
++            guard let key, let index = indices[key] else {
+                 var incoming = entry
+-                // Catalog entries are available to add; do not auto-add them to My Apps.
+                 incoming.trackedExplicit = nil
+                 incoming.monitorUpdates = nil
+-                while apps.contains(where: { $0.id == incoming.id }) { incoming.key = incoming.id + ":catalog" }
+-                apps.append(incoming)
++                while !ids.insert(incoming.id).inserted { incoming.key = incoming.id + ":catalog" }
++                if let key = matchKey(incoming), indices[key] == nil { indices[key] = merged.count }
++                merged.append(incoming)
+                 continue
+             }
+-            // Preserve the user's saved record/location/version; refresh source metadata only.
+-            apps[index].name = apps[index].name ?? entry.name
+-            apps[index].iconURL = entry.iconURL ?? apps[index].iconURL
+-            apps[index].provider = .source
+-            if let sourceURL = entry.sourceURL { apps[index].sourceURL = sourceURL }
+-            apps[index].catalogID = entry.catalogID ?? apps[index].catalogID
+-            apps[index].catalogLabel = entry.catalogLabel ?? apps[index].catalogLabel
+-            apps[index].sourceMissing = nil
+-            if apps[index].latest == nil || (refreshUntracked && !apps[index].inMyApps) {
+-                apps[index].latest = entry.latest
++            var app = merged[index]
++            app.name = app.name ?? entry.name
++            app.iconURL = entry.iconURL ?? app.iconURL
++            app.provider = .source
++            if let sourceURL = entry.sourceURL { app.sourceURL = sourceURL }
++            app.catalogID = entry.catalogID ?? app.catalogID
++            app.catalogLabel = entry.catalogLabel ?? app.catalogLabel
++            app.sourceMissing = nil
++            if app.latest == nil || (refreshUntracked && !app.inMyApps) {
++                app.latest = entry.latest
++            }
++            let updatedKey = matchKey(app)
++            if updatedKey != key {
++                // A legacy record can acquire catalog metadata and change its
++                // key. Restore first-match semantics for this uncommon case.
++                indices.removeValue(forKey: key)
++                if let next = merged.indices.first(where: { $0 != index && matchKey(merged[$0]) == key }) {
++                    indices[key] = next
++                }
++                if let updatedKey { indices[updatedKey] = min(index, indices[updatedKey] ?? index) }
+             }
++            merged[index] = app
+         }
++        apps = merged
+         return entries.count
+     }
+ 
+@@ -1977,7 +2006,7 @@ final class WatchStore: ObservableObject {
+     }
+ 
+     @discardableResult
+-    private func runCheckSession(_ initial: CheckSession) async -> Bool {
++    private func runCheckSession(_ initial: CheckSession, retryAfterExpiration: Bool = true) async -> Bool {
+         guard !checkingAll, manualCheck == nil, !initial.isComplete else { return false }
+         guard initial.userInitiated == true else { return await performCheckSession(initial) }
+         let work = Task { await self.performCheckSession(initial) }
+@@ -2009,9 +2038,11 @@ final class WatchStore: ObservableObject {
+         }
+         continuedCheckID = nil
+         endCheckBackgroundExecution()
+-        if !completed, work.isCancelled, isActive, !Task.isCancelled {
+-            // A foreground transition can arrive while expired work is still winding down.
+-            await resumeInterruptedCheckIfNeeded()
++        if !completed, retryAfterExpiration, work.isCancelled, isActive, !Task.isCancelled,
++           let checkpoint = checkSession, !checkpoint.isComplete {
++            // If foregrounding beat teardown, retry exactly the unfinished
++            // checkpoint. Return the resumed outcome to the original UI caller.
++            return await runCheckSession(checkpoint, retryAfterExpiration: false)
+         }
+         return completed
+     }
+diff --git a/ios/Sources/ManualCheckContinuation.swift b/ios/Sources/ManualCheckContinuation.swift
+index da330fc..e2e5bca 100644
+--- a/ios/Sources/ManualCheckContinuation.swift
++++ b/ios/Sources/ManualCheckContinuation.swift
+@@ -1,5 +1,6 @@
+ import BackgroundTasks
+ import Foundation
++import OSLog
+ import UIKit
+ 
+ /// An iOS 26 continuation for a check that the user starts in the app. The
+@@ -9,6 +10,7 @@ import UIKit
+ @MainActor
+ final class ManualCheckContinuation {
+     static let shared = ManualCheckContinuation()
++    private let logger = Logger(subsystem: "org.ipawatch.app", category: "CheckAll")
+     private let identifierPrefix = "org.ipawatch.app.check-all."
+ 
+     private func identifier(_ id: UUID) -> String { identifierPrefix + id.uuidString }
+@@ -35,17 +37,23 @@ final class ManualCheckContinuation {
+         // identifiers. Such installs still use the legacy grace period.
+         guard Bundle.main.bundleIdentifier == "org.ipawatch.app" else { return nil }
+         let id = UUID()
+-        guard register(id) else { return nil }
++        guard register(id) else {
++            logger.notice("Continued check registration failed")
++            return nil
++        }
+         run = id
+         onExpiration = expired
+         status = (0, 1)
+         let request = BGContinuedProcessingTaskRequest(identifier: identifier(id), title: "IPA Watch",
+                                                        subtitle: WatchLanguage.text("checking"))
+-        request.strategy = .fail
++        // Keep the current check running in the foreground while iOS waits
++        // for capacity, instead of silently giving up on system continuation.
++        request.strategy = .queue
+         do {
+             try BGTaskScheduler.shared.submit(request)
+             return id
+         } catch {
++            logger.notice("Continued check submission failed with code \((error as NSError).code, privacy: .public)")
+             run = nil
+             onExpiration = nil
+             return nil
+diff --git a/ios/Tests/CheckResumeTests.swift b/ios/Tests/CheckResumeTests.swift
+index 60dd861..975bada 100644
+--- a/ios/Tests/CheckResumeTests.swift
++++ b/ios/Tests/CheckResumeTests.swift
+@@ -1,4 +1,5 @@
+ import XCTest
++import Combine
+ import UIKit
+ @testable import IPAWatch
+ 
+@@ -208,6 +209,65 @@ final class CheckResumeTests: XCTestCase {
+         XCTAssertEqual(store.checkProgress?.completed, apps.count)
+     }
+ 
++    @MainActor
++    func testReturningBeforeExpirationTeardownReportsResumedCompletion() async throws {
++        let defaults = try makeDefaults()
++        let apps = makeApps(3)
++        defaults.set(try JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
++        defaults.set(false, forKey: "ipa-watch-periodic")
++        CheckResumeFixtureProtocol.reset()
++        CheckResumeFixtureProtocol.delay = 0.4
++        CheckResumeFixtureProtocol.delayByRepo = [apps[0].id: 0.02]
++        var expiration: (() -> Void)?
++        var starts = 0
++        let token = UIBackgroundTaskIdentifier(rawValue: 42)
++        let store = makeStore(defaults, background: CheckBackgroundExecution(begin: { handler in
++            starts += 1
++            expiration = handler
++            return token
++        }, end: { _ in }))
++        let original = Task { await store.checkAll() }
++        for _ in 0..<100 where store.checkProgress?.completed != 1 {
++            try await Task.sleep(for: .milliseconds(5))
++        }
++        XCTAssertEqual(store.checkProgress?.completed, 1)
++        store.setActive(false)
++        try XCTUnwrap(expiration)()
++        // Same main-actor turn: the UI becomes active before cleanup can run.
++        store.setActive(true)
++        CheckResumeFixtureProtocol.delay = 0.01
++        let completed = await original.value
++        XCTAssertTrue(completed)
++        XCTAssertEqual(starts, 2)
++        XCTAssertEqual(store.checkProgress?.completed, apps.count)
++        XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[0].id), 1)
++    }
++
++    @MainActor
++    func testLargeCatalogRefreshPublishesOneSnapshotAndPreservesTrackedApp() async throws {
++        let defaults = try makeDefaults()
++        let url = try XCTUnwrap(URL(string: "https://example.com/large.json"))
++        var prior = (0..<1000).map { self.catalogEntry("App\($0)", version: "1", url: url) }
++        prior[0].installed = "1"
++        prior[0].monitorUpdates = false
++        defaults.set(try JSONEncoder().encode(prior), forKey: "ipa-watch-v1")
++        defaults.set(false, forKey: "ipa-watch-periodic")
++        let store = WatchStore(defaults: defaults, notificationDelivery: QuietNotifications(), catalogLoader: { _, _ in
++            (0..<1100).map { self.catalogEntry("App\($0)", version: "2", url: url) }
++        })
++        var changes = 0
++        let subscription = store.$apps.dropFirst().sink { _ in changes += 1 }
++        defer { subscription.cancel() }
++        let completed = await store.checkAll()
++        XCTAssertTrue(completed)
++        XCTAssertEqual(changes, 1)
++        XCTAssertEqual(store.apps.count, 1100)
++        XCTAssertEqual(store.apps.first?.installed, "1")
++        XCTAssertEqual(store.apps.first?.latest?.tag, "1")
++        XCTAssertEqual(store.apps.last?.latest?.tag, "2")
++        XCTAssertEqual(store.apps.filter(\.inMyApps).count, 1)
++    }
++
+     private func catalogEntry(_ name: String, version: String, url: URL) -> TrackedApp {
+         TrackedApp(repo: "", installed: "", latest: Release(tag: version, url: url, assets: []),
+                    key: "fixture-" + name, provider: .source, name: name, bundleId: "fixture." + name,
