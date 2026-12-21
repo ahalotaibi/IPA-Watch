@@ -1,0 +1,349 @@
+diff --git a/ios/Sources/IPAWatchApp.swift b/ios/Sources/IPAWatchApp.swift
+index 241b4f4..373c104 100644
+--- a/ios/Sources/IPAWatchApp.swift
++++ b/ios/Sources/IPAWatchApp.swift
+@@ -860,7 +860,7 @@ final class WatchStore: ObservableObject {
+             let data = try await Task.detached {
+                 let scoped = url.startAccessingSecurityScopedResource()
+                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+-                let limit = 8 * 1024 * 1024
++                let limit = SourceCatalogLimits.bytes
+                 let file = try FileHandle(forReadingFrom: url)
+                 defer { try? file.close() }
+                 var data = Data()
+@@ -967,13 +967,15 @@ final class WatchStore: ObservableObject {
+                 let data = try await Task.detached {
+                     let scoped = url.startAccessingSecurityScopedResource()
+                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+-                    let limit = 8 * 1024 * 1024
++                    let limit = isInventory ? 8 * 1024 * 1024 : SourceCatalogLimits.bytes
+                     let file = try FileHandle(forReadingFrom: url)
+                     defer { try? file.close() }
+                     var data = Data()
+                     while let chunk = try file.read(upToCount: min(64 * 1024, limit + 1 - data.count)), !chunk.isEmpty {
+                         data.append(chunk)
+-                        guard data.count <= limit else { throw ImportError.invalidSource }
++                        guard data.count <= limit else {
++                            throw isInventory ? ImportError.invalidSource : ImportError.sourceTooLarge
++                        }
+                     }
+                     return data
+                 }.value
+@@ -982,6 +984,10 @@ final class WatchStore: ObservableObject {
+                 } else {
+                     sourcePreview = try sourceApps(data, filename: url.lastPathComponent)
+                 }
++            } catch ImportError.sourceTooLarge {
++                importCount = nil
++                importFailed = 0
++                notice = "source-too-large"
+             } catch {
+                 importCount = nil
+                 importFailed = 0
+@@ -2023,6 +2029,8 @@ final class WatchStore: ObservableObject {
+         checkBackground.end(id)
+     }
+ 
++    private static let concurrentCheckLimit = 6
++
+     private enum CheckWorkItem: Sendable {
+         case app(String)
+         case catalog(URL)
+@@ -2058,7 +2066,7 @@ final class WatchStore: ObservableObject {
+         let packageBatch = CheckPackageBatch { [websites] asset in
+             try await websites.verifyPackage(asset)
+         }
+-        // Apps get first choice of all four slots. As soon as every app has
++        // Apps get first choice of all six slots. As soon as every app has
+         // been dispatched, idle slots refresh sources while slower apps finish.
+         // Catalog and app checks share the same URL snapshot.
+         let items = initial.remainingIDs.map(CheckWorkItem.app) +
+@@ -2066,7 +2074,7 @@ final class WatchStore: ObservableObject {
+         var queue = items.makeIterator()
+         await withTaskCancellationHandler {
+             await withTaskGroup(of: Void.self) { group in
+-                for _ in 0..<4 {
++                for _ in 0..<Self.concurrentCheckLimit {
+                     guard let item = queue.next() else { break }
+                     group.addTaskUnlessCancelled {
+                         await self.runCheckWorkItem(item, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch)
+@@ -2131,12 +2139,15 @@ final class WatchStore: ObservableObject {
+             finishQueuedCheck(id)
+             return
+         }
+-        if pending.contains(id) {
+-            while pending.contains(id), !Task.isCancelled {
+-                try? await Task.sleep(for: .milliseconds(100))
+-            }
+-            if !Task.isCancelled { finishQueuedCheck(id) }
+-        } else if await check(id, refresh: refresh, catalogBatch: catalogBatch, packageBatch: packageBatch) {
++        let overlapped = pending.contains(id)
++        while pending.contains(id), !Task.isCancelled {
++            try? await Task.sleep(for: .milliseconds(100))
++        }
++        guard !Task.isCancelled else { return }
++        // A separate check may have been canceled. Its disappearance from
++        // pending is not a result. Reuse any fresh response, but do not count an
++        // item as done until this queue has processed it.
++        if await check(id, refresh: refresh && !overlapped, catalogBatch: catalogBatch, packageBatch: packageBatch) {
+             finishQueuedCheck(id)
+         } else if !Task.isCancelled, !apps.contains(where: { $0.id == id && $0.monitorsUpdates }) {
+             finishQueuedCheck(id)
+diff --git a/ios/Sources/Imports.swift b/ios/Sources/Imports.swift
+index 8edef97..7ef543e 100644
+--- a/ios/Sources/Imports.swift
++++ b/ios/Sources/Imports.swift
+@@ -48,20 +48,27 @@ func sourceVariant(_ bundleID: String, _ label: String) -> String {
+     bundleID.lowercased() + "|" + label.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+ }
+ 
++enum SourceCatalogLimits {
++    static let bytes = 16 * 1024 * 1024
++    static let rawEntries = 15_000
++    static let uniqueApps = 1_500
++}
++
+ func sourceApps(_ data: Data, url: URL? = nil, filename: String? = nil) throws -> [TrackedApp] {
+-    guard data.count <= 8 * 1024 * 1024 else { throw ImportError.sourceTooLarge }
++    guard data.count <= SourceCatalogLimits.bytes else { throw ImportError.sourceTooLarge }
+     guard let object = try? JSONSerialization.jsonObject(with: data),
+           let json = object as? [String: Any],
+           let apps = json["apps"] as? [Any] else { throw ImportError.sourceFormat }
+-    guard apps.count <= 500 else { throw ImportError.sourceTooLarge }
++    guard apps.count <= SourceCatalogLimits.rawEntries else { throw ImportError.sourceTooLarge }
+     var seen: Set<String> = []
+     let catalogID = url?.absoluteString ?? filename.map { "file:" + $0.lowercased() } ?? "legacy-local-catalog"
+     let catalogName = (json["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url?.host ?? filename
+-    return apps.compactMap { value in
++    return try apps.compactMap { value in
+         guard let app = value as? [String: Any],
+               let bundleId = app["bundleIdentifier"] as? String, !bundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let name = app["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               seen.insert(sourceVariant(bundleId, name)).inserted else { return nil }
++        guard seen.count <= SourceCatalogLimits.uniqueApps else { throw ImportError.sourceTooLarge }
+         let versions = (app["versions"] as? [[String: Any]] ?? []) + [app]
+         let releases: [Release] = versions.prefix(500).compactMap { version in
+             guard let tag = version["version"] as? String, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+@@ -110,7 +117,7 @@ final class SourceClient {
+                     throw ImportError.sourceUnavailable
+                 }
+                 guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+-                      size <= 8 * 1024 * 1024 else { throw ImportError.sourceTooLarge }
++                      size <= SourceCatalogLimits.bytes else { throw ImportError.sourceTooLarge }
+                 return try sourceApps(Data(contentsOf: file), url: url)
+             } catch let error as ImportError {
+                 throw error
+diff --git a/ios/Sources/ar.lproj/Localizable.strings b/ios/Sources/ar.lproj/Localizable.strings
+index 555bdc7..5fd21d3 100644
+--- a/ios/Sources/ar.lproj/Localizable.strings
++++ b/ios/Sources/ar.lproj/Localizable.strings
+@@ -417,7 +417,7 @@
+ 
+ "folder-also-in" = "أيضًا في {names}";
+ 
+-"source-too-large" = "هذا المصدر كبير جدًا. يستطيع IPA Watch قراءة كتالوجات حتى 8 ميجابايت و500 تطبيق.";
++"source-too-large" = "هذا المصدر كبير جدًا. يستطيع IPA Watch قراءة كتالوجات حتى 16 ميجابايت و1,500 تطبيق.";
+ "source-invalid-format" = "هذا الرابط ما رجّع ملف مصدر AltStore أو SideStore صالح.";
+ "source-saved" = "تم حفظ المصدر. تطبيقاته في «المصادر» وما أضيف أي منها إلى «تطبيقاتي».";
+ "source-catalog-url" = "رابط كتالوج المصدر";
+diff --git a/ios/Sources/de.lproj/Localizable.strings b/ios/Sources/de.lproj/Localizable.strings
+index b0484d5..f7ff699 100644
+--- a/ios/Sources/de.lproj/Localizable.strings
++++ b/ios/Sources/de.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "Hauptliste";
+ "folder-rename" = "Ordner umbenennen";
+ 
+-"source-too-large" = "Diese Quelle ist zu groß. IPA Watch liest Kataloge bis 8 MB und 500 Apps.";
++"source-too-large" = "Diese Quelle ist zu groß. IPA Watch liest Kataloge bis 16 MB und 1500 Apps.";
+ "source-invalid-format" = "Dieser Link lieferte keine lesbare AltStore- oder SideStore-Quelle.";
+ "source-saved" = "Quelle gespeichert. Ihre Apps stehen unter Quellen; keine wurde zu Meine Apps hinzugefügt.";
+ "source-catalog-url" = "Katalog-URL der Quelle";
+diff --git a/ios/Sources/en.lproj/Localizable.strings b/ios/Sources/en.lproj/Localizable.strings
+index 9e82b10..1cf739d 100644
+--- a/ios/Sources/en.lproj/Localizable.strings
++++ b/ios/Sources/en.lproj/Localizable.strings
+@@ -415,7 +415,7 @@
+ 
+ "folder-also-in" = "Also in {names}";
+ 
+-"source-too-large" = "This source is too large. IPA Watch can read catalogs up to 8 MB and 500 apps.";
++"source-too-large" = "This source is too large. IPA Watch can read catalogs up to 16 MB and 1,500 apps.";
+ "source-invalid-format" = "This link did not return a readable AltStore or SideStore source.";
+ "source-saved" = "Source saved. Its apps are in Sources; none were added to My Apps.";
+ "source-catalog-url" = "Source catalog URL";
+diff --git a/ios/Sources/es.lproj/Localizable.strings b/ios/Sources/es.lproj/Localizable.strings
+index 53650d1..7da06e8 100644
+--- a/ios/Sources/es.lproj/Localizable.strings
++++ b/ios/Sources/es.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "Lista principal";
+ "folder-rename" = "Cambiar nombre de carpeta";
+ 
+-"source-too-large" = "Esta fuente es demasiado grande. IPA Watch puede leer catálogos de hasta 8 MB y 500 apps.";
++"source-too-large" = "Esta fuente es demasiado grande. IPA Watch puede leer catálogos de hasta 16 MB y 1500 apps.";
+ "source-invalid-format" = "Este enlace no devolvió una fuente AltStore o SideStore válida.";
+ "source-saved" = "Fuente guardada. Sus apps están en Fuentes; ninguna se añadió a Mis apps.";
+ "source-catalog-url" = "URL del catálogo de la fuente";
+diff --git a/ios/Sources/fr.lproj/Localizable.strings b/ios/Sources/fr.lproj/Localizable.strings
+index 4d7cc6a..ab16247 100644
+--- a/ios/Sources/fr.lproj/Localizable.strings
++++ b/ios/Sources/fr.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "Liste principale";
+ "folder-rename" = "Renommer le dossier";
+ 
+-"source-too-large" = "Cette source est trop volumineuse. IPA Watch lit les catalogues jusqu’à 8 Mo et 500 apps.";
++"source-too-large" = "Cette source est trop volumineuse. IPA Watch lit les catalogues jusqu’à 16 Mo et 1500 apps.";
+ "source-invalid-format" = "Ce lien n’a pas renvoyé de source AltStore ou SideStore lisible.";
+ "source-saved" = "Source enregistrée. Ses apps sont dans Sources ; aucune n’a été ajoutée à Mes apps.";
+ "source-catalog-url" = "URL du catalogue";
+diff --git a/ios/Sources/hi.lproj/Localizable.strings b/ios/Sources/hi.lproj/Localizable.strings
+index f5a911e..9ff05a2 100644
+--- a/ios/Sources/hi.lproj/Localizable.strings
++++ b/ios/Sources/hi.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "मुख्य सूची";
+ "folder-rename" = "फ़ोल्डर का नाम बदलें";
+ 
+-"source-too-large" = "यह स्रोत बहुत बड़ा है। IPA Watch 8 MB और 500 ऐप्स तक की कैटलॉग पढ़ सकता है।";
++"source-too-large" = "यह स्रोत बहुत बड़ा है। IPA Watch 16 MB और 1,500 ऐप्स तक की कैटलॉग पढ़ सकता है।";
+ "source-invalid-format" = "इस लिंक ने पढ़ने योग्य AltStore या SideStore स्रोत नहीं लौटाया।";
+ "source-saved" = "स्रोत सहेजा गया। इसके ऐप्स स्रोत में हैं; कोई भी मेरे ऐप्स में नहीं जोड़ा गया।";
+ "source-catalog-url" = "स्रोत कैटलॉग URL";
+diff --git a/ios/Sources/ja.lproj/Localizable.strings b/ios/Sources/ja.lproj/Localizable.strings
+index d6e84db..b2ab5de 100644
+--- a/ios/Sources/ja.lproj/Localizable.strings
++++ b/ios/Sources/ja.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "メインリスト";
+ "folder-rename" = "フォルダ名を変更";
+ 
+-"source-too-large" = "このソースは大きすぎます。IPA Watch は最大8MB・500アプリのカタログを読み取れます。";
++"source-too-large" = "このソースは大きすぎます。IPA Watch は最大16MB・1,500アプリのカタログを読み取れます。";
+ "source-invalid-format" = "このリンクは有効な AltStore / SideStore ソースを返しませんでした。";
+ "source-saved" = "ソースを保存しました。アプリは「ソース」に表示され、「マイアプリ」には追加されません。";
+ "source-catalog-url" = "ソースカタログのURL";
+diff --git a/ios/Sources/ko.lproj/Localizable.strings b/ios/Sources/ko.lproj/Localizable.strings
+index ec60f7d..672445a 100644
+--- a/ios/Sources/ko.lproj/Localizable.strings
++++ b/ios/Sources/ko.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "기본 목록";
+ "folder-rename" = "폴더 이름 변경";
+ 
+-"source-too-large" = "이 소스는 너무 큽니다. IPA Watch는 최대 8MB, 500개 앱의 카탈로그를 읽을 수 있습니다.";
++"source-too-large" = "이 소스는 너무 큽니다. IPA Watch는 최대 16MB, 1,500개 앱의 카탈로그를 읽을 수 있습니다.";
+ "source-invalid-format" = "이 링크는 읽을 수 있는 AltStore 또는 SideStore 소스를 반환하지 않았습니다.";
+ "source-saved" = "소스를 저장했습니다. 앱은 소스에 표시되며 내 앱에는 추가되지 않습니다.";
+ "source-catalog-url" = "소스 카탈로그 URL";
+diff --git a/ios/Sources/ur.lproj/Localizable.strings b/ios/Sources/ur.lproj/Localizable.strings
+index 7278946..b7c4467 100644
+--- a/ios/Sources/ur.lproj/Localizable.strings
++++ b/ios/Sources/ur.lproj/Localizable.strings
+@@ -354,7 +354,7 @@
+ "folder-main-list" = "مرکزی فہرست";
+ "folder-rename" = "فولڈر کا نام تبدیل کریں";
+ 
+-"source-too-large" = "یہ ذریعہ بہت بڑا ہے۔ IPA Watch 8 MB اور 500 ایپس تک کی کیٹلاگ پڑھ سکتا ہے۔";
++"source-too-large" = "یہ ذریعہ بہت بڑا ہے۔ IPA Watch 16 MB اور 1,500 ایپس تک کی کیٹلاگ پڑھ سکتا ہے۔";
+ "source-invalid-format" = "اس لنک نے قابلِ پڑھنے والا AltStore یا SideStore ذریعہ نہیں دیا۔";
+ "source-saved" = "ذریعہ محفوظ ہو گیا۔ اس کی ایپس ذرائع میں ہیں؛ کوئی بھی میری ایپس میں شامل نہیں ہوئی۔";
+ "source-catalog-url" = "ذریعہ کیٹلاگ URL";
+diff --git a/ios/Tests/CheckResumeTests.swift b/ios/Tests/CheckResumeTests.swift
+index 745c603..60dd861 100644
+--- a/ios/Tests/CheckResumeTests.swift
++++ b/ios/Tests/CheckResumeTests.swift
+@@ -85,7 +85,7 @@ final class CheckResumeTests: XCTestCase {
+     @MainActor
+     func testCancelledBatchKeepsFinishedIDsAndResumesTheRestOnce() async throws {
+         let defaults = try makeDefaults()
+-        let apps = makeApps(5)
++        let apps = makeApps(7)
+         defaults.set(try JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
+         defaults.set(false, forKey: "ipa-watch-periodic")
+         CheckResumeFixtureProtocol.reset()
+@@ -132,7 +132,7 @@ final class CheckResumeTests: XCTestCase {
+             let count = CheckResumeFixtureProtocol.requestCount(repo: app.id)
+             XCTAssertTrue((1...2).contains(count), "\(app.id) should resume once if unfinished.")
+         }
+-        XCTAssertEqual(CheckResumeFixtureProtocol.peakRequests, 4)
++        XCTAssertEqual(CheckResumeFixtureProtocol.peakRequests, 6)
+     }
+ 
+     @MainActor
+@@ -181,6 +181,33 @@ final class CheckResumeTests: XCTestCase {
+         XCTAssertEqual(ended, [token, token])
+     }
+ 
++    @MainActor
++    func testCanceledIndividualCheckDoesNotCountAsCheckedInBatch() async throws {
++        let defaults = try makeDefaults()
++        let apps = makeApps(2)
++        defaults.set(try JSONEncoder().encode(apps), forKey: "ipa-watch-v1")
++        defaults.set(false, forKey: "ipa-watch-periodic")
++        CheckResumeFixtureProtocol.reset()
++        CheckResumeFixtureProtocol.delay = 0.5
++        let store = makeStore(defaults)
++        let individual = Task { await store.check(apps[0].id, refresh: true) }
++        for _ in 0..<200 where CheckResumeFixtureProtocol.requestCount(repo: apps[0].id) == 0 {
++            try await Task.sleep(for: .milliseconds(5))
++        }
++        XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[0].id), 1)
++        let batch = Task { await store.checkAll() }
++        for _ in 0..<200 where CheckResumeFixtureProtocol.requestCount(repo: apps[1].id) == 0 {
++            try await Task.sleep(for: .milliseconds(5))
++        }
++        XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[1].id), 1)
++        individual.cancel()
++        await individual.value
++        let done = await batch.value
++        XCTAssertTrue(done)
++        XCTAssertEqual(CheckResumeFixtureProtocol.requestCount(repo: apps[0].id), 2)
++        XCTAssertEqual(store.checkProgress?.completed, apps.count)
++    }
++
+     private func catalogEntry(_ name: String, version: String, url: URL) -> TrackedApp {
+         TrackedApp(repo: "", installed: "", latest: Release(tag: version, url: url, assets: []),
+                    key: "fixture-" + name, provider: .source, name: name, bundleId: "fixture." + name,
+diff --git a/ios/Tests/SourceCatalogTests.swift b/ios/Tests/SourceCatalogTests.swift
+index 51353f2..44d8f13 100644
+--- a/ios/Tests/SourceCatalogTests.swift
++++ b/ios/Tests/SourceCatalogTests.swift
+@@ -199,7 +199,7 @@ final class SourceCatalogTests: XCTestCase {
+     }
+ 
+     func testCatalogErrorsAreDistinctForSizeAndFormat() throws {
+-        let oversized = Data(repeating: 0x20, count: 8 * 1024 * 1024 + 1)
++        let oversized = Data(repeating: 0x20, count: SourceCatalogLimits.bytes + 1)
+         XCTAssertThrowsError(try sourceApps(oversized)) { error in
+             guard case ImportError.sourceTooLarge = error else {
+                 return XCTFail("Expected sourceTooLarge, got \(error)")
+@@ -215,7 +215,7 @@ final class SourceCatalogTests: XCTestCase {
+                 return XCTFail("Expected sourceFormat, got \(error)")
+             }
+         }
+-        let many = (0...500).map { entry(name: "App \($0)", bundle: "com.example.app\($0)") }
++        let many = (0...SourceCatalogLimits.uniqueApps).map { entry(name: "App \($0)", bundle: "com.example.app\($0)") }
+         XCTAssertThrowsError(try sourceApps(try catalogData(name: "Too Many", apps: many))) { error in
+             guard case ImportError.sourceTooLarge = error else {
+                 return XCTFail("Expected sourceTooLarge, got \(error)")
+@@ -223,6 +223,18 @@ final class SourceCatalogTests: XCTestCase {
+         }
+     }
+ 
++    func testCatalogCountsUniqueAppsAfterDeduplicationAndBoundsRawEntries() throws {
++        let catalog = (0..<832).map { entry(name: "App \($0)", bundle: "com.example.app\($0)") }
++        let repeated = (0..<11_000).map { catalog[$0 % catalog.count] }
++        XCTAssertEqual(try sourceApps(catalogData(name: "Large catalog", apps: repeated)).count, 832)
++        let tooManyRecords = Array(repeating: catalog[0], count: SourceCatalogLimits.rawEntries + 1)
++        XCTAssertThrowsError(try sourceApps(catalogData(name: "Oversized catalog", apps: tooManyRecords))) { error in
++            guard case ImportError.sourceTooLarge = error else {
++                return XCTFail("Expected sourceTooLarge, got \(error)")
++            }
++        }
++    }
++
+     func testNotificationVersionRequiresVerificationAndIsRecordedOnce() {
+         let asset = Release.Asset(name: "App.ipa", url: URL(string: "https://example.com/App.ipa")!)
+         let page = URL(string: "https://github.com/owner/repo")!
