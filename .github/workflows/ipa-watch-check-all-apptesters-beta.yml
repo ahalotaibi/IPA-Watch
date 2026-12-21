@@ -4,9 +4,6 @@ name: IPA Watch WidgetKit and Share signing beta
   push:
     branches:
     - validation/widget-share-signing-137-b3
-    paths:
-    - .github/workflows/ipa-watch-check-all-apptesters-beta.yml
-    - .github/validation/check-all-apptesters.patch
 permissions:
   contents: read
 jobs:
