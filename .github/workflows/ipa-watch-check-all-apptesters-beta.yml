@@ -1,9 +1,9 @@
 # Validation artifacts only; does not publish a GitHub Release.
-name: IPA Watch Check All and AppTesters beta
+name: IPA Watch WidgetKit and Share signing beta
 'on':
   push:
     branches:
-    - validation/check-all-apptesters-137-b2
+    - validation/widget-share-signing-137-b3
     paths:
     - .github/workflows/ipa-watch-check-all-apptesters-beta.yml
     - .github/validation/check-all-apptesters.patch
@@ -1104,7 +1104,7 @@ jobs:
         udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
         xcrun simctl bootstatus "$udid" -b
         xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$udid" \
-          -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS'
+          -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING'
     - uses: actions/cache@v4
       with:
         path: |
@@ -1137,7 +1137,7 @@ jobs:
         test -s "$archive"
         xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
           -configuration Release -destination 'generic/platform=iOS' \
-          -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.3.7 CURRENT_PROJECT_VERSION=2 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS' ENABLE_DEBUG_DYLIB=NO \
+          -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.3.7 CURRENT_PROJECT_VERSION=3 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING' ENABLE_DEBUG_DYLIB=NO \
           SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
           OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
         app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -1159,7 +1159,7 @@ jobs:
         grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt"
         test ! -d "$app/PlugIns/InventoryTunnelProbe.appex"
-        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 2
+        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 3
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.7
 
         plist="$app/Info.plist"
@@ -1167,14 +1167,14 @@ jobs:
         ! "$pb" -c 'Print :IPAWatchEnrollmentOrigin' "$plist"
         ! "$pb" -c 'Print :IPAWatchEnrollmentGrant' "$plist"
         ! grep -Fq 'Private test invitation' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        ! grep -Fq 'Extension provisioning profiles' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        grep -Fq 'Extension provisioning profiles' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'Local installation is ready.' "$RUNNER_TEMP/ipa-watch-strings.txt"
         mkdir -p dist/Payload
         ditto "$app" dist/Payload/IPAWatch.app
         cd dist
-        /usr/bin/zip -q -r IPA-Watch-1.3.7-CheckAll-AppTesters-Beta-unsigned.ipa Payload
-        /usr/bin/unzip -tq IPA-Watch-1.3.7-CheckAll-AppTesters-Beta-unsigned.ipa
-        shasum -a 256 IPA-Watch-1.3.7-CheckAll-AppTesters-Beta-unsigned.ipa > SHA256SUMS.txt
+        /usr/bin/zip -q -r IPA-Watch-1.3.7-WidgetShare-Beta-unsigned.ipa Payload
+        /usr/bin/unzip -tq IPA-Watch-1.3.7-WidgetShare-Beta-unsigned.ipa
+        shasum -a 256 IPA-Watch-1.3.7-WidgetShare-Beta-unsigned.ipa > SHA256SUMS.txt
 
         grep -Fq 'ipa-watch-local-sign-run' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'local-tls-import-files' "$RUNNER_TEMP/ipa-watch-strings.txt"
@@ -1189,16 +1189,16 @@ jobs:
         python3 - <<'IPA_CHECK'
         import plistlib
         from zipfile import ZipFile
-        with ZipFile('IPA-Watch-1.3.7-CheckAll-AppTesters-Beta-unsigned.ipa') as ipa:
+        with ZipFile('IPA-Watch-1.3.7-WidgetShare-Beta-unsigned.ipa') as ipa:
             for lang, title in [('en', 'Signing & Installation (Beta)'), ('ar', 'التوقيع والتثبيت (بيتا)')]:
                 data = plistlib.loads(ipa.read(f'Payload/IPAWatch.app/{lang}.lproj/Localizable.strings'))
                 assert data['local-sign-workspace'] == title, (lang, data.get('local-sign-workspace'))
         IPA_CHECK
     - uses: actions/upload-artifact@v4
       with:
-        name: IPA-Watch-CheckAll-AppTesters-Beta
+        name: IPA-Watch-WidgetShare-Beta
         path: |
-          dist/IPA-Watch-1.3.7-CheckAll-AppTesters-Beta-unsigned.ipa
+          dist/IPA-Watch-1.3.7-WidgetShare-Beta-unsigned.ipa
           dist/SHA256SUMS.txt
         if-no-files-found: error
         retention-days: 7
