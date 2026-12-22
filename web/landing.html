@@ -74,6 +74,14 @@
 .source-card .signer-manual summary{color:#ffdfa1}
 @media(max-width:390px){.release-brand{font-size:.79rem;gap:5px}.release-brand img{width:23px;height:23px}.release-web{font-size:.76rem}.release-nav .language-card label{padding:0 6px;font-size:.69rem}}
 </style>
+
+<style>
+.promo-preview{margin-top:clamp(38px,6vw,76px);padding:clamp(18px,4vw,36px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:clamp(18px,5vw,56px);align-items:center;border:1px solid var(--line);border-radius:24px;background:linear-gradient(120deg,rgba(92,199,255,.09),rgba(176,107,255,.05))}
+.promo-preview h2{margin:0 0 10px}
+.promo-preview p:not(.eyebrow){color:var(--muted);max-width:35ch}
+.promo-preview video{display:block;inline-size:min(100%,340px);block-size:auto;aspect-ratio:9/16;object-fit:contain;justify-self:center;border:1px solid var(--line);border-radius:22px;background:#0c1823;box-shadow:var(--shadow)}
+@media(max-width:680px){.promo-preview{grid-template-columns:minmax(0,1fr);text-align:center}.promo-preview p:not(.eyebrow){margin-inline:auto}.promo-preview video{inline-size:min(100%,340px)}}
+</style>
 </head>
 <body>
 <input class="language-choice" type="radio" name="page-language" id="lang-en" aria-label="English" autocomplete="off" checked>
@@ -103,6 +111,14 @@
     <div class="hero-art release-art">
       <img src="./landing/release-hero.jpg" width="991" height="2048" alt="IPA Watch Home in Lighthouse after checking updates, with My Apps folders below.">
     </div>
+  </section>
+
+  <section class="promo-preview" id="preview" aria-labelledby="preview-title">
+    <div><p class="eyebrow">16-second preview</p><h2 id="preview-title">See IPA Watch in action</h2><p>Explore the app's themes, updates, sources, languages and Signing &amp; Installation (Beta).</p></div>
+    <video controls playsinline preload="none" poster="./landing/ipa-watch-preview.jpg" width="1080" height="1920" aria-label="IPA Watch video preview">
+      <source src="./landing/ipa-watch-preview.mp4" type="video/mp4">
+      <a href="./landing/ipa-watch-preview.mp4">Watch or download the video</a>
+    </video>
   </section>
 
   <section class="features" id="features">
@@ -174,6 +190,14 @@
     </div>
   </section>
 
+  <section class="promo-preview" id="preview-ar" aria-labelledby="preview-title-ar">
+    <div><p class="eyebrow">عرض سريع · ١٦ ثانية</p><h2 id="preview-title-ar">شاهد IPA Watch</h2><p>تعرّف على الثيمات والتحديثات والمصادر واللغات والتوقيع والتثبيت (بيتا).</p></div>
+    <video controls playsinline preload="none" poster="./landing/ipa-watch-preview.jpg" width="1080" height="1920" aria-label="فيديو تعريفي عن IPA Watch">
+      <source src="./landing/ipa-watch-preview.mp4" type="video/mp4">
+      <a href="./landing/ipa-watch-preview.mp4">شاهد أو نزّل الفيديو</a>
+    </video>
+  </section>
+
   <section class="features" id="features-ar">
     <h2>ما الجديد؟</h2>
     <div class="feature-grid">
@@ -223,5 +247,12 @@
   <p><a href="https://github.com/ahalotaibi/IPA-Watch">سورس المشروع على GitHub</a> · <a href="https://ahalotaibi.github.io/IPA-Watch/">نسخة الويب</a></p>
 </footer>
 </div>
+<script>
+  document.querySelectorAll('input[name="page-language"]').forEach(choice => {
+    choice.addEventListener('change', () => {
+      document.querySelectorAll('.promo-preview video').forEach(video => video.pause());
+    });
+  });
+</script>
 </body>
 </html>
