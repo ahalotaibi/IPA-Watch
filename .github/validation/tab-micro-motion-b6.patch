@@ -1,0 +1,186 @@
+diff --git a/ios/Sources/WatchTabMicroMotion.swift b/ios/Sources/WatchTabMicroMotion.swift
+new file mode 100644
+index 0000000..c6cbcf8
+--- /dev/null
++++ b/ios/Sources/WatchTabMicroMotion.swift
+@@ -0,0 +1,67 @@
++import SwiftUI
++
++// One short, distinct gesture per tab. No timer or animation runs while idle.
++enum WatchTabMotion: CaseIterable {
++    case home, updates, add, settings
++
++    var pose: Pose {
++        switch self {
++        case .home: return Pose(scale: 1.16, y: -4, degrees: 0)
++        case .updates: return Pose(scale: 0.96, y: 4, degrees: 0)
++        case .add: return Pose(scale: 1.12, y: -1, degrees: 78)
++        case .settings: return Pose(scale: 1.05, y: 0, degrees: 42)
++        }
++    }
++
++    struct Pose: Equatable {
++        let scale: CGFloat
++        let y: CGFloat
++        let degrees: Double
++        static let resting = Pose(scale: 1, y: 0, degrees: 0)
++    }
++
++    func pose(active: Bool, reduceMotion: Bool) -> Pose {
++        active && !reduceMotion ? pose : .resting
++    }
++}
++
++// The animation is scoped to the glyph; the selected page, badge, label,
++// hit target and surrounding navigation layout are never animated by this view.
++struct WatchTabMicroMotion<Content: View>: View {
++    let motion: WatchTabMotion
++    let event: Int?
++    @ViewBuilder let content: () -> Content
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++    @State private var active = false
++
++    private struct Request: Equatable {
++        let event: Int?
++        let reduceMotion: Bool
++    }
++
++    var body: some View {
++        let pose = motion.pose(active: active, reduceMotion: reduceMotion)
++        content()
++            .scaleEffect(pose.scale)
++            .rotationEffect(.degrees(pose.degrees))
++            .offset(y: pose.y)
++            .task(id: Request(event: event, reduceMotion: reduceMotion)) {
++                // A new tap or selection cancels the preceding task.
++                var transaction = Transaction()
++                transaction.disablesAnimations = true
++                withTransaction(transaction) { active = false }
++                guard event != nil, !reduceMotion, !Task.isCancelled else { return }
++                // Separate the reset from the new animation for rapid repeat taps.
++                await Task.yield()
++                guard !Task.isCancelled else { return }
++                withAnimation(.easeOut(duration: 0.15)) { active = true }
++                do {
++                    try await Task.sleep(nanoseconds: 155_000_000)
++                } catch { return }
++                guard !Task.isCancelled else { return }
++                withAnimation(.spring(response: 0.25, dampingFraction: 0.66)) {
++                    active = false
++                }
++            }
++    }
++}
+diff --git a/ios/Sources/WatchView.swift b/ios/Sources/WatchView.swift
+index 6af484c..256ade3 100644
+--- a/ios/Sources/WatchView.swift
++++ b/ios/Sources/WatchView.swift
+@@ -326,6 +326,8 @@ struct WatchView: View {
+     @State private var openCatalogs: Set<String> = []
+     @State private var localCatalogExpanded = false
+     @State private var page = Page.apps
++    @State private var tabMotionTarget: Page?
++    @State private var tabMotionEvent = 0
+     @State private var repo = ""
+     @State private var installed = ""
+     @State private var channel: ReleaseChannel = .stable
+@@ -858,9 +860,12 @@ struct WatchView: View {
+                             count: Int = 0) -> some View {
+         Button {
+             page = target
++            tabMotionTarget = target
++            tabMotionEvent &+= 1
+         } label: {
+             VStack(spacing: 4) {
+-                Group {
++                WatchTabMicroMotion(motion: tabMotion(for: target),
++                                    event: page == target && tabMotionTarget == target ? tabMotionEvent : nil) {
+                     if theme == .system {
+                         macDockIcon(target, selected: page == target)
+                     } else {
+@@ -906,6 +911,15 @@ struct WatchView: View {
+         .accessibilityAddTraits(page == target ? [.isSelected] : [])
+     }
+ 
++    private func tabMotion(for target: Page) -> WatchTabMotion {
++        switch target {
++        case .apps: return .home
++        case .updates: return .updates
++        case .add: return .add
++        case .settings: return .settings
++        }
++    }
++
+     private func macDockIcon(_ target: Page, selected: Bool) -> some View {
+         let style: (symbol: String, color: Color)
+         switch target {
+diff --git a/ios/Tests/WatchTabMotionTests.swift b/ios/Tests/WatchTabMotionTests.swift
+new file mode 100644
+index 0000000..0e6018d
+--- /dev/null
++++ b/ios/Tests/WatchTabMotionTests.swift
+@@ -0,0 +1,31 @@
++import XCTest
++@testable import IPAWatch
++
++final class WatchTabMotionTests: XCTestCase {
++    func testEachTabHasADistinctMotion() {
++        let motions = WatchTabMotion.allCases.map(\.pose)
++        for (index, motion) in motions.enumerated() {
++            XCTAssertNotEqual(motion, .resting)
++            XCTAssertFalse(motions.dropFirst(index + 1).contains(motion))
++        }
++    }
++
++    func testMotionAlwaysRestsWhenInactiveOrReduceMotionEnabled() {
++        for motion in WatchTabMotion.allCases {
++            XCTAssertEqual(motion.pose(active: false, reduceMotion: false), .resting)
++            XCTAssertEqual(motion.pose(active: true, reduceMotion: true), .resting)
++            XCTAssertEqual(motion.pose(active: true, reduceMotion: false), motion.pose)
++        }
++    }
++
++    func testDirectionsAndBoundedTransforms() {
++        XCTAssertLessThan(WatchTabMotion.home.pose.y, 0)
++        XCTAssertGreaterThan(WatchTabMotion.updates.pose.y, 0)
++        XCTAssertGreaterThan(WatchTabMotion.add.pose.degrees, WatchTabMotion.settings.pose.degrees)
++        for motion in WatchTabMotion.allCases {
++            XCTAssertLessThanOrEqual(abs(motion.pose.y), 4)
++            XCTAssertLessThanOrEqual(motion.pose.scale, 1.16)
++            XCTAssertGreaterThanOrEqual(motion.pose.scale, 0.96)
++        }
++    }
++}
+diff --git a/ios/UITests/IPAWatchUITests.swift b/ios/UITests/IPAWatchUITests.swift
+index ab9dc55..55ed166 100644
+--- a/ios/UITests/IPAWatchUITests.swift
++++ b/ios/UITests/IPAWatchUITests.swift
+@@ -2,6 +2,28 @@ import XCTest
+ import UIKit
+ 
+ final class IPAWatchUITests: XCTestCase {
++    func testAnimatedTabsRetainNavigationAndSelection() {
++        continueAfterFailure = false
++        let app = XCUIApplication()
++        for (language, theme) in [("en", "lighthouse"), ("ar", "system")] {
++            app.launchArguments = ["-AppleLanguages", "(\(language))", "-ipa-watch-language", language,
++                                   "-ipa-watch-theme", theme, "-ipa-watch-periodic", "NO",
++                                   "-ipa-watch-notifications", "NO"]
++            app.launch()
++            for name in ["apps", "updates", "add", "settings", "settings", "apps"] {
++                let tab = app.descendants(matching: .any)["ipa-watch-\(name)-tab"].firstMatch
++                XCTAssertTrue(tab.waitForExistence(timeout: 10), name)
++                tab.tap()
++                let selected = XCTNSPredicateExpectation(predicate: NSPredicate { object, _ in
++                    (object as? XCUIElement)?.isSelected == true
++                }, object: tab)
++                XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, name)
++                XCTAssertEqual(app.state, .runningForeground)
++            }
++            app.terminate()
++        }
++    }
++
+     func testReleaseColdLaunchWithGlassAndClassic() {
+         continueAfterFailure = false
+         let app = XCUIApplication()
