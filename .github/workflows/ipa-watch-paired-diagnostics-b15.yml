@@ -1967,6 +1967,13 @@ jobs:
       run: |
         set -euo pipefail
         python3 beta-overlay/.github/validation/apply-paired-diagnostics-b15.py
+    - name: Replace Neon Orbit with original I_C_U and verify publisher test fixture
+      run: |
+        set -euo pipefail
+        python3 beta-overlay/.github/validation/apply-icu-b15.py
+        cd ios/Tests/OriginalThemeFixtures
+        curl -fsSL --retry 2 --max-time 180 -o I_C_U.tendies https://github.com/mikevillarroel/tendiemaker/releases/download/tendies-pack-v4/I_C_U.tendies
+        echo "51ab9ba74dc69fc609a988eb938a6e849e8b43bdfdea05cc5dcbcd110631530e  I_C_U.tendies" | shasum -a 256 -c
     - name: Prepare Xcode project
       run: |
         set -euo pipefail
@@ -2062,7 +2069,8 @@ jobs:
         grep -Fq 'ipa-watch-local-sign-app-info' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-app-info' >&2; exit 1; }
         grep -Fq 'ipa-watch-local-sign-run' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-run' >&2; exit 1; }
         grep -Fq 'local-tls-import-files' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: local-tls-import-files' >&2; exit 1; }
-        grep -Fq 'theme-neon-orbit' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: theme-neon-orbit' >&2; exit 1; }
+        grep -Fq 'theme-icu' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: theme-icu' >&2; exit 1; }
+        grep -Fq '51ab9ba74dc69fc609a988eb938a6e849e8b43bdfdea05cc5dcbcd110631530e' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'ipa-watch-inventory-search' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-search' >&2; exit 1; }
         grep -Fq 'ipa-watch-inventory-filter' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-filter' >&2; exit 1; }
         grep -Fq 'ipa-watch-inventory-tracked-badge-' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-tracked-badge-' >&2; exit 1; }
@@ -2095,6 +2103,8 @@ jobs:
                 assert data['local-sign-workspace'] == title, (lang, data.get('local-sign-workspace'))
                 expected = {'en': ('Fogata', 'Ronin'), 'ar': ('وهج النار', 'رونين')}[lang]
                 assert (data['theme-firelight'], data['theme-ronin']) == expected, lang
+                assert data['theme-icu'] == 'I_C_U', lang
+                assert 'theme-neon-orbit' not in data, lang
                 for key in ('local-paired-pairing-failed','local-paired-tunnel-failed','local-paired-proxy-failed','local-paired-inventory-failed','local-paired-afc-failed'):
                     assert data[key], (lang,key)
                 print(f'{lang}: localized theme names and paired diagnostic stages verified')
