@@ -146,7 +146,7 @@ edit(widget, '''    static func explicitBundleID(for profile: URL) throws -> Str
         let saved = try additional.map(loadProfile)
         let now = Date()
         do {
-            guard let profile = try WidgetSigningPlan.selectPrimary(bundleID: bundleID, preferred: main,
+            guard let profile = try WidgetSigningPlan.ordinarySignerInput(bundleID: bundleID, preferred: main,
                 saved: saved, certificate: certificate, now: now) else {
                 throw WidgetSigningError.primaryProfileMismatch(bundleID, main.whyIncompatible(bundleID, cert: certificate, now: now) ?? .bundleIdentifier,
                                                                main.diagnosticScope, saved.count)
@@ -167,6 +167,42 @@ edit(p, '''        if !didSignWidgets {
         // Only normal identity-based signing''')
 edit(p, 'Zsign.sign(appPath: app.path, provisionPath: profile.path,','Zsign.sign(appPath: app.path, provisionPath: effectiveProfile.path,')
 edit(p, 'let originalData = try? Data(contentsOf: profile),','let originalData = try? Data(contentsOf: effectiveProfile),')
+edit(p, '''              embeddedData == originalData,
+              fm.fileExists(atPath: app.appendingPathComponent("_CodeSignature/CodeResources").path)''','''              embeddedData == originalData,
+              let signedInfoData = try? Data(contentsOf: info),
+              let signedInfo = (try? PropertyListSerialization.propertyList(from: signedInfoData, options: [], format: nil)) as? [String: Any],
+              signedInfo["CFBundleIdentifier"] as? String == bundle,
+              fm.fileExists(atPath: app.appendingPathComponent("_CodeSignature/CodeResources").path)''')
+
+plan = root / "WidgetSigningPlan.swift"
+edit(plan, '''    struct Selection {''','''    // Only selects input for the existing ordinary root-only signer. This is
+    // not an entitlement/installation authorization decision. The profile
+    // must be Apple-verified and bound to the selected certificate; iOS still
+    // validates eligibility. Widget and explicit retarget plans remain strict.
+    static func ordinarySignerInput(bundleID: String, preferred: Profile, saved: [Profile],
+                                    certificate: Data, now: Date) throws -> Profile? {
+        if let matching = try selectPrimary(bundleID: bundleID, preferred: preferred, saved: saved,
+                                            certificate: certificate, now: now) { return matching }
+        if preferred.whyIncompatible(bundleID, cert: certificate, now: now) == .bundleIdentifier { return preferred }
+        return nil
+    }
+
+    struct Selection {''')
+test = Path("ios/Tests/WidgetSigningPlanTests.swift")
+edit(test, '''    func testUnauthorizedGroupAndUnrecognizedLayoutAreDenied() throws {''','''    func testOrdinarySignerPreservesLegacyInputWithoutRetargetingOrWeakeningStrictPlan() throws {
+        let original = try profile("org.ipawatch.unrelated")
+        let exact = try profile(app.bundleID)
+        let expired = try profile("org.ipawatch.unrelated", expire: true)
+        let wrongCertificate = try profile("org.ipawatch.unrelated", cert: Data([0]))
+        XCTAssertNil(try WidgetSigningPlan.selectPrimary(bundleID: app.bundleID, preferred: original, saved: [], certificate: cert, now: date))
+        XCTAssertEqual(try WidgetSigningPlan.ordinarySignerInput(bundleID: app.bundleID, preferred: original, saved: [], certificate: cert, now: date)?.path, original.path)
+        XCTAssertEqual(try WidgetSigningPlan.ordinarySignerInput(bundleID: app.bundleID, preferred: original, saved: [exact], certificate: cert, now: date)?.path, exact.path)
+        XCTAssertNil(try WidgetSigningPlan.ordinarySignerInput(bundleID: app.bundleID, preferred: expired, saved: [], certificate: cert, now: date))
+        XCTAssertNil(try WidgetSigningPlan.ordinarySignerInput(bundleID: app.bundleID, preferred: wrongCertificate, saved: [], certificate: cert, now: date))
+    }
+
+    func testUnauthorizedGroupAndUnrecognizedLayoutAreDenied() throws {''')
+
 translations = {
 "local-sign-advanced": ("Advanced signing settings", "إعدادات التوقيع المتقدمة"),
 "local-sign-add-needed-profile": ("Add required profile", "إضافة البروفايل المطلوب"),
