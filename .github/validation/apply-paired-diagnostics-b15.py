@@ -16,6 +16,30 @@ edit(p, '''        defer { installation_proxy_client_free(proxy) }
     // and paired install; does not open another tunnel.
     private static func readInventory(proxy: OpaquePointer) throws -> [InstalledAppRecord] {
         var buffer: UnsafeMutableRawPointer?''')
+edit(p, '''    static func scan() throws -> [InstalledAppRecord] {
+        guard let data = try? Data(contentsOf: pairingURL)''','''    static func scan() throws -> [InstalledAppRecord] {
+        do { return try scanOnce() }
+        catch let failure as DirectInventoryError where failure == .connection || failure == .inventory {
+            // A single read-only retry for a stale cellular route; never touch
+            // the user's airplane mode or change any network settings.
+            Thread.sleep(forTimeInterval: 1.0)
+            return try scanOnce()
+        }
+    }
+
+    private static func scanOnce() throws -> [InstalledAppRecord] {
+        guard let data = try? Data(contentsOf: pairingURL)''')
+test = Path("ios/Tests/InstallTransportTests.swift")
+edit(test, '''    func testPreserveExistingHTTPSAndRequireExplicitPairingPreference() {''','''    func testPairedReconnectOnlyBeforeTransferOrSubmission() {
+        for stage in [PairedInstallFailure.tunnel, .proxy, .inventory, .afc] {
+            XCTAssertTrue(stage.mayReconnect)
+        }
+        for stage in [PairedInstallFailure.unavailable, .pairing, .staging, .submitted, .selfUpdate] {
+            XCTAssertFalse(stage.mayReconnect)
+        }
+    }
+
+    func testPreserveExistingHTTPSAndRequireExplicitPairingPreference() {''')
 w = root / "WatchView.swift"
 edit(w, '''            if theme == .firelight || theme == .ronin {
                 OriginalThemeDownloadRow(pack: theme == .firelight ? .fogata : .ronin, assets: originalThemeAssets)
