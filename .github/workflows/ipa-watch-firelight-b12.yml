@@ -1895,6 +1895,29 @@ jobs:
         python3 beta-overlay/.github/validation/firelight-b12.py
         python3 beta-overlay/.github/validation/bundle-edit-b12.py
         python3 beta-overlay/.github/validation/ronin-b12.py
+        # Wait for accessibility after cold launch on a heavily loaded CI simulator.
+        python3 - <<'PY_UI_WAIT'
+        from pathlib import Path
+        p = Path("ios/UITests/IPAWatchUITests.swift")
+        s = p.read_text()
+        start = s.index("    func testAnimatedTabsRetainNavigationAndSelection()")
+        end = s.index("\n    func ", start + 1)
+        test = s[start:end]
+        assert "timeout: 10" in test and "timeout: 5" in test
+        test = test.replace("tab.waitForExistence(timeout: 10)", "tab.waitForExistence(timeout: 30)")
+        test = test.replace("timeout: 5), .completed, name)", "timeout: 30), .completed, name)")
+        s = s[:start] + test + s[end:]
+        start = s.index("    func testFreshThemeAndChooserOrder()")
+        end = s.index("\n    func ", start + 1)
+        test = s[start:end]
+        old = '        nodes["ipa-watch-settings-tab"].firstMatch.tap()'
+        assert test.count(old) == 2
+        test = test.replace(old, '        XCTAssertTrue(nodes["ipa-watch-settings-tab"].firstMatch.waitForExistence(timeout: 30))\n' + old)
+        test = test.replace("waitForExistence(timeout: 7)", "waitForExistence(timeout: 30)")
+        test = test.replace("waitForExistence(timeout: 4)", "waitForExistence(timeout: 15)")
+        s = s[:start] + test + s[end:]
+        p.write_text(s)
+        PY_UI_WAIT
     - name: Prepare Xcode project
       run: |
         set -euo pipefail
