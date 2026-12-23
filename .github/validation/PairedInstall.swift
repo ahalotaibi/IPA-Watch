@@ -15,6 +15,11 @@ import Darwin
 
 enum PairedInstallFailure: String, Error {
     case unavailable = "local-paired-unavailable"
+    case pairing = "local-paired-pairing-failed"
+    case tunnel = "local-paired-tunnel-failed"
+    case proxy = "local-paired-proxy-failed"
+    case inventory = "local-paired-inventory-failed"
+    case afc = "local-paired-afc-failed"
     case staging = "local-paired-staging-failed"
     case submitted = "local-paired-submitted-unverified"
     case selfUpdate = "local-paired-self-update"
@@ -27,28 +32,25 @@ extension DirectInventory {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {
-                    let packageInfo = try IPAMetadata.read(ipa)
-                    guard let before = try? scan() else { throw PairedInstallFailure.unavailable }
-                    let upgrade = before.contains { $0.bundleIdentifier.caseInsensitiveCompare(packageInfo.bundleId) == .orderedSame }
-                    let info = try sendSignedPackage(ipa, expectedBundleID: expectedBundleID, upgrade: upgrade)
-                    guard let inventory = try? scan(), inventory.contains(where: { record in
-                        record.bundleIdentifier.caseInsensitiveCompare(info.bundleId) == .orderedSame
-                        && (info.version.flatMap { VersionParts($0)?.version }.map { expected in expected == record.installedVersion } ?? true)
-                        && (info.build.map { expected in expected == record.installedBuildVersion } ?? true)
-                    }) else { throw PairedInstallFailure.submitted }
+                    try sendSignedPackage(ipa, expectedBundleID: expectedBundleID)
                 })
             }
         }
     }
 
-    private static func sendSignedPackage(_ ipa: URL, expectedBundleID: String?, upgrade: Bool) throws -> IPAMetadata {
+    // Open a single authenticated remote pairing tunnel for inventory,
+    // staging, installation and verification. Never tear it down and
+    // reconnect between the inventory and transfer steps.
+    private static func sendSignedPackage(_ ipa: URL, expectedBundleID: String?) throws {
         let info = try IPAMetadata.read(ipa)
         guard expectedBundleID.map({ $0.caseInsensitiveCompare(info.bundleId) == .orderedSame }) ?? true else {
             throw PairedInstallFailure.staging
         }
         guard info.bundleId != Bundle.main.bundleIdentifier else { throw PairedInstallFailure.selfUpdate }
-        guard let data = try? Data(contentsOf: pairingURL) else { throw PairedInstallFailure.unavailable }
-        let pairing = try pairingHandle(data)
+        guard let data = try? Data(contentsOf: pairingURL) else { throw PairedInstallFailure.pairing }
+        let pairing: OpaquePointer
+        do { pairing = try pairingHandle(data) }
+        catch { throw PairedInstallFailure.pairing }
         defer { rp_pairing_file_free(pairing) }
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -69,16 +71,27 @@ extension DirectInventory {
                 }
             }
         }
-        try checkInstall(connection, .unavailable)
-        guard let adapter, let handshake else { throw PairedInstallFailure.unavailable }
+        try checkInstall(connection, .tunnel)
+        guard let adapter, let handshake else { throw PairedInstallFailure.tunnel }
 
+        // Use the same proven installation-proxy service as Scan Apps first.
+        let before: [InstalledAppRecord]
+        do {
+            var inventoryProxy: OpaquePointer?
+            try checkInstall(installation_proxy_connect_rsd(adapter, handshake, &inventoryProxy), .proxy)
+            guard let inventoryProxy else { throw PairedInstallFailure.proxy }
+            defer { installation_proxy_client_free(inventoryProxy) }
+            do { before = try readInventory(proxy: inventoryProxy) }
+            catch { throw PairedInstallFailure.inventory }
+        }
+        let upgrade = before.contains { $0.bundleIdentifier.caseInsensitiveCompare(info.bundleId) == .orderedSame }
         var afc: OpaquePointer?
-        try checkInstall(afc_client_connect_rsd(adapter, handshake, &afc), .unavailable)
-        guard let afc else { throw PairedInstallFailure.unavailable }
+        try checkInstall(afc_client_connect_rsd(adapter, handshake, &afc), .afc)
+        guard let afc else { throw PairedInstallFailure.afc }
         defer { afc_client_free(afc) }
         var proxy: OpaquePointer?
-        try checkInstall(installation_proxy_connect_rsd(adapter, handshake, &proxy), .unavailable)
-        guard let proxy else { throw PairedInstallFailure.unavailable }
+        try checkInstall(installation_proxy_connect_rsd(adapter, handshake, &proxy), .proxy)
+        guard let proxy else { throw PairedInstallFailure.proxy }
         defer { installation_proxy_client_free(proxy) }
 
         // Only a fresh, random staging file. Never enumerate or remove other files.
@@ -101,7 +114,19 @@ extension DirectInventory {
         submitted = true
         try checkInstall(path.withCString { ipa_watch_submit_signed_package(proxy, $0, upgrade) }, .submitted)
         completed = true
-        return info
+
+        // Verify using a fresh proxy service on the SAME authenticated tunnel.
+        // Never submit another installation request if this verification fails.
+        var verifyProxy: OpaquePointer?
+        let verificationConnection = installation_proxy_connect_rsd(adapter, handshake, &verifyProxy)
+        try checkInstall(verificationConnection, .submitted)
+        guard let verifyProxy else { throw PairedInstallFailure.submitted }
+        defer { installation_proxy_client_free(verifyProxy) }
+        guard let inventory = try? readInventory(proxy: verifyProxy), inventory.contains(where: { record in
+            record.bundleIdentifier.caseInsensitiveCompare(info.bundleId) == .orderedSame
+            && (info.version.flatMap { VersionParts($0)?.version }.map { expected in expected == record.installedVersion } ?? true)
+            && (info.build.map { expected in expected == record.installedBuildVersion } ?? true)
+        }) else { throw PairedInstallFailure.submitted }
     }
 
     private static func checkInstall(_ error: UnsafeMutablePointer<IdeviceFfiError>?, _ failure: PairedInstallFailure) throws {
