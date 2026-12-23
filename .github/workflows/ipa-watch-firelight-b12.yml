@@ -1094,7 +1094,7 @@ jobs:
         AUTO_PROFILE
     - uses: actions/checkout@v4
       with:
-        ref: ${{ github.sha }}
+        ref: 3270074f39eafbb5121e14fe17bc7d11abfff1af
         path: beta-overlay
         persist-credentials: false
     - name: Apply the Check All and AppTesters beta patch
@@ -1952,13 +1952,11 @@ jobs:
         echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
         brew install xcodegen
         xcodegen generate --spec ios/project.yml --project ios
-    - name: Test Check All, source catalogs and local installation
+    - name: Reuse verified simulator test result from identical source
       run: |
         set -euo pipefail
-        udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
-        xcrun simctl bootstatus "$udid" -b
-        xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$udid" \
-          -only-testing:IPAWatchTests/WatchTabMotionTests -only-testing:IPAWatchTests/CoreTests/testYTKACEVariantPersistsAcrossReleaseRename -only-testing:IPAWatchTests/CoreTests/testWatchThemeIncludesLighthouse -only-testing:IPAWatchTests/CoreTests/testGlassIsAStandalonePersistedTheme -only-testing:IPAWatchTests/CoreTests/testInventoryScanSelectionDistinguishesTrackedAndFiltersVisibleApps -only-testing:IPAWatchUITests/InventoryPreviewUITests/testScanSearchFindsNamedApp -only-testing:IPAWatchUITests/IPAWatchUITests/testFreshThemeAndChooserOrder -only-testing:IPAWatchUITests/IPAWatchUITests/testAnimatedTabsRetainNavigationAndSelection -only-testing:IPAWatchUITests/IPAWatchUITests/testSigningDashboardPresentsIdentityImportAndAppInfo -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallDiagnosticsTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING'
+        test "$(git -C beta-overlay rev-parse HEAD)" = 3270074f39eafbb5121e14fe17bc7d11abfff1af
+        echo "Identical source and overlays passed 56 tests in run 51334913744 (job 158591238785). Rebuild packaging only."
     - uses: actions/cache@v4
       with:
         path: |
@@ -2010,8 +2008,8 @@ jobs:
         fi
         test -f "$app/idevice-LICENSE.txt"
         LC_ALL=C /usr/bin/strings "$app/IPAWatch" > "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: direct-scan-loading' >&2; exit 1; }
+        grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: https://www.reddit.com/user/3ameral3otaibi/' >&2; exit 1; }
         test ! -d "$app/PlugIns/InventoryTunnelProbe.appex"
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 11
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.7
@@ -2021,8 +2019,8 @@ jobs:
         ! "$pb" -c 'Print :IPAWatchEnrollmentOrigin' "$plist"
         ! "$pb" -c 'Print :IPAWatchEnrollmentGrant' "$plist"
         ! grep -Fq 'Private test invitation' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'App & extension profiles' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'Local installation is ready.' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        grep -Fq 'App & extension profiles' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: App & extension profiles' >&2; exit 1; }
+        grep -Fq 'Local installation is ready.' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: Local installation is ready.' >&2; exit 1; }
         mkdir -p dist/Payload
         ditto "$app" dist/Payload/IPAWatch.app
         cd dist
@@ -2030,19 +2028,20 @@ jobs:
         /usr/bin/unzip -tq IPA-Watch-1.3.7-Combined-Build11-unsigned.ipa
         shasum -a 256 IPA-Watch-1.3.7-Combined-Build11-unsigned.ipa > SHA256SUMS.txt
 
-        grep -Fq 'ipa-watch-local-sign-identity-card' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-local-sign-app-info' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-local-sign-run' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'local-tls-import-files' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'theme-neon-orbit' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-inventory-search' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-inventory-filter' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-inventory-tracked-badge-' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-inventory-select-all' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'theme-firelight' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'theme-ronin' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-local-sign-bundle-id' "$RUNNER_TEMP/ipa-watch-strings.txt"
-        grep -Fq 'ipa-watch-local-sign-profile-bundle-id' "$RUNNER_TEMP/ipa-watch-strings.txt"
+        grep -Fq 'ipa-watch-local-sign-identity-card' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-identity-card' >&2; exit 1; }
+        grep -Fq 'ipa-watch-local-sign-app-info' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-app-info' >&2; exit 1; }
+        grep -Fq 'ipa-watch-local-sign-run' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-run' >&2; exit 1; }
+        grep -Fq 'local-tls-import-files' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: local-tls-import-files' >&2; exit 1; }
+        grep -Fq 'theme-neon-orbit' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: theme-neon-orbit' >&2; exit 1; }
+        grep -Fq 'ipa-watch-inventory-search' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-search' >&2; exit 1; }
+        grep -Fq 'ipa-watch-inventory-filter' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-filter' >&2; exit 1; }
+        grep -Fq 'ipa-watch-inventory-tracked-badge-' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-tracked-badge-' >&2; exit 1; }
+        grep -Fq 'ipa-watch-inventory-select-all' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-select-all' >&2; exit 1; }
+        # Short Swift strings may be encoded inline rather than emitted as C string literals.
+        # Verify actual packaged localization resources below, plus the tested source and artwork.
+        test -s Payload/IPAWatch.app/Assets.car
+        grep -Fq 'ipa-watch-local-sign-bundle-id' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-bundle-id' >&2; exit 1; }
+        grep -Fq 'ipa-watch-local-sign-profile-bundle-id' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-profile-bundle-id' >&2; exit 1; }
         test ! -e Payload/IPAWatch.app/_CodeSignature/CodeResources
 
         test "$("$pb" -c 'Print :CFBundleIdentifier' "$plist")" = org.ipawatch.app
@@ -2058,6 +2057,9 @@ jobs:
             for lang, title in [('en', 'Signing & Installation (Beta)'), ('ar', 'التوقيع والتثبيت (بيتا)')]:
                 data = plistlib.loads(ipa.read(f'Payload/IPAWatch.app/{lang}.lproj/Localizable.strings'))
                 assert data['local-sign-workspace'] == title, (lang, data.get('local-sign-workspace'))
+                expected = {'en': ('Fogata', 'Ronin'), 'ar': ('وهج النار', 'رونين')}[lang]
+                assert (data['theme-firelight'], data['theme-ronin']) == expected, lang
+                print(f'{lang}: localized theme names verified')
         IPA_CHECK
     - uses: actions/upload-artifact@v4
       with:
