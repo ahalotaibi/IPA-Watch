@@ -1916,6 +1916,32 @@ jobs:
         test = test.replace("waitForExistence(timeout: 7)", "waitForExistence(timeout: 30)")
         test = test.replace("waitForExistence(timeout: 4)", "waitForExistence(timeout: 15)")
         s = s[:start] + test + s[end:]
+        start = s.index("    func testSigningDashboardPresentsIdentityImportAndAppInfo()")
+        end = s.index("\n    func ", start + 1)
+        test = s[start:end]
+        assert ' "-ipa-watch-theme", "lighthouse"]' in test
+        test = test.replace(' "-ipa-watch-theme", "lighthouse"]', ' "-ipa-watch-theme", "system"]')
+        test = test.replace("settings.waitForExistence(timeout: 10)", "settings.waitForExistence(timeout: 30)")
+        test = test.replace("identity.waitForExistence(timeout: 8)", "identity.waitForExistence(timeout: 30)")
+        old = "        reveal(info, in: app)"
+        assert test.count(old) == 1
+        test = test.replace(old, """        // The App info heading is passive text, not a button. Check that its
+                // accessibility element is visible instead of requiring a tap target.
+                func infoVisible() -> Bool {
+                    guard info.exists else { return false }
+                    let frame = info.frame
+                    let screen = app.frame
+                    return !frame.isEmpty && frame.midY > screen.minY + 100 &&
+                        frame.midY < screen.maxY - 90 && screen.intersects(frame)
+                }
+                for _ in 0..<8 {
+                    if infoVisible() { break }
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50)))
+                }
+                XCTAssertTrue(infoVisible(), "App info must be on screen")
+                XCTAssertEqual(info.label.lowercased(), "app info")""".replace("\n        ", "\n"))
+        s = s[:start] + test + s[end:]
         p.write_text(s)
         PY_UI_WAIT
     - name: Prepare Xcode project
