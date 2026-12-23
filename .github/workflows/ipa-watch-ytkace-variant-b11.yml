@@ -1496,10 +1496,11 @@ jobs:
                 ZStack {
                     Color.black
                     if !reduceTransparency {
-                        TimelineView(.animation(minimumInterval: 1.0 / 20.0,
-                                                paused: checking || reduceMotion || scenePhase != .active)) { timeline in
+                        TimelineView(.animation(minimumInterval: checking ? 1.0 / 15.0 : 1.0 / 24.0,
+                                                paused: reduceMotion || scenePhase != .active)) { timeline in
+                            // Keep the same time-based position even when lowering frame rate during a check.
                             let phase = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-                                .truncatingRemainder(dividingBy: 32.0) * 360.0 / 32.0
+                                .truncatingRemainder(dividingBy: 24.0) * 360.0 / 24.0
                             Canvas { context, size in
                                 let radius = min(size.width, size.height) * 0.32
                                 let center = CGPoint(x: size.width * 0.52, y: size.height * 0.48)
