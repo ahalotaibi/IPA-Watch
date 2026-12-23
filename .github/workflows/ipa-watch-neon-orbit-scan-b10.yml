@@ -1787,6 +1787,7 @@ jobs:
         anchor="    func testScanResultsKeepHeaderAboveRowsAndSelectionWorking() {"
         assert s.count(anchor)==1
         s=s.replace(anchor,'''    func testScanSearchFindsNamedApp() {
+                continueAfterFailure = false
                 let app = XCUIApplication()
                 app.launchArguments = ["--test-scan-preview", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
                 app.launch()
@@ -1799,6 +1800,7 @@ jobs:
                 }
                 XCTAssertTrue(scan.isHittable)
                 scan.tap()
+                XCTAssertTrue(app.staticTexts["ipa-watch-inventory-preview-title"].waitForExistence(timeout: 15))
                 let search = app.textFields["ipa-watch-inventory-search"]
                 XCTAssertTrue(search.waitForExistence(timeout: 10))
                 search.tap()
@@ -1826,7 +1828,7 @@ jobs:
         udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
         xcrun simctl bootstatus "$udid" -b
         xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$udid" \
-          -only-testing:IPAWatchTests/WatchTabMotionTests -only-testing:IPAWatchTests/CoreTests/testWatchThemeIncludesLighthouse -only-testing:IPAWatchTests/CoreTests/testGlassIsAStandalonePersistedTheme -only-testing:IPAWatchTests/CoreTests/testInventoryScanSelectionDistinguishesTrackedAndFiltersVisibleApps -only-testing:IPAWatchUITests/InventoryPreviewUITests/testScanSearchFindsNamedApp -only-testing:IPAWatchUITests/IPAWatchUITests/testFreshThemeAndChooserOrder -only-testing:IPAWatchUITests/IPAWatchUITests/testAnimatedTabsRetainNavigationAndSelection -only-testing:IPAWatchUITests/IPAWatchUITests/testSigningDashboardPresentsIdentityImportAndAppInfo -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallDiagnosticsTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING'
+          -only-testing:IPAWatchTests/WatchTabMotionTests -only-testing:IPAWatchTests/CoreTests/testWatchThemeIncludesLighthouse -only-testing:IPAWatchTests/CoreTests/testGlassIsAStandalonePersistedTheme -only-testing:IPAWatchTests/CoreTests/testInventoryScanSelectionDistinguishesTrackedAndFiltersVisibleApps -only-testing:IPAWatchUITests/InventoryPreviewUITests/testScanSearchFindsNamedApp -only-testing:IPAWatchUITests/IPAWatchUITests/testFreshThemeAndChooserOrder -only-testing:IPAWatchUITests/IPAWatchUITests/testAnimatedTabsRetainNavigationAndSelection -only-testing:IPAWatchUITests/IPAWatchUITests/testSigningDashboardPresentsIdentityImportAndAppInfo -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallDiagnosticsTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING'
     - uses: actions/cache@v4
       with:
         path: |
