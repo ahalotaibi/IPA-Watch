@@ -1,4 +1,5 @@
 # Validation artifacts only; does not publish a GitHub Release.
+# Retest standard root signing inputs after Build13 physical profile mismatch; explicit bundle and extension checks remain strict.
 name: IPA Watch Offline Originals Build 14 beta
 'on':
   push:
