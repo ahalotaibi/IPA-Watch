@@ -137,3 +137,44 @@ replace("ios/Tests/CoreTests.swift", '        XCTAssertEqual(WatchView.resolveTh
 replace("ios/UITests/IPAWatchUITests.swift", '        let names = ["lighthouse", "snow", "aurora", "glass", "system", "neonOrbit"]', '        let names = ["lighthouse", "snow", "aurora", "glass", "neonOrbit", "firelight", "system"]')
 replace("ios/UITests/IPAWatchUITests.swift", '        options[4].tap()', '        options[6].tap()')
 print("Fogata theme integrated; System permanently appended after custom choices.")
+
+
+# Inventory matching: legacy GitHub/website tracked entries may have no saved
+# bundleId even when the inspected IPA metadata identifies the app exactly.
+replace("ios/Sources/Imports.swift", r'''        Set(apps.filter(\.inMyApps).compactMap { app in
+            guard let bundle = app.bundleId else { return nil }
+            let normalized = normalizedID(bundle)
+            return normalized.isEmpty ? nil : normalized
+        })''', r'''        Set(apps.filter(\.inMyApps).compactMap { app in
+            // Explicit installed identity takes priority. Only fall back to
+            // locally imported or previously verified package metadata.
+            // Never classify by app name or accept unrelated catalog entries.
+            let candidates = [app.bundleId, app.importedBundleId,
+                              app.release?.verifiedPackage?.bundleID,
+                              app.latest?.verifiedPackage?.bundleID,
+                              app.feed?.verifiedPackage?.bundleID]
+            return candidates.compactMap { $0.map(normalizedID) }.first {
+                !$0.isEmpty
+            }
+        })''')
+# Extend the existing targeted unit fixture so the workflow runs this regression.
+replace("ios/Tests/CoreTests.swift", r'''        XCTAssertFalse(InventoryScanSelection.selectableIDs(records, tracked: tracked).contains("org.example.first"))
+    }''', r'''        XCTAssertFalse(InventoryScanSelection.selectableIDs(records, tracked: tracked).contains("org.example.first"))
+
+        let u = try XCTUnwrap(URL(string: "https://example.com/package.ipa"))
+        var verified = Release(tag: "1.0", url: u, assets: [])
+        verified.verifiedPackage = VerifiedPackage(bundleID: "org.example.second", version: "1.0", build: "1", assetURL: u)
+        let github = TrackedApp(repo: "example/app", installed: "1.0", latest: verified, provider: .github)
+        var imported = TrackedApp(repo: "", installed: "1.0", latest: nil, provider: .ipa, name: "Imported")
+        imported.importedBundleId = " ORG.EXAMPLE.THIRD "
+        let explicit = TrackedApp(repo: "example/other", installed: "1.0", latest: verified, provider: .github,
+                                  bundleId: "org.example.explicit")
+        let possibleCatalog = TrackedApp(repo: "", installed: "", latest: verified, provider: .source)
+        XCTAssertEqual(InventoryScanSelection.trackedBundleIDs([github, imported]), ["org.example.second", "org.example.third"])
+        XCTAssertEqual(InventoryScanSelection.trackedBundleIDs([explicit]), ["org.example.explicit"])
+        XCTAssertTrue(InventoryScanSelection.trackedBundleIDs([possibleCatalog]).isEmpty)
+        XCTAssertEqual(InventoryScanSelection.visibleEntries(records, tracked: InventoryScanSelection.trackedBundleIDs([github, imported]),
+                                                             query: "", untrackedOnly: true).map(\.bundleId),
+                       ["org.example.first", "org.example.catalog"])
+    }''')
+print("Scan matches saved or verified package bundle IDs; exact identity only.")
