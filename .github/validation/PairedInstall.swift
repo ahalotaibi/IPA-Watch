@@ -10,9 +10,6 @@ enum InstallTransport: Equatable {
     }
 }
 
-#if IPA_WATCH_DIRECT_SCAN && IPA_WATCH_ONDEVICE_INSTALL
-import Darwin
-
 enum PairedInstallFailure: String, Error {
     case unavailable = "local-paired-unavailable"
     case pairing = "local-paired-pairing-failed"
@@ -23,7 +20,17 @@ enum PairedInstallFailure: String, Error {
     case staging = "local-paired-staging-failed"
     case submitted = "local-paired-submitted-unverified"
     case selfUpdate = "local-paired-self-update"
+
+    var mayReconnect: Bool {
+        switch self {
+        case .tunnel, .proxy, .inventory, .afc: return true
+        case .unavailable, .pairing, .staging, .submitted, .selfUpdate: return false
+        }
+    }
 }
+
+#if IPA_WATCH_DIRECT_SCAN && IPA_WATCH_ONDEVICE_INSTALL
+import Darwin
 
 extension DirectInventory {
     // Call only after the existing signing operation has validated and produced
@@ -32,7 +39,14 @@ extension DirectInventory {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {
-                    try sendSignedPackage(ipa, expectedBundleID: expectedBundleID)
+                    do {
+                        try sendSignedPackage(ipa, expectedBundleID: expectedBundleID)
+                    } catch let failure as PairedInstallFailure where failure.mayReconnect {
+                        // A stale cellular route may recover. At this point no
+                        // bytes have been staged and no install was submitted.
+                        Thread.sleep(forTimeInterval: 1.0)
+                        try sendSignedPackage(ipa, expectedBundleID: expectedBundleID)
+                    }
                 })
             }
         }
