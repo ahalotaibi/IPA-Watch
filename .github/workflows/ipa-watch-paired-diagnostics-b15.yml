@@ -2069,7 +2069,9 @@ jobs:
         grep -Fq 'ipa-watch-local-sign-app-info' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-app-info' >&2; exit 1; }
         grep -Fq 'ipa-watch-local-sign-run' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-local-sign-run' >&2; exit 1; }
         grep -Fq 'local-tls-import-files' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: local-tls-import-files' >&2; exit 1; }
-        grep -Fq 'theme-icu' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: theme-icu' >&2; exit 1; }
+        # theme-icu is a short Swift string, which may be encoded inline in Release.
+        # Check the actual chooser mapping, then verify bundled localizations below.
+        grep -Fq '(.neonOrbit, "theme-icu", "eye")' ../ios/Sources/WatchView.swift || { echo 'Missing tested I_C_U chooser mapping' >&2; exit 1; }
         grep -Fq '51ab9ba74dc69fc609a988eb938a6e849e8b43bdfdea05cc5dcbcd110631530e' "$RUNNER_TEMP/ipa-watch-strings.txt"
         grep -Fq 'ipa-watch-inventory-search' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-search' >&2; exit 1; }
         grep -Fq 'ipa-watch-inventory-filter' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: ipa-watch-inventory-filter' >&2; exit 1; }
