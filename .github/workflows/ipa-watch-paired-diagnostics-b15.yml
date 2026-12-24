@@ -1998,7 +1998,7 @@ jobs:
         udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
         xcrun simctl bootstatus "$udid" -b
         xcodebuild test -project ios/IPAWatch.xcodeproj -scheme IPAWatch -destination "platform=iOS Simulator,id=$udid" \
-          -only-testing:IPAWatchTests/LocalSigningCapacityTests -only-testing:IPAWatchTests/InstallTransportTests -only-testing:IPAWatchUITests/IPAWatchUITests/testSigningDashboardPresentsIdentityImportAndAppInfo -only-testing:IPAWatchTests/OriginalTendieTests -only-testing:IPAWatchTests/WatchTabMotionTests -only-testing:IPAWatchTests/CoreTests/testYTKACEVariantPersistsAcrossReleaseRename -only-testing:IPAWatchTests/CoreTests/testWatchThemeIncludesLighthouse -only-testing:IPAWatchTests/CoreTests/testGlassIsAStandalonePersistedTheme -only-testing:IPAWatchTests/CoreTests/testInventoryScanSelectionDistinguishesTrackedAndFiltersVisibleApps -only-testing:IPAWatchUITests/IPAWatchUITests/testFreshThemeAndChooserOrder -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallDiagnosticsTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING'
+          -only-testing:IPAWatchTests/UpdateNotificationWordingTests -only-testing:IPAWatchTests/LocalSigningCapacityTests -only-testing:IPAWatchTests/InstallTransportTests -only-testing:IPAWatchUITests/IPAWatchUITests/testSigningDashboardPresentsIdentityImportAndAppInfo -only-testing:IPAWatchTests/OriginalTendieTests -only-testing:IPAWatchTests/WatchTabMotionTests -only-testing:IPAWatchTests/CoreTests/testYTKACEVariantPersistsAcrossReleaseRename -only-testing:IPAWatchTests/CoreTests/testWatchThemeIncludesLighthouse -only-testing:IPAWatchTests/CoreTests/testGlassIsAStandalonePersistedTheme -only-testing:IPAWatchTests/CoreTests/testInventoryScanSelectionDistinguishesTrackedAndFiltersVisibleApps -only-testing:IPAWatchUITests/IPAWatchUITests/testFreshThemeAndChooserOrder -only-testing:IPAWatchTests/WidgetSigningPlanTests -only-testing:IPAWatchTests/CheckResumeTests -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallDiagnosticsTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING'
     - uses: actions/cache@v4
       with:
         path: |
@@ -2126,9 +2126,10 @@ jobs:
             for lang, label in labels.items():
                 data = plistlib.loads(ipa.read(f'Payload/IPAWatch.app/{lang}.lproj/Localizable.strings'))
                 assert data['personal-ai-toggle'] == label, lang
+                assert data['notification-update-available-format'].count('%@') == 1, lang
                 for key in ('local-sign-expanded-limit','local-sign-insufficient-space','local-paired-active-method','local-paired-optional-guide','local-paired-pair-first','local-paired-dns-guide','local-paired-open-settings'):
                     assert data[key], (lang,key)
-            print('AI label and updated install guidance verified for all 9 languages')
+            print('AI label, notification wording and updated install guidance verified for all 9 languages')
         IPA_CHECK
     - uses: actions/upload-artifact@v4
       with:
