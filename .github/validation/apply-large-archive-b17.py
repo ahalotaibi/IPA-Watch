@@ -70,3 +70,11 @@ final class LocalSigningCapacityTests: XCTestCase {
 }
 #endif
 ''')
+
+# User-facing wording only; provider selection, key storage and consent are unchanged.
+edit(root/"en.lproj"/"Localizable.strings",
+     '"personal-ai-toggle" = "Use your API key";',
+     '"personal-ai-toggle" = "Choose your AI agent";')
+edit(root/"ar.lproj"/"Localizable.strings",
+     '"personal-ai-toggle" = "استخدم مفتاحك";',
+     '"personal-ai-toggle" = "اختر وكيل الذكاء الاصطناعي";')
