@@ -122,3 +122,27 @@ cards=json.loads(q.read_text())
 assert not any(c["name"]=="VyseTV" for c in cards)
 cards.append({"name":"VyseTV","bundle":bundle,"source":url,"description":"A media player for iPhone and iPad.","features":["Browse and play your media","Connect your own playlists"],"screenshots":[]})
 q.write_text(json.dumps(cards,ensure_ascii=False,indent=2)+"\n")
+
+# Three approved Entertainment emulator suggestions from ryP0's current catalog.
+ryp0="https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/repo.json"
+emulators=[["Ymir-iOS","io.github.jmillz269.ymir","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/icons/io.github.jmillz269.ymir-f0589928f315.png","v0.4.3","https://github.com/JMillz269/Ymir-iOS/releases/download/v0.4.3/ymir-ios-arm64-3fefa614.ipa"],["DolphiniOS (nightly)","me.oatmealDome.DolphiniOS","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/icons/DolphiniOS-icon.png","5.0.0b6","https://github.com/Sami-Wali/ryP0-repository/releases/download/nightly/dolphinios.ipa"],["ARMSX2 (Stable)","com.armsx2.stable","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/icons/ARMSX2-icon.png","iOSv2.6.1","https://github.com/Sami-Wali/ryP0-repository/releases/download/nightly-2/armsx2-stable-iOSv2.6.1-bc656ab8376e.ipa"]]
+anchor='        ("VyseTV", "'+bundle+'", "'+url+'"),'
+edit(watch,anchor,anchor+"\n"+"\n".join('        ("'+name+'", "'+bid+'", "'+ryp0+'"),' for name,bid,_,_,_ in emulators))
+edit(watch,'"VidGrab", "Mori", "VyseTV"]','"VidGrab", "Mori", "VyseTV", '+", ".join(json.dumps(row[0]) for row in emulators)+']')
+icon_anchor='        "VyseTV": "'+icon+'",'
+edit(watch,icon_anchor,icon_anchor+"\n"+"\n".join('        "'+name+'": "'+img+'",' for name,_,img,_,_ in emulators))
+# Minimal catalog fixture tests matching bundle/name for each distinct variant.
+test=Path("ios/Tests/SourceCatalogTests.swift")
+test_rows=[{"name":name,"bundleIdentifier":bid,"versions":[{"version":version,"downloadURL":asset}]} for name,bid,_,version,asset in emulators]
+fixture=json.dumps({"name":"ryP0 test selection","apps":test_rows},ensure_ascii=False)
+method='''    func testSelectedRYPOEmulatorsKeepDistinctCatalogIdentities() throws {
+        let url = try XCTUnwrap(URL(string: "'''+ryp0+'''"))
+        let data = Data(#"'''+fixture+'''"#.utf8)
+        let entries = try sourceApps(data, url: url)
+        XCTAssertEqual(entries.count, 3)
+        let expected: [String] = ['''+", ".join('sourceVariant("'+bid+'", "'+name+'")' for name,bid,_,_,_ in emulators)+''']
+        XCTAssertEqual(Set(entries.compactMap(\\.catalogVariant)), Set(expected))
+    }
+
+'''
+edit(test,"final class SourceCatalogTests: XCTestCase {\n","final class SourceCatalogTests: XCTestCase {\n"+method)
