@@ -165,3 +165,22 @@ s=watch.read_text()
 for key in ("suggested-tools","suggested-signing","suggested-social","suggested-entertainment"):
     m=re.search(r'\("'+key+r'", \[(.*?)\]\)',s)
     assert m and len(re.findall(r'"[^"]+"',m.group(1)))==10,key
+
+# Amer approved filling Car with useful official App Store apps from the video.
+car=[["Pelican","https://apps.apple.com/kw/app/pelican-automotive-assistant/id1663683832","Vehicle dashboard and maintenance tools.","Dashboard widgets and vehicle information"],["MyRadar","https://apps.apple.com/kw/app/myradar-weather-radar-forecast/id322439990","Weather maps and forecast information.","Weather radar and route awareness"],["Brave","https://apps.apple.com/kw/app/brave-browser-private-web/id1052879175","A web browser with a playlist for audio in CarPlay.","Listen to saved audio while driving"],["Pocket Casts","https://apps.apple.com/kw/app/pocket-casts-podcast-player/id414834813","A podcast player with CarPlay support.","Play podcasts and manage a listening queue"],["Waze","https://apps.apple.com/kw/app/waze-navigation-live-traffic/id323229106","Navigation with live traffic updates and CarPlay support.","Turn-by-turn directions and traffic conditions"]]
+anchor='        ("CarCanvas", "com.carcanvas.wq", "https://linkpass888.github.io/Sideload/source.json"),'
+edit(watch,anchor,anchor+"\n"+"\n".join('        ("'+name+'", "", "'+link+'"),' for name,link,_,_ in car))
+edit(watch,'"Carlizu", "CastCar", "CarScreen", "APTV", "CarCanvas"]','"Carlizu", "CastCar", "CarScreen", "APTV", "CarCanvas", '+", ".join(json.dumps(row[0]) for row in car)+']')
+cards=json.loads(q.read_text())
+for name,link,desc,feature in car:
+    assert not any(c["name"]==name for c in cards)
+    cards.append({"name":name,"bundle":"","source":link,"description":desc,"features":[feature],"screenshots":[]})
+q.write_text(json.dumps(cards,ensure_ascii=False,indent=2)+"\n")
+s=watch.read_text()
+for key in ("suggested-tools","suggested-signing","suggested-social","suggested-entertainment","suggested-car"):
+    m=re.search(r'\("'+key+r'", \[(.*?)\]\)',s)
+    assert m,key
+    names=re.findall(r'"([^"]+)"',m.group(1))
+    assert len(names)==10 and len(set(names))==10,key
+m=re.search(r'private let addFeaturedNames = \[(.*?)\]',s)
+assert m and len(set(re.findall(r'"([^"]+)"',m.group(1))))==10
