@@ -80,3 +80,45 @@ advanced=s[s.index("    @ViewBuilder private var setupSections:"):s.index("    @
 assert s.count('Toggle("local-paired-prefer"')==1 and 'Toggle("local-paired-prefer"' in advanced
 assert 'showAdvancedSigning = false' in s and 'preferPairedInstall = false' in s
 assert 'Button("local-paired-open-settings") { showAdvancedSigning = true }' in s
+
+# Requested catalog changes, without deleting any saved user application.
+watch=root/"WatchView.swift"
+url="https://gitlab.com/ayman707-ux/vysetvdownloads/-/releases/permalink/latest/downloads/VyseTV-unsigned.ipa"
+bundle="com.vyse.vyseTv"
+icon="https://gitlab.com/ayman707-ux/vysetv/-/raw/main/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png"
+edit(watch, '        ("rootshell", "", "https://apps.apple.com/us/app/rootshell-local-terminal-ssh/id6755794662"),\n','')
+edit(watch,'        ("Mori", "com.mori.downloader", "https://github.com/coflyn/Mori"),','        ("Mori", "com.mori.downloader", "https://github.com/coflyn/Mori"),\n        ("VyseTV", "'+bundle+'", "'+url+'"),')
+edit(watch,'"GestaltX", "iCTRL", "rootshell", "Minis"','"GestaltX", "iCTRL", "Minis"')
+edit(watch,'"Nuvio", "Harbor", "VidGrab", "Mori"]','"Nuvio", "Harbor", "VidGrab", "Mori", "VyseTV"]')
+edit(watch, '        "rootshell": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/71/e6/9a/71e69a81-eee5-a79e-d5e3-405d9d1a8fd7/AppIcon-0-0-1x_U007epad-0-1-0-0-sRGB-85-220.png/512x512bb.jpg",\n', '        "VyseTV": "'+icon+'",\n')
+# Official latest direct iPhone IPA is not the publisher's tvOS-only JSON source.
+# Resolve its existing package metadata before creating the record.
+app=root/"IPAWatchApp.swift"
+edit(app,'''        guard let entries = try? await sources.read(source),
+              let entry = entries.first(where: { $0.catalogVariant == identity && $0.latest != nil }) else {''','''        if name == "VyseTV", bundleID == "'''+bundle+'''",
+           source.absoluteString == "'''+url+'''" {
+            guard let site = try? await websites.check(source, direct: true, refresh: true),
+                  site.version != nil, site.asset != nil,
+                  site.bundleID?.caseInsensitiveCompare(bundleID) == .orderedSame else { return false }
+            if apps.contains(where: { $0.inMyApps && $0.bundleId?.caseInsensitiveCompare(bundleID) == .orderedSame }) {
+                notice = "already-tracked"
+                return true
+            }
+            guard let id = addWebsite(source.absoluteString, installed: installed, direct: true),
+                  let index = apps.firstIndex(where: { $0.id == id }) else { return false }
+            apps[index].name = name
+            apps[index].bundleId = bundleID
+            apps[index].sourceAddedBundleID = true
+            save()
+            await check(id)
+            return true
+        }
+        guard let entries = try? await sources.read(source),
+              let entry = entries.first(where: { $0.catalogVariant == identity && $0.latest != nil }) else {''')
+# Preserve publisher-provided icon link instead of embedding another developer's asset.
+import json
+q=root/"PublisherShowcases.json"
+cards=json.loads(q.read_text())
+assert not any(c["name"]=="VyseTV" for c in cards)
+cards.append({"name":"VyseTV","bundle":bundle,"source":url,"description":"A media player for iPhone and iPad.","features":["Browse and play your media","Connect your own playlists"],"screenshots":[]})
+q.write_text(json.dumps(cards,ensure_ascii=False,indent=2)+"\n")
