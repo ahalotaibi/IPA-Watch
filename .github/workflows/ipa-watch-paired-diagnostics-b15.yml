@@ -1,10 +1,10 @@
 # Validation artifacts only; does not publish a GitHub Release.
 # Retest standard root signing inputs after Build13 physical profile mismatch; explicit bundle and extension checks remain strict.
-name: IPA Watch Fullscreen Themes and Paired Diagnostics Build 15 beta
+name: IPA Watch Simplified Installation Build 16 beta
 'on':
   push:
     branches:
-    - validation/paired-diagnostics-137-b15
+    - validation/advanced-install-137-b16
     paths:
     - .github/workflows/ipa-watch-paired-diagnostics-b15.yml
 permissions:
@@ -1974,6 +1974,10 @@ jobs:
         cd ios/Tests/OriginalThemeFixtures
         curl -fsSL --retry 2 --max-time 180 -o I_C_U.tendies https://github.com/mikevillarroel/tendiemaker/releases/download/tendies-pack-v4/I_C_U.tendies
         echo "51ab9ba74dc69fc609a988eb938a6e849e8b43bdfdea05cc5dcbcd110631530e  I_C_U.tendies" | shasum -a 256 -c
+    - name: Hide paired installation in Advanced and guide DNS recovery
+      run: |
+        set -euo pipefail
+        python3 beta-overlay/.github/validation/apply-advanced-install-b16.py
     - name: Prepare Xcode project
       run: |
         set -euo pipefail
@@ -2022,7 +2026,7 @@ jobs:
         test -s "$archive"
         xcodebuild build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \
           -configuration Release -destination 'generic/platform=iOS' \
-          -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.3.7 CURRENT_PROJECT_VERSION=15 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING' ENABLE_DEBUG_DYLIB=NO \
+          -derivedDataPath "$build_dir" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.3.7 CURRENT_PROJECT_VERSION=16 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING' ENABLE_DEBUG_DYLIB=NO \
           SWIFT_OBJC_BRIDGING_HEADER="$library/ffi/idevice.h" \
           OTHER_LDFLAGS="$archive -lresolv -framework Security -framework SystemConfiguration -framework CoreFoundation"
         app="$build_dir/Build/Products/Release-iphoneos/IPAWatch.app"
@@ -2044,7 +2048,7 @@ jobs:
         grep -Fq 'direct-scan-loading' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: direct-scan-loading' >&2; exit 1; }
         grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing release marker: https://www.reddit.com/user/3ameral3otaibi/' >&2; exit 1; }
         test ! -d "$app/PlugIns/InventoryTunnelProbe.appex"
-        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 15
+        test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" = 16
         test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")" = 1.3.7
 
         plist="$app/Info.plist"
@@ -2057,11 +2061,12 @@ jobs:
         mkdir -p dist/Payload
         ditto "$app" dist/Payload/IPAWatch.app
         cd dist
-        /usr/bin/zip -q -r IPA-Watch-1.3.7-FullscreenPaired-Build15-base-unsigned.ipa Payload
-        /usr/bin/unzip -tq IPA-Watch-1.3.7-FullscreenPaired-Build15-base-unsigned.ipa
-        shasum -a 256 IPA-Watch-1.3.7-FullscreenPaired-Build15-base-unsigned.ipa > SHA256SUMS.txt
+        /usr/bin/zip -q -r IPA-Watch-1.3.7-AdvancedInstall-Build16-base-unsigned.ipa Payload
+        /usr/bin/unzip -tq IPA-Watch-1.3.7-AdvancedInstall-Build16-base-unsigned.ipa
+        shasum -a 256 IPA-Watch-1.3.7-AdvancedInstall-Build16-base-unsigned.ipa > SHA256SUMS.txt
 
         grep -Fq 'ipa-watch-prefer-paired-install' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing paired installation selector' >&2; exit 1; }
+        grep -Fq 'ipa-watch-paired-dns-help' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing DNS recovery control' >&2; exit 1; }
         grep -Fq 'ipa-watch-signing-advanced' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing advanced signing section' >&2; exit 1; }
         grep -Fq 'ipa-watch-bundled-original-theme' "$RUNNER_TEMP/ipa-watch-strings.txt" || { echo 'Missing offline theme marker' >&2; exit 1; }
         test ! -d Payload/IPAWatch.app/BundledOriginalTendies
@@ -2099,7 +2104,7 @@ jobs:
         python3 - <<'IPA_CHECK'
         import plistlib
         from zipfile import ZipFile
-        with ZipFile('IPA-Watch-1.3.7-FullscreenPaired-Build15-base-unsigned.ipa') as ipa:
+        with ZipFile('IPA-Watch-1.3.7-AdvancedInstall-Build16-base-unsigned.ipa') as ipa:
             for lang, title in [('en', 'Signing & Installation (Beta)'), ('ar', 'التوقيع والتثبيت (بيتا)')]:
                 data = plistlib.loads(ipa.read(f'Payload/IPAWatch.app/{lang}.lproj/Localizable.strings'))
                 assert data['local-sign-workspace'] == title, (lang, data.get('local-sign-workspace'))
@@ -2113,9 +2118,9 @@ jobs:
         IPA_CHECK
     - uses: actions/upload-artifact@v4
       with:
-        name: IPA-Watch-FullscreenPaired-Build15-Base
+        name: IPA-Watch-AdvancedInstall-Build16-Base
         path: |
-          dist/IPA-Watch-1.3.7-FullscreenPaired-Build15-base-unsigned.ipa
+          dist/IPA-Watch-1.3.7-AdvancedInstall-Build16-base-unsigned.ipa
           dist/SHA256SUMS.txt
         if-no-files-found: error
         retention-days: 7
