@@ -2122,6 +2122,13 @@ jobs:
                 for key in ('local-paired-pairing-failed','local-paired-tunnel-failed','local-paired-proxy-failed','local-paired-inventory-failed','local-paired-afc-failed'):
                     assert data[key], (lang,key)
                 print(f'{lang}: localized theme names and paired diagnostic stages verified')
+            labels = {'en':'Choose your AI agent','ar':'اختر وكيل الذكاء الاصطناعي','es':'Elige tu agente de IA','fr':'Choisissez votre agent IA','de':'KI-Agent auswählen','ja':'AIエージェントを選択','ko':'AI 에이전트 선택','hi':'अपना AI एजेंट चुनें','ur':'اپنا AI ایجنٹ منتخب کریں'}
+            for lang, label in labels.items():
+                data = plistlib.loads(ipa.read(f'Payload/IPAWatch.app/{lang}.lproj/Localizable.strings'))
+                assert data['personal-ai-toggle'] == label, lang
+                for key in ('local-sign-expanded-limit','local-sign-insufficient-space','local-paired-active-method','local-paired-optional-guide','local-paired-pair-first','local-paired-dns-guide','local-paired-open-settings'):
+                    assert data[key], (lang,key)
+            print('AI label and updated install guidance verified for all 9 languages')
         IPA_CHECK
     - uses: actions/upload-artifact@v4
       with:
