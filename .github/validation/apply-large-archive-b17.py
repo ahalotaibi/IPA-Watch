@@ -99,3 +99,42 @@ for lang in ("en","ar","es","fr","de","ja","ko","hi","ur"):
     s=(root/(lang+".lproj")/"Localizable.strings").read_text()
     for key in localized_keys:
         assert s.count('"'+key+'" =')==1,(lang,key)
+
+# Update notifications report the available release, not an assumed installation.
+notice=root/"UpdateNotifications.swift"
+edit(notice,'''    let iconURL: URL?
+}
+
+@MainActor
+protocol NotificationDelivery''','''    let iconURL: URL?
+
+    func notificationBody(format: String = WatchLanguage.text("notification-update-available-format")) -> String {
+        String(format: format, version)
+    }
+}
+
+@MainActor
+protocol NotificationDelivery''')
+edit(notice,'''        let installed = update.installed.isEmpty ? WatchLanguage.text("unknown-version") : update.installed
+        content.body = String(format: WatchLanguage.text("Installed %@ · Update %@"), installed, update.version)''','''        content.body = update.notificationBody()''')
+labels={"en":"Update available: %@","ar":"يتوفر تحديث: %@","es":"Actualización disponible: %@","fr":"Mise à jour disponible : %@","de":"Update verfügbar: %@","ja":"アップデートがあります：%@","ko":"업데이트 가능: %@","hi":"अपडेट उपलब्ध है: %@","ur":"اپ ڈیٹ دستیاب ہے: %@"}
+for lang,label in labels.items():
+    q=root/(lang+".lproj")/"Localizable.strings"
+    s=q.read_text()
+    assert '"notification-update-available-format"' not in s
+    q.write_text(s+'\n"notification-update-available-format" = '+json.dumps(label,ensure_ascii=False)+';\n')
+Path("ios/Tests/UpdateNotificationWordingTests.swift").write_text('''import XCTest
+@testable import IPAWatch
+
+final class UpdateNotificationWordingTests: XCTestCase {
+    func testUpdateNotificationDoesNotClaimStoredBaselineIsInstalled() {
+        let notice = UpdateNotice(id: "notice", appID: "app", name: "Madeira",
+            installed: "0.2.0", version: "0.3.0", iconData: nil, iconURL: nil)
+        XCTAssertEqual(notice.notificationBody(format: "Update available: %@"), "Update available: 0.3.0")
+        XCTAssertFalse(notice.notificationBody(format: "Update available: %@").contains("0.2.0"))
+        let unknown = UpdateNotice(id: "notice", appID: "app", name: "Madeira",
+            installed: "", version: "0.3.0", iconData: nil, iconURL: nil)
+        XCTAssertEqual(unknown.notificationBody(format: "Update available: %@"), "Update available: 0.3.0")
+    }
+}
+''')
