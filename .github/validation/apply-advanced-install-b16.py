@@ -146,3 +146,22 @@ method='''    func testSelectedRYPOEmulatorsKeepDistinctCatalogIdentities() thro
 
 '''
 edit(test,"final class SourceCatalogTests: XCTestCase {\n","final class SourceCatalogTests: XCTestCase {\n"+method)
+
+# Amer selected four additional Social Media apps. Use exact ryP0 variants
+# for Apollo, Unbound, and X; YTKACE retains its original GitHub variant controls.
+social=[["Apollo for Reddit","com.christianselig.Apollo","https://raw.githubusercontent.com/Balackburn/Apollo/main/public/images/image_0.webp","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/repo.json"],["NeoFreeBird-sideloaded-X","com.atebits.Tweetie2","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/icons/com.atebits.Tweetie2-37f8561448d6.png","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/repo.json"],["Unbound","com.hammerandchisel.discord","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/icons/com.hammerandchisel.discord-6017971493d9.png","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/repo.json"],["ytkace","com.google.ios.youtube","https://raw.githubusercontent.com/Sami-Wali/ryP0-repository/main/icons/com.google.ios.youtube-5b4570509eae.png","https://github.com/itzzace/ytkace"]]
+anchor='        ("RyukGram (Duplicate)", "com.ryuk.ryukgram", "https://source.ryuksign.com/")'
+edit(watch,anchor,anchor+",\n"+",\n".join('        ("'+name+'", "'+bid+'", "'+source+'")' for name,bid,_,source in social))
+edit(watch,'"RyukGram", "RyukGram (Duplicate)"]','"RyukGram", "RyukGram (Duplicate)", '+", ".join(json.dumps(row[0]) for row in social)+']')
+icon_anchor='        "RyukGram (Duplicate)": "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource211/v4/30/e5/f2/30e5f206-5a5b-c586-5d94-619f69c53448/Placeholder.ill/400x400bb-75.png"'
+# The original URL's literal spelling is sourced from the existing icon map.
+s=watch.read_text()
+line=next(x for x in s.splitlines() if x.startswith('        "RyukGram (Duplicate)":'))
+assert not line.endswith(',')
+edit(watch,line,line+",\n"+",\n".join('        "'+name+'": "'+img+'"' for name,_,img,_ in social))
+# Verify the curated groups contain ten entries, without changing tracked storage.
+import re
+s=watch.read_text()
+for key in ("suggested-tools","suggested-signing","suggested-social","suggested-entertainment"):
+    m=re.search(r'\("'+key+r'", \[(.*?)\]\)',s)
+    assert m and len(re.findall(r'"[^"]+"',m.group(1)))==10,key
