@@ -2,11 +2,13 @@
 
 Track stable GitHub releases for sideloaded iOS apps. IPA Watch is an MIT-licensed project with an installable web app and a SwiftUI app for iOS 16 or later.
 
-## Download IPA Watch 1.3.7
+## Download IPA Watch 1.3.8
 
-[Official release](https://github.com/ahalotaibi/IPA-Watch/releases/tag/v1.3.7) · [Unsigned iPhone IPA](https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.7/IPA-Watch-1.3.7-unsigned.ipa) · [Website](https://ahalotaibi.github.io/IPA-Watch/landing.html) · [3amer Repo feed](https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json)
+[Official release](https://github.com/ahalotaibi/IPA-Watch/releases/tag/v1.3.8) · [Unsigned iPhone IPA](https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.8/IPA-Watch-1.3.8-unsigned.ipa) · [Website](https://ahalotaibi.github.io/IPA-Watch/landing.html) · [3amer Repo feed](https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json)
 
-**Signing & Installation (Beta):** On iOS, sign supported IPAs with your own signing identity. Direct installation requires local HTTPS setup and iOS confirmation. Bundled app extensions aren't supported by this beta. The IPA Watch download is unsigned; to keep your existing data, install over your current copy using the same compatible signing identity.
+**Signing & Installation (Beta):** Sign supported IPAs with your own compatible signing identity. Ordinary installation uses local HTTPS and iOS confirmation; optional paired installation uses a paired iPhone and LocalDevVPN. Expanded IPA archives up to 3 GB and standard WidgetKit/Share extensions with matching profiles are supported; other extension types remain unsupported. The IPA Watch download is unsigned; to keep existing data, install over your current copy using the same compatible signing identity.
+
+**What's New:** Faster and more resilient Check All, searchable installed app scans, expanded suggested app categories with official icons and screenshots, clearer update notifications, full-screen Fogata/Ronin/I_C_U themes included in the app, and a clearer AI-agent selector in nine languages.
 
 ## iPhone screenshots
 
