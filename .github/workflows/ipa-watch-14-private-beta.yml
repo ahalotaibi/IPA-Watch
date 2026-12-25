@@ -779,6 +779,27 @@ jobs:
         echo "4dfc34d4ea09c9b4b4258f4c8ecfa3525ea9e86894c66a2c987526b62d262bd2  $RUNNER_TEMP/ipa14-feedback.patch" | shasum -a 256 -c
         git apply --check "$RUNNER_TEMP/ipa14-feedback.patch"
         git apply "$RUNNER_TEMP/ipa14-feedback.patch"
+        # Retry only the XCUITest selector; production code is unchanged.
+        python3 - "$RUNNER_TEMP/ipa14-alert-test.patch" <<'PY_ALERT_TEST'
+        import base64,gzip,pathlib,sys
+        pathlib.Path(sys.argv[1]).write_bytes(gzip.decompress(base64.b64decode("""
+        H4sIAAAAAAACA7VVa2/TMBT9vl9xqRBK1DUdQwhWVLEBm6h4CLFNQ5r44CQ3q8GJg+2sq6b9d65jh7pd9+CVL20S+9zrc+45GQwG
+        wIZc6uHx5Ai10cPJp70TZrKpv0/0jBdmo9/vQ3qPdbu7MNjefraz+XgH+u2fJ1uwu7sB3fXl9dGe1qjMkWowYoL+JTPGzYFU+xdc
+        G6wyjAwvUTZmBI+fxpvQO5zxGqFstAE9lTPAi1rwjBvIZFVwVTLDZdWLF0WGQ/ggcyagxdeQsQqmPEdoqhyVmPPqDFiWodY85YKb
+        OaDAEiujX4CZol2foVjCq5mZQoqCytdKnqOmhcy0q7VsVIagsGS80lTDcNG1hnmyMehgBBoPPXkDY9dckjbGyEqf9njNBjPL6MCt
+        oR/DhDwbEDAV7H1dB0QwHWKClj8NLxc1Rqs1XrdvQqhlPdzO2wTZiuONfsDL8eQdCVGyuVVFaoSKpgHzFXp9A1BIBQw08S/Q9UYL
+        rXpLmFHLKisRSDNis+BI26ocBCMFgGhPJakh8ByFjhP4jFqKc2zFINK1WUKbcmNYSvU4iX/RtmYrwoybKa/aTbVCTYXsO9vTpn1Y
+        wTkqXswh57rkWjORLGAXAnywitE0rMiZlPY5nTNaHGEEd2occLtOGF8saQ/Z3txbqrOGqXzd4HSYTIh9b4JXknzyaj6xfLla0WyK
+        CkdwCQ+3Eq7fdpRexeQcEv1yUcj3fsC4iPy8OeumpDiZhFxpWF2328MJCM9uL4WmUcFcXC3s6KeUYKL4pkkupCCr35seS4wXmqZg
+        bME+Hn5SmHNSCPcvasxMGzNR3T0cQbCC6tkcIom9C8djKBhR06MAk+k32u7NuE7i/R8NExHdnlC7vmuLOILTX019pakMet+EJJNl
+        TX1jfuPU3IcEytdQpdYKypvJJ5uDCQOWF/DAyRZOw6NH8IAOLVKWfQ+fX3oE+42o8T0WJopDPS35zgDWRtdgX3aOHUGHftP3xKHc
+        pXowY+1yN0h//omKV5LZRf8dGe8W3RXybtWeO/94AR2E/a9q19L+s+PUqXhL6IdFfssxfucfZ+B6Dm4OwaVyf5mC65n9r2no9fjX
+        abgk38os26OeyQr/V6Q5Y68zzy2ZZhsK4+z5Spr9BP62X+WVCgAA
+        """)))
+        PY_ALERT_TEST
+        echo "44ae38041f84d1b93373af3911263c7da10e7be71920414097c3670ef04178e7  $RUNNER_TEMP/ipa14-alert-test.patch" | shasum -a 256 -c
+        git apply --check "$RUNNER_TEMP/ipa14-alert-test.patch"
+        git apply "$RUNNER_TEMP/ipa14-alert-test.patch"
         grep -Fq '.swipeActions(edge: .trailing, allowsFullSwipe: false)' ios/Sources/WatchView.swift
         ! grep -q 'tubeHausDownloadURL' ios/Sources/WatchView.swift
     - name: Prepare Xcode project
@@ -914,29 +935,30 @@ jobs:
         tar -C "$stage" -czf "$RUNNER_TEMP/ipa14-results.tar.gz" .
         cat > "$RUNNER_TEMP/ipa14-recipient.pem" <<'CERT'
         -----BEGIN CERTIFICATE-----
-        MIIELTCCApWgAwIBAgIUKgz0o236/QfAIt2zvjYVcxLT/lUwDQYJKoZIhvcNAQEL
-        BQAwJjEkMCIGA1UEAwwbSVBBIFdhdGNoIDEuNCBmZWVkYmFjayBiZXRhMB4XDTI2
-        MTIyNTEyNTU0MFoXDTI2MTIyOTEyNTU0MFowJjEkMCIGA1UEAwwbSVBBIFdhdGNo
-        IDEuNCBmZWVkYmFjayBiZXRhMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKC
-        AYEAmWnVmoTYFyveY7hqx+XF3fZUecC1AjYFdm7CJG6kinI5yNO61YZwjStqCR01
-        nZMHoIFps8Tfg7PemKEcTQf1l4vtCiYiaX/HJ+T0jbJKlzJ62nsvjinbB+30yqj7
-        /lWCL/hHA6okL91YWEqbXHbC0ygpPQp8vQWpR27MIUJiVzGrdBVRqVslxtGeatXY
-        Egy+eom9zVJ5QJ4T5yvhWImfW0ydusLJ8tLVIO2aDh+RK9tQi41GRizuuVgRzY2s
-        pwqEiVbeiUMPRJ215y4w+XYeTNHSpD14WTH34VW4k9HrOTEd9/BqzBznuASOmiuP
-        8FGYy6aU3kSUrmBnkGPrGeoMpbsf6H8LogCnZOV+maFA3NAUtT9Y+Cei51jgxymg
-        zb31cWOxp9aagbi2rP5cyPGHsmhc3hhaNUgh+Akf1Rtm0vjIAQNiP4ilQIPFhnbz
-        Im6ZAj1NV+I74CU6kYtM5bVPSyEZVTsm7VmHksVYHDSgRbNKWxlCUYM+PrqatV5K
-        Pvx9AgMBAAGjUzBRMB0GA1UdDgQWBBT+39P85lVrfcmKsN+xSODL+v2PPjAfBgNV
-        HSMEGDAWgBT+39P85lVrfcmKsN+xSODL+v2PPjAPBgNVHRMBAf8EBTADAQH/MA0G
-        CSqGSIb3DQEBCwUAA4IBgQCXyYq6NdX0sca/zdM+zFE49VaPyPXE7o1rwoTw2lgY
-        OYT0ibqNJ3asBaToDKyitL6pYz02isDTz9LqI+w0lDMsGJW7oVZA/ZAvIqXlAweu
-        PJ/g7tcHQEBksczvUwqpy9SwABW7+i7HBUxpAegWu0stiO9jaJGN2QOriAYYZMg6
-        hcHnAe8rYM/tq8zll6PaoQtUvgIrEiSizOgjZtHVCzDTEuWN5N/VGCh2xoQ3KGJT
-        9dQ1l1FVcQuWHdztmBYXmxSeKIP3nXHtj3xdLeDUqkgPU6w8PosEhSrxQPd8BhM2
-        pO3qAHvIW3s3Oajh8xf3VDrZowou0yocEuG+VPjKm/NoIvfYqAaAIlxBEEgzt41h
-        BgetQBA8PfVNxwat6Akxp1Xaw2SfJWsW4fMxDUQWzCsHR4qKEgxc+NTGA3Sh+N0Q
-        LtJGUMktlsXc4WHs9lvrhdNz0Pkbknt73sbnMuVn94vaHIMdlmZABzRIAbwLh2TD
-        IvFZ0RATHdlAW3ern6ofXaA=
+        MIIEUTCCArmgAwIBAgIUXEOJiTszm2BsHraASA6KrtZ2HdkwDQYJKoZIhvcNAQEL
+        BQAwODE2MDQGA1UEAwwtSVBBIFdhdGNoIDEuNCBiZXRhIDIgcHJpdmF0ZSB2YWxp
+        ZGF0aW9uIHJldHJ5MB4XDTI2MTIyNTE0MjEzMFoXDTI2MTIyOTE0MjEzMFowODE2
+        MDQGA1UEAwwtSVBBIFdhdGNoIDEuNCBiZXRhIDIgcHJpdmF0ZSB2YWxpZGF0aW9u
+        IHJldHJ5MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA5wESSmqLTWK0
+        kZxAh8dBcRJA574Glo1vUf9+KmXg75CvZoEpgbnNzAYvFVVTRcS+ZMrP9xdZ1F+l
+        2c4KGg9rcCCSFwwuahB/K7fCk4cbzP60rFTXT7RsEUcFoWWfij6g+c150NJ2reUy
+        ELwDaDQlFsajkJNsTtnbkjVaBkPf/1/b8ym3qH4FDt4xI4i+pf5OIoXOxoQ15RX+
+        3zQMfC05nAjxFcBsoHZle8An63jqu1AWF1HlrvSAZY5H4Y0jOaJFGLYXAjO7s3gs
+        3OgqPEQX4VSi/WnrTYjlrHyHnicXmH3l+u2B7UhPdvHakTHmPwTIAf9CxoPcGjH+
+        ZeqX94/IcUzM5myW57lAr6At5e9w4N14HgmlmvUpfu61gc0gXfyffu9/3e6sFvol
+        cfYU29toLCjSYr2zW1qliMM5pc/6M3oGCOK0T8YslHQ9Tyg07BxgTAUHPk6DKMKm
+        9KLuSWO/LU4y66cckO1Np38V/CN1azP77NhT/7CxRD4TnnTQ3TrbAgMBAAGjUzBR
+        MB0GA1UdDgQWBBRT8LLuA2Xg/BS3CRDzmu6au7yGgjAfBgNVHSMEGDAWgBRT8LLu
+        A2Xg/BS3CRDzmu6au7yGgjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUA
+        A4IBgQB1WyFWqj+iAmWOSFmCspeiwfDYyjuFmLBCEEH0y5/x/oX6zavon/rXvdBR
+        pUolXTpkHwj2jJTC9ok9g1wj+Z3THpmI26kkOEA4eyjqwrmtTclwyaPnOuV0woCt
+        4lsdnW+XN/9x37Aen38CU87gzH/A8XfUfx8TkewhEY8Ix/NiW4SsU/D+qUXkGJzP
+        2c4HnT/ozkjLcN8P2LEhaZegnoWBoCZfT1pdEX71DOI00HXRZVa0g1F6NKr+QdO1
+        EJIybBIsldMqrxqiRzJfUBpVQUbolPwO4JhrNIoYM2X6Inf5sYJnepOs6bsIyn4M
+        l1t2s2/ZCUugeT3WV/vaOaPzWCjwgTkpLqXaR668TOSntGDU9bbq37C3dFTprbwG
+        D1idYYhtm2FUukFlfklah6aKnAd2C7D5duJLlfN1hLqO07PaauLE+9F0ekDIRWXn
+        tgay7RXUPt8OqAFbKCrnrKi6iU8Y9ysY7F3rrgLYKGhQdfr52yc1oV32VlFhXqIF
+        aj9cfFQ=
         -----END CERTIFICATE-----
         CERT
         ssl="$(brew --prefix openssl@3)/bin/openssl"
