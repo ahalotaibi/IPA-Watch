@@ -138,6 +138,16 @@
       "category": "utilities",
       "versions": [
         {
+          "version": "1.0.6",
+          "buildVersion": "5",
+          "date": "2026-12-25",
+          "localizedDescription": "Swipe to favorite or remove clipboard items with undo, organize Favorites without duplicates, search and filter, opt into clipboard import, and enjoy bilingual stickers and improved symbols.",
+          "downloadURL": "https://github.com/ahalotaibi/KeyReach-Releases/releases/download/v1.0.6/KeyReach-1.0.6-unsigned.ipa",
+          "size": 2834445,
+          "minOSVersion": "17.0",
+          "sha256": "50123663f2fe7e6b70129b27774b5957a67bce675f2c23a1bf36366e8eace771"
+        },
+        {
           "version": "1.0.5",
           "buildVersion": "1",
           "date": "2026-12-15",
