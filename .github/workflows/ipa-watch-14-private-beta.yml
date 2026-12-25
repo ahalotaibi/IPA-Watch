@@ -2582,18 +2582,43 @@ jobs:
 
         grep -Fq ''testLargeSignedIPAInstallCapacityAndRanges'' ios/Tests/LocalInstallManifestTests.swift
 
+
+        python3 - "$RUNNER_TEMP/ipa14-fresh-size.patch" <<''PY_FRESH_SIZE''
+
+        import pathlib, sys, gzip, base64
+
+        pathlib.Path(sys.argv[1]).write_bytes(gzip.decompress(base64.b64decode("H4sIAAAAAAACA5WS227TQBCG7/MUw02x5UNIqBCqSBWQCIoIokooNwhFG3scL13vRt5101Dx7sz4gB2EBOyN5Tl8M/PPRFEEYiyNHW9MVSZoxytjDjuR3C21dUKplbQONZaxPcrMjYIggN1/xM/nEE3DlxBMw8klzOcjGAE/inUygazSCdwLJVPhML0hjNjjRn5HbwtW7jWmy5vXV3C7Xvng8tIcLUTXsNQOHhsOv30lyrQPj6VdSIWUA6gswmOTCQshVVVivBMp++HHKOoICh13UaGFGbjyNICVaOtBP9duLzPlezzZK/hCZda4r5QomUbGEMi0ORU7o2SykvqusWXk5Yno76vfl2yaboqeo2DGPVQY9t4hFZ607p7VD2GpEI3QJnalQ/AmcRwX4kEWVdGq/Obk0PpxYrQTUluPU/1/VqxEV5W6rjcKOuN4DB93TIOMZMuB69sT3UMBBTpBOxYhaON4n08tJCLJMYVO4a7rM57iQwF8EIXUtB2XI2hRUBazQTqLKgOhmfINE2fBtlKBIq2GsHtRgtSZIXmY6fm9i5WjLirl2Plr9Ufp8lttRYY8/aYeZI0HikTN52s0KXUQLm9v8vmUCvTUfsvMr+NadVvxogkpehbeOuqhPc4I4YJ7HvQ6yGjgXeMzeEZ75ujYum1hUoQL4M/WeZvtcvHhk+9z1MC0fvvOD887AOgI9SldM/TM8mrGo7649P50TX87n+C3QYnkDen+qJ3xJ7zD7QaXBAAA")))
+
+        PY_FRESH_SIZE
+
+        echo "c72a7c715595e6beb8db94c6d0d3375dceaa4f07dce35f318791795f1760e4e5  $RUNNER_TEMP/ipa14-fresh-size.patch" | shasum
+        -a 256 -c
+
+        git apply --check "$RUNNER_TEMP/ipa14-fresh-size.patch"
+
+        git apply "$RUNNER_TEMP/ipa14-fresh-size.patch"
+
         '
     - name: Prepare Xcode project
       shell: bash
-      run: 'set -euo pipefail
-
-        ruby -ryaml -e ''steps=YAML.load_file(ARGV[0]).fetch("jobs").fetch("build").fetch("steps"); step=steps.fetch(ARGV[1].to_i);
-        abort "wrong recipe" unless step.fetch("name")==ARGV[2]; s=step.fetch("run");  print s'' beta-overlay/.github/workflows/ipa-watch-paired-diagnostics-b15.yml
-        27 ''Prepare Xcode project'' > "$RUNNER_TEMP/ipa14-step-27.sh"
-
-        bash "$RUNNER_TEMP/ipa14-step-27.sh"
-
-        '
+      run: "set -euo pipefail\nruby -ryaml -e 'steps=YAML.load_file(ARGV[0]).fetch(\"jobs\").fetch(\"build\").fetch(\"steps\"\
+        ); step=steps.fetch(ARGV[1].to_i); abort \"wrong recipe\" unless step.fetch(\"name\")==ARGV[2]; s=step.fetch(\"run\"\
+        );  print s' beta-overlay/.github/workflows/ipa-watch-paired-diagnostics-b15.yml 27 'Prepare Xcode project' > \"$RUNNER_TEMP/ipa14-step-27.sh\"\
+        \nbash \"$RUNNER_TEMP/ipa14-step-27.sh\"\n\npython3 - \"$RUNNER_TEMP/ipa14-capacity-smoke.swift\" <<'PY_SMOKE'\nimport\
+        \ pathlib,sys\nsource=pathlib.Path('ios/Sources/LoopbackInstallListener.swift').read_text()\nstart=source.index('\
+        \    static let maximumPackageBytes')\nend=source.index('    private static func isLoopbackOnly',start)\nhelper=source[start:end]\n\
+        smoke='''import Foundation\nimport Darwin\nenum Check {\n    enum Failure: Error { case badFile }\n''' + helper +\
+        \ '''}\nfunc rejects(_ url: URL) -> Bool { do { _ = try Check.validatedPackageSize(url); return false } catch { return\
+        \ true } }\nlet temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)\n\
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:false)\ndefer { try? FileManager.default.removeItem(at:temp)\
+        \ }\nlet file=temp.appendingPathComponent(\"signed.ipa\")\nguard FileManager.default.createFile(atPath:file.path,contents:Data())\
+        \ else { fatalError(\"create\") }\nlet handle=try FileHandle(forWritingTo:file)\ndefer { try? handle.close() }\nprecondition(rejects(file))\n\
+        for size in [536_870_913,1_288_224_509,Check.maximumPackageBytes] {\n    try handle.truncate(atOffset:UInt64(size))\n\
+        \    let actual=try Check.validatedPackageSize(file)\n    precondition(actual == size)\n}\ntry handle.truncate(atOffset:UInt64(Check.maximumPackageBytes)+1)\n\
+        precondition(rejects(file))\ntry handle.truncate(atOffset:1)\nlet link=temp.appendingPathComponent(\"symlink.ipa\"\
+        )\ntry FileManager.default.createSymbolicLink(at:link,withDestinationURL:file)\nprecondition(rejects(link) && rejects(temp))\n\
+        print(\"Native fresh signed IPA capacity smoke passed\")\n'''\npathlib.Path(sys.argv[1]).write_text(smoke)\nPY_SMOKE\n\
+        xcrun swift \"$RUNNER_TEMP/ipa14-capacity-smoke.swift\"\n"
     - name: Test original theme packs and unchanged app logic
       shell: bash
       run: 'set -euo pipefail
@@ -2635,7 +2660,7 @@ jobs:
       run: "set -euo pipefail\nlibrary=\"$RUNNER_TEMP/ipawatch-idevice\"\nbuild_dir=\"$RUNNER_TEMP/ipa-watch-build\"\narchive=\"\
         $RUNNER_TEMP/ipawatch-device-target/aarch64-apple-ios/release/libidevice_ffi.a\"\ntest -s \"$archive\"\nxcodebuild\
         \ build -project ios/IPAWatch.xcodeproj -scheme IPAWatch \\\n  -configuration Release -destination 'generic/platform=iOS'\
-        \ \\\n  -derivedDataPath \"$build_dir\" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.4 CURRENT_PROJECT_VERSION=8 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN\
+        \ \\\n  -derivedDataPath \"$build_dir\" CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=1.4 CURRENT_PROJECT_VERSION=9 SWIFT_ACTIVE_COMPILATION_CONDITIONS='IPA_WATCH_DIRECT_SCAN\
         \ IPA_WATCH_LOCAL_SIGNING IPA_WATCH_ONDEVICE_INSTALL IPA_WATCH_SAVED_INSTALL_TLS IPA_WATCH_WIDGET_SIGNING' ENABLE_DEBUG_DYLIB=NO\
         \ \\\n  SWIFT_OBJC_BRIDGING_HEADER=\"$library/ffi/idevice.h\" \\\n  OTHER_LDFLAGS=\"$archive -lresolv -framework Security\
         \ -framework SystemConfiguration -framework CoreFoundation\"\napp=\"$build_dir/Build/Products/Release-iphoneos/IPAWatch.app\"\
@@ -2655,7 +2680,7 @@ jobs:
         \ \"$RUNNER_TEMP/ipa-watch-strings.txt\" || { echo 'Missing release marker: direct-scan-loading' >&2; exit 1; }\n\
         grep -Fq 'https://www.reddit.com/user/3ameral3otaibi/' \"$RUNNER_TEMP/ipa-watch-strings.txt\" || { echo 'Missing release\
         \ marker: https://www.reddit.com/user/3ameral3otaibi/' >&2; exit 1; }\ntest ! -d \"$app/PlugIns/InventoryTunnelProbe.appex\"\
-        \ntest \"$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' \"$app/Info.plist\")\" = 8\ntest \"$(/usr/libexec/PlistBuddy\
+        \ntest \"$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' \"$app/Info.plist\")\" = 9\ntest \"$(/usr/libexec/PlistBuddy\
         \ -c 'Print CFBundleShortVersionString' \"$app/Info.plist\")\" = 1.4\n\nplist=\"$app/Info.plist\"\npb=/usr/libexec/PlistBuddy\n\
         ! \"$pb\" -c 'Print :IPAWatchEnrollmentOrigin' \"$plist\"\n! \"$pb\" -c 'Print :IPAWatchEnrollmentGrant' \"$plist\"\
         \n! grep -Fq 'Private test invitation' \"$RUNNER_TEMP/ipa-watch-strings.txt\"\ngrep -Fq 'local-sign-separate-profiles'\
@@ -2722,36 +2747,36 @@ jobs:
       run: "set -euo pipefail\numask 077\npython3 - \"$RUNNER_TEMP/package-14.py\" <<'PY_PACKAGE'\nfrom pathlib import Path\n\
         import sys\nsource=Path('beta-overlay/.github/validation/package-release-138.py').read_text()\nassert 'CFBundleShortVersionString\"\
         ]==\"1.3.8\"' in source\nPath(sys.argv[1]).write_text(source.replace('1.3.8','1.4').replace('str(p[\"CFBundleVersion\"\
-        ])==\"1\"', 'str(p[\"CFBundleVersion\"])==\"8\"'))\nPY_PACKAGE\nstage=\"$RUNNER_TEMP/ipa14-private\"\nmkdir -p \"\
+        ])==\"1\"', 'str(p[\"CFBundleVersion\"])==\"9\"'))\nPY_PACKAGE\nstage=\"$RUNNER_TEMP/ipa14-private\"\nmkdir -p \"\
         $stage\" \"$RUNNER_TEMP/ipa14-encrypted\"\npython3 \"$RUNNER_TEMP/package-14.py\" dist/IPA-Watch-1.4-base-unsigned.ipa\
-        \ ios/Tests/OriginalThemeFixtures \"$stage/IPA-Watch-1.4-beta8-unsigned.ipa\"\npython3 - \"$stage/IPA-Watch-1.4-beta8-unsigned.ipa\"\
+        \ ios/Tests/OriginalThemeFixtures \"$stage/IPA-Watch-1.4-beta9-unsigned.ipa\"\npython3 - \"$stage/IPA-Watch-1.4-beta9-unsigned.ipa\"\
         \ <<'PY_BACKGROUND'\nimport plistlib, sys\nfrom zipfile import ZipFile\nwith ZipFile(sys.argv[1]) as z:\n    p=plistlib.loads(z.read('Payload/IPAWatch.app/Info.plist'))\n\
         \    assert not any(name.lower().endswith(('.ipa','.mobileprovision','.p12')) for name in z.namelist())\n    assert\
         \ p['NSSupportsLiveActivities'] is True\n    assert 'org.ipawatch.app.check-all.*' in p['BGTaskSchedulerPermittedIdentifiers']\n\
         \    for lang in ('en','ar','de','es','fr','hi','ja','ko','ur'):\n        q=plistlib.loads(z.read(f'Payload/IPAWatch.app/{lang}.lproj/Localizable.strings'))\n\
         \        for key in ('check-background-queued','check-background-running','check-background-unavailable','check-background-bundle-mismatch'):\n\
         \            assert q[key], (lang,key)\nprint('Background task metadata and all status localizations verified')\n\
-        PY_BACKGROUND\n(cd \"$stage\" && shasum -a 256 IPA-Watch-1.4-beta8-unsigned.ipa > SHA256SUMS.txt)\ntar -C \"$stage\"\
+        PY_BACKGROUND\n(cd \"$stage\" && shasum -a 256 IPA-Watch-1.4-beta9-unsigned.ipa > SHA256SUMS.txt)\ntar -C \"$stage\"\
         \ -czf \"$RUNNER_TEMP/ipa14-results.tar.gz\" .\ncat > \"$RUNNER_TEMP/ipa14-recipient.pem\" <<'CERT'\n-----BEGIN CERTIFICATE-----\n\
-        MIIEJzCCAo+gAwIBAgIUSgyX+/WHz/+xMM9KYXhF0qi9ueowDQYJKoZIhvcNAQEL\nBQAwIzEhMB8GA1UEAwwYSVBBIFdhdGNoIFByaXZhdGUgQmV0YSA4MB4XDTI2MTIy\n\
-        NTE5NDgyOVoXDTI2MTIyODE5NDgyOVowIzEhMB8GA1UEAwwYSVBBIFdhdGNoIFBy\naXZhdGUgQmV0YSA4MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA6dVa\n\
-        AyHAQ1IShI885NEmAmPOyDviilwaIzC70DgR1xV2jABm6sPw9ZZCaDsJq9fCOVnz\npjEI6EyEllMZtC+K1EjIxBApMgB+iucG3+55APxDmPcD1LBS8BCIRBPDJxo74R15\n\
-        ixNydKqf+jDmo22tE9Wh8L+Knxs14sovUjGmwe6uE8lOiK2x/02MJtITgd3sXi+3\nPQbzMFawnGVVcyw7sonYB5XF4vLrCzTsgLKgQmd4T5IY7BoFybJgzVEkwch4WxVd\n\
-        ckFPh9nJ4P8NMak9Lpyt1HGJ7+avpn7ttjJN3F9ZjRS2CIkPjMkXCEkU1Ml0omum\nFaoYo82ytRSPrzHrZUySbigXuY5g2V8Mohf84VhNo+oefisL7S1yLlL4B3trihTG\n\
-        lQIL7Thy7qxDe6TUgqPX1oP5CjhosCYz0ur/x/YPYu1nGbqrH9G549Bd3cc5WQkB\nucM4t2Nm8l7k7t864tSo0qjHZjC7j4dw5qgcerdmHyNT9AefRKFcqFxTzPRJAgMB\n\
-        AAGjUzBRMB0GA1UdDgQWBBT8g/7pfuP8KCR5Ahc6ZVSD13uepDAfBgNVHSMEGDAW\ngBT8g/7pfuP8KCR5Ahc6ZVSD13uepDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3\n\
-        DQEBCwUAA4IBgQCECLmie7rttJzjjYQjUCR7PBpDC2srqH+/sscQInaj0Vde8sCO\n6V7DGafz45bd5o3h+vMHvbWZsn8UjUdw7XEaYb36W/djUkW+GHnvc5GBVn6mLUHV\n\
-        yU5D42ivNp4e1GNDtr32pim6mLy6W4/OEidnwmvVKuwm4O09+RYGFlcUgIR5+rU5\nqBEHvewkcWq56etmPYHHmqCIhb1o/SrgszAbUd20hT2pmAPCIHHAInMZfh7ESuVL\n\
-        rZRiex0V3uouH6yloqjAhWeKrpYn+1Kk0qsJiRSm3YlM8FquXuYvIZ+uoFait21S\n1MVSBWB84tE6+ChDwCFpzVj6iPx8U7dGAnzUXa5GHm3aBj4vlyQhWUujegFG5sYK\n\
-        IC5fDredXCvqNUlGb5+cxP2s2L5ZbHoX7TflOZCyeC5esNtqIIEcW1OC4hley80g\nDiWbCrGNa5lToWX1Jza0ylT3oon8ug1ZsM3r+7UiTYZUTHcFYZv6GCx+bsj4xqL5\n\
-        95qsrHjVXNsB9RU=\n-----END CERTIFICATE-----\nCERT\nssl=\"$(brew --prefix openssl@3)/bin/openssl\"\ntest -x \"$ssl\"\
-        \n\"$ssl\" cms -encrypt -aes-256-gcm -binary -in \"$RUNNER_TEMP/ipa14-results.tar.gz\" -out \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta8-private-results.cms\"\
-        \ -outform DER \"$RUNNER_TEMP/ipa14-recipient.pem\"\ntest -s \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta8-private-results.cms\"\
+        MIIEJzCCAo+gAwIBAgIUD2bw8SDCuMuUVJQIoRed1Ru2hpAwDQYJKoZIhvcNAQEL\nBQAwIzEhMB8GA1UEAwwYSVBBIFdhdGNoIFByaXZhdGUgQmV0YSA5MB4XDTI2MTIy\n\
+        NTE5NTQ0NFoXDTI2MTIyODE5NTQ0NFowIzEhMB8GA1UEAwwYSVBBIFdhdGNoIFBy\naXZhdGUgQmV0YSA5MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp0zj\n\
+        YRxXIDH9b/AEYO60qtOi44yXrdonnH328PRdeYs9uwOSGze4pZI8ivvg29/tLLjW\nVHGLYcV5/iWajwTUNYS1n4MvtRCJX1J0IEgVw3985Tu6Eox0D8KSGnVTrdqbVIWC\n\
+        y3LMclpuiYRzQjlnXFrR8hOw1nIZCjakcClCSYtDKCKyCGrlI3IQ5lXclmnO9rOB\n5sJhM2Sy6xIIEud6Plv4/LkZiLs5iG19thVaiTKQJIUa/E3gcy+8pNzp/OYtUO0J\n\
+        yg6yxFYlVADLVx5vSthLSY9U/wpWT1x8N5Idp/QuHcXnoGB6y9Ipn9I2x3FwewUu\nnO93NW0ZVdQZkiD/Dor6NVvHyRh4lF117AEZ/jl2EIJrST69cit8j1z/Z8XOzbGs\n\
+        j9UyGfgzwKGqgWPEHKnccXny5qVkJq1IuGOaIf5qYNXJW99WWWxczLoQC0K8m7h2\n1v6gerpHbdfzaYayqR0OwXJ4CCtw0BqVKOZeXk30E1iPBrg0ANR0xKrT9M79AgMB\n\
+        AAGjUzBRMB0GA1UdDgQWBBQaGstjiQGHc0MRAj4QPuRAs8l7KjAfBgNVHSMEGDAW\ngBQaGstjiQGHc0MRAj4QPuRAs8l7KjAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3\n\
+        DQEBCwUAA4IBgQA34xSAEedL+zsKby7YQHTszSAAKScY9Lr8uRk11ZtURNGuQ/Am\nzfxM6Fyzp+B1b8KEkSQEGb3Txv0y6qZuASujHaP6gyc4IbZM6OI0PpQzvhAJlejw\n\
+        4dL2kfgFhm/Q4ItzDyuMuLP0q3NNcazvdMW74Q/B/GOainmH0N7u4CWtZyWJp0/V\ntADWFokbP0xyL2/twDbu0pjjmdxyBXLtHt6exSi0Wv3QmJXJtwM1nrenJLG5i4J+\n\
+        fADx69IskFLnwiqOciC+Gd7ItTKVqGVa732E3o67MvYmZjLiRCAs237jDM0wzxU6\nQ1seUPpDxOAyXxfbTZ0ybkJQBUExwVIB8N4auKZErh3SYSlR9+YHdyQcN80P0O6N\n\
+        YPFZdfMPwXQ3aGqh93ZBCY7wFvxALeEfD/yq2gbmBiTXKvgIynPPIG2pdttXkAww\nfWlvQjI8LW6H4JM81eON1VxGG4aF+Qi9gsjxYI968CQ3RHSqP4bzMKAbdqaeQqu5\n\
+        TUkmYEY/jgqrDa0=\n-----END CERTIFICATE-----\nCERT\nssl=\"$(brew --prefix openssl@3)/bin/openssl\"\ntest -x \"$ssl\"\
+        \n\"$ssl\" cms -encrypt -aes-256-gcm -binary -in \"$RUNNER_TEMP/ipa14-results.tar.gz\" -out \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta9-private-results.cms\"\
+        \ -outform DER \"$RUNNER_TEMP/ipa14-recipient.pem\"\ntest -s \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta9-private-results.cms\"\
         \necho 'Encrypted private beta ready; no cleartext artifact uploaded.'\n"
     - name: Upload encrypted private result only
       uses: actions/upload-artifact@v4
       with:
-        name: IPA-Watch-1.4-beta8-private-encrypted-results
-        path: ${{ runner.temp }}/ipa14-encrypted/IPA-Watch-1.4-beta8-private-results.cms
+        name: IPA-Watch-1.4-beta9-private-encrypted-results
+        path: ${{ runner.temp }}/ipa14-encrypted/IPA-Watch-1.4-beta9-private-results.cms
         retention-days: 3
         if-no-files-found: error
