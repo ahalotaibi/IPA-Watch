@@ -2223,6 +2223,62 @@ jobs:
         BETA11_2_PY
         echo 'be70a8f234a59b937cb686daf814dd00ea1ae7a62cd945ed7ea950815d165ee4  '"$RUNNER_TEMP/beta11-2.py" | shasum -a 256 -c -
         python3 "$RUNNER_TEMP/beta11-2.py"
+    - name: Verify directory URL fixture without changing cleanup protection
+      timeout-minutes: 10
+      run: |
+        set -euo pipefail
+        python3 - "$RUNNER_TEMP/ipa11-directory-url-smoke.swift" <<'PY_FIX'
+        from pathlib import Path
+        import sys, hashlib
+        p=Path('ios/Tests/IPAUserFilesTests.swift')
+        old=p.read_bytes()
+        assert hashlib.sha256(old).hexdigest() == '5f709d735e4189b565199cc07018ad469e021f2b77097479538ff9a4b940c111'
+        a=b'let temp = isolated.appendingPathComponent("IPAWatchSigned-" + UUID().uuidString)'
+        b=b'let temp = isolated.appendingPathComponent("IPAWatchSigned-" + UUID().uuidString, isDirectory: true)'
+        assert old.count(a)==1
+        new=old.replace(a,b)
+        assert hashlib.sha256(new).hexdigest() == 'dbbf9f1341095101d954eac3d1543f716dcda33be5457dda5f4180b596d58e0c'
+        assert new.replace(b,a)==old
+        p.write_bytes(new)
+        helper=Path('ios/Sources/IPAUserFiles.swift').read_text()
+        assert hashlib.sha256(helper.encode()).hexdigest() == '6c2270eba733a7a4bed9c7b8afaa11989525efff27ab0a45e9bd49e259bd0e02'
+        smoke = '''
+        func verifyDirectoryFixture() throws {
+            let fm = FileManager.default
+            let isolated = fm.temporaryDirectory.appendingPathComponent("IPAUserFilesURLSmoke-" + UUID().uuidString, isDirectory: true)
+            try fm.createDirectory(at: isolated, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: isolated) }
+            let files = IPAUserFiles(root: isolated.appendingPathComponent("Documents", isDirectory: true))
+            try files.ensureFolders()
+            let payload = isolated.appendingPathComponent("Test.ipa")
+            try Data([0x50,0x4b,0x03,0x04,1,2,3]).write(to: payload)
+            let saved = try files.moveValidatedIPA(from: payload, into: .signed, preferredName: "Test.ipa")
+            precondition(IPAUserFiles.temporaryWorkspace(containing: saved, prefix: "IPAWatchSigned-", temporaryRoot: isolated) == nil)
+            IPAUserFiles.removeTemporaryWorkspace(containing: saved, prefix: "IPAWatchSigned-")
+            precondition(files.containsRegularIPA(saved))
+            let temp = isolated.appendingPathComponent("IPAWatchSigned-" + UUID().uuidString, isDirectory: true)
+            try fm.createDirectory(at: temp, withIntermediateDirectories: false)
+            let temporary = temp.appendingPathComponent("Test.ipa", isDirectory: false)
+            try Data([0x50,0x4b,0x03,0x04,1,2,3]).write(to: temporary)
+            precondition(IPAUserFiles.temporaryWorkspace(containing: temporary, prefix: "IPAWatchSigned-", temporaryRoot: isolated) == temp)
+            let output = files.directory(.output)
+            try fm.removeItem(at: output)
+            try fm.createSymbolicLink(at: output, withDestinationURL: isolated)
+            let next = isolated.appendingPathComponent("Next.ipa")
+            try Data([0x50,0x4b,0x03,0x04,1,2,3]).write(to: next)
+            do {
+                _ = try files.moveValidatedIPA(from: next, into: .output, preferredName: "Test.ipa")
+                preconditionFailure("Symbolic link directory was accepted")
+            } catch {
+                precondition(fm.fileExists(atPath: next.path))
+            }
+        }
+        try verifyDirectoryFixture()
+        print("Native directory URL fixture and cleanup smoke passed")
+        '''
+        Path(sys.argv[1]).write_text(helper+"\n"+smoke)
+        PY_FIX
+        swift "$RUNNER_TEMP/ipa11-directory-url-smoke.swift"
     - name: Prepare Xcode project
       shell: bash
       timeout-minutes: 15
@@ -2501,29 +2557,29 @@ jobs:
         tar -C "$stage" -czf "$RUNNER_TEMP/ipa14-results.tar.gz" .
         cat > "$RUNNER_TEMP/ipa14-recipient.pem" <<'CERT'
         -----BEGIN CERTIFICATE-----
-        MIIESTCCArGgAwIBAgIUd3shjQRRxt4lsZ4K+D1AkDz2nogwDQYJKoZIhvcNAQEL
-        BQAwNDEyMDAGA1UEAwwpSVBBIFdhdGNoIDEuNCBiZXRhMTEgcmV0cnkgcHJpdmF0
-        ZSByZXN1bHQwHhcNMjYxMjI2MDY1MTQ2WhcNMjcwMTAyMDY1MTQ2WjA0MTIwMAYD
-        VQQDDClJUEEgV2F0Y2ggMS40IGJldGExMSByZXRyeSBwcml2YXRlIHJlc3VsdDCC
-        AaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBANC58qYhrlZ7ckMbZdBXdQ1+
-        akhGm3ruayaUcGPvpWcaEcIsvE/KqIvRMZz6/tJglmhV1LXyBUOV/E07VW6Mf3gp
-        Hz/dAk2mm+CiDDLhmNM0iCOVe9soG6LBCD+sGhQNjzTBgwTWx1xo0lrsuZERmO9O
-        7verBBrRCrohtdN5ieAO1Eq+lqucmt/yY+mg/ILX12NQ2WrX6Nc6z1Eu+7gxvtzo
-        hLHtUgb5rSmP7AP/xGhK9bRt3e/i7SSHxq/3uiH6usVMr+ZveI/o8PlBHBolxU+x
-        8fBRDAqWaYnjCOf8v9SUzGhRkN9fH29V/vj3ifHK9zeUV0cqdITzS2TMt4MiP3iy
-        3oM/HN1bsPkAckDtpf9eojOV9GJIT+LFzQneAS26BZwPf6bzHr2gAteozPMOPFKo
-        f7A/5y3H8ydjAIxGm3CnX3aLB08eCW73drijbikM8EoeYTq5W6T2frXln9eZILVq
-        W5lDc+5uD4EDijAGKM+INlvSQpiGdGtA2/mv8vYYlQIDAQABo1MwUTAdBgNVHQ4E
-        FgQU1wV4FYGPhagCFFLaLde5dz1dO5wwHwYDVR0jBBgwFoAU1wV4FYGPhagCFFLa
-        Lde5dz1dO5wwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAspLD
-        wFx3HQ48xfp8ocy72KdF52GF45+w33yaZOD+coUOqneCr4fAaCl2dSwPI1HBBbPK
-        o7M3OlOkHtmb/4xFX8b91Ycv3AGA5gZPcMfdZjo6B/jP93cxnMfMrWyPIHkaEXZE
-        A+7wg3lZbD8giGGOrjHMylYjgCV+a65kN8nuZaA5Gbea4wtj4hv3NhTwdAjLBgRT
-        RJEfvsE7xNtJdICxhEkFKuEVuEAifBBcuMFdhk7W2zANevNB8GmovFfn8IOcKvBL
-        u/ER1abmipJfAB70+jJ2eThhxynYtKqcsBZQOg0SiH0U35Cpt6RR4qzLCJJTPjZ8
-        mQwyLCLaENY9d+3svcw5rXv3Llx3Roy5j2u0YWpEKXUVpznA6tNUbGKqyR1LvWCN
-        BSlPo9A/nMNGjEhQEO8EjRtVWCKpOjRm782Ctg4y6vorqltBGfvwhKiLoJqtpZBR
-        b3aRzISnDajr2k7nYSAl3S/0LTeeAI11CjIaJ6K9ba4XnkvV6nJ0QBLZVgDX
+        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
+        tX4eEHnfWOwf+idbUQTHUvShoBtCvrgVg/qwVgQ=
         -----END CERTIFICATE-----
         CERT
         ssl="$(brew --prefix openssl@3)/bin/openssl"
