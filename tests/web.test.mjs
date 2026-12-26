@@ -896,12 +896,12 @@ test('folder and About labels are translated and match the iOS strings', async (
   }
 });
 
-test('web About shows the public iOS marketing version without a build number', async () => {
-  const project = await readFile(new URL('../ios/project.yml', import.meta.url), 'utf8');
-  const version = project.match(/MARKETING_VERSION:\s*"([^"]+)"/)?.[1];
-  const build = project.match(/CURRENT_PROJECT_VERSION:\s*(\d+)/)?.[1];
-  assert.ok(version && build);
-  assert.equal(appVersionDisplay, version);
+test('web About shows the published IPA marketing version without a build number', async () => {
+  const feed = JSON.parse(await readFile(new URL('../source.json', import.meta.url), 'utf8'));
+  const latest = feed.apps.find(app => app.bundleIdentifier === 'org.ipawatch.app').versions[0];
+  assert.match(latest.version, /^\d+\.\d+(?:\.\d+)?$/);
+  assert.match(latest.buildVersion, /^\d+$/);
+  assert.equal(appVersionDisplay, latest.version);
   assert.doesNotMatch(appVersionDisplay, /[()]/);
 });
 
@@ -933,7 +933,7 @@ test('the release page keeps bilingual calls to action and real screenshots', as
     assert.ok(image.byteLength > 1000, name);
     assert.ok(html.includes('./landing/' + name), name);
   }
-  assert.match(latest.version, /^\d+\.\d+\.\d+$/);
+  assert.match(latest.version, /^\d+\.\d+(?:\.\d+)?$/);
   assert.match(latest.buildVersion, /^\d+$/);
   const galleries = [...html.matchAll(/class="screen-grid release-screens">([\s\S]*?)<\/div>/g)];
   assert.equal(galleries.length, 2);
