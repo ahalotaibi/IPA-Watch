@@ -2240,7 +2240,7 @@ jobs:
         import pathlib,sys
         source=pathlib.Path('ios/Sources/LoopbackInstallListener.swift').read_text()
         start=source.index('    static let maximumPackageBytes')
-        end=source.index('    private static func isLoopbackOnly',start)
+        end=source.index('    /// Retain the instance',start)
         helper=source[start:end]
         smoke='''import Foundation
         import Darwin
@@ -2501,29 +2501,29 @@ jobs:
         tar -C "$stage" -czf "$RUNNER_TEMP/ipa14-results.tar.gz" .
         cat > "$RUNNER_TEMP/ipa14-recipient.pem" <<'CERT'
         -----BEGIN CERTIFICATE-----
-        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
+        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
         -----END CERTIFICATE-----
         CERT
         ssl="$(brew --prefix openssl@3)/bin/openssl"
