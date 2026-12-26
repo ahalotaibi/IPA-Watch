@@ -2,11 +2,13 @@
 
 Track stable GitHub releases for sideloaded iOS apps. IPA Watch is an MIT-licensed project with an installable web app and a SwiftUI app for iOS 16 or later.
 
-## Download IPA Watch 1.3.8
+## Download IPA Watch 1.4
 
-[Official release](https://github.com/ahalotaibi/IPA-Watch/releases/tag/v1.3.8) · [Unsigned iPhone IPA](https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.3.8/IPA-Watch-1.3.8-unsigned.ipa) · [Website](https://ahalotaibi.github.io/IPA-Watch/landing.html) · [3amer Repo feed](https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json)
+[Official release](https://github.com/ahalotaibi/IPA-Watch/releases/tag/v1.4) · [Unsigned iPhone IPA](https://github.com/ahalotaibi/IPA-Watch/releases/download/v1.4/IPA-Watch-1.4-unsigned.ipa) · [Website](https://ahalotaibi.github.io/IPA-Watch/landing.html) · [3amer Repo feed](https://raw.githubusercontent.com/ahalotaibi/IPA-Watch/main/source.json)
 
-**Signing & Installation (Beta):** Sign supported IPAs with your own compatible signing identity. Ordinary installation uses local HTTPS and iOS confirmation; optional paired installation uses a paired iPhone and LocalDevVPN. Expanded IPA archives up to 3 GB and standard WidgetKit/Share extensions with matching profiles are supported; other extension types remain unsupported. The IPA Watch download is unsigned; to keep existing data, install over your current copy using the same compatible signing identity.
+**Signing & Installation:** Sign supported IPAs with your own compatible signing identity. Ordinary installation uses local HTTPS and iOS confirmation; optional experimental paired installation uses a paired iPhone and LocalDevVPN. Support for expanded IPA archives up to 3 GB and compatible app extensions, including keyboards, widgets and share extensions, requires matching profiles. The IPA Watch download is unsigned; to keep existing data, install over your current copy using the same compatible signing identity.
+
+**New in 1.4:** Manage IPAs in four dedicated Files folders (Input, Output, Signed, Unsigned), track Apple TV updates separately, download verified tvOS packages inside IPA Watch and share them to a compatible TV installer. Check All and background progress are improved, including Dynamic Island and large catalog handling.
 
 **What's New:** Faster and more resilient Check All, searchable installed app scans, expanded suggested app categories with official icons and screenshots, clearer update notifications, full-screen Fogata/Ronin/I_C_U themes included in the app, and a clearer AI-agent selector in nine languages.
 
