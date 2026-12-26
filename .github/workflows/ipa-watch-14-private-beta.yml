@@ -2619,15 +2619,26 @@ jobs:
         '
     - name: Prepare Xcode project
       shell: bash
-      run: "set -euo pipefail\nruby -ryaml -e 'steps=YAML.load_file(ARGV[0]).fetch(\"jobs\").fetch(\"build\").fetch(\"steps\"\
-        ); step=steps.fetch(ARGV[1].to_i); abort \"wrong recipe\" unless step.fetch(\"name\")==ARGV[2]; s=step.fetch(\"run\"\
-        );  print s' beta-overlay/.github/workflows/ipa-watch-paired-diagnostics-b15.yml 27 'Prepare Xcode project' > \"$RUNNER_TEMP/ipa14-step-27.sh\"\
-        \nbash \"$RUNNER_TEMP/ipa14-step-27.sh\"\n\npython3 - \"$RUNNER_TEMP/ipa14-capacity-smoke.swift\" <<'PY_SMOKE'\nimport\
-        \ pathlib,sys\nsource=pathlib.Path('ios/Sources/LoopbackInstallListener.swift').read_text()\nstart=source.index('\
-        \    static let maximumPackageBytes')\nend=source.index('    private static func isLoopbackOnly',start)\nhelper=source[start:end]\n\
-        smoke='''import Foundation\nimport Darwin\nenum Check {\n    enum Failure: Error { case badFile }\n''' + helper +\
-        \ '''}\nfunc rejects(_ url: URL) -> Bool { do { _ = try Check.validatedPackageSize(url); return false } catch { return\
-        \ true } }\nlet temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)\n\
+      timeout-minutes: 15
+      run: 'set -euo pipefail
+
+        ruby -ryaml -e ''steps=YAML.load_file(ARGV[0]).fetch("jobs").fetch("build").fetch("steps"); step=steps.fetch(ARGV[1].to_i);
+        abort "wrong recipe" unless step.fetch("name")==ARGV[2]; s=step.fetch("run");  print s'' beta-overlay/.github/workflows/ipa-watch-paired-diagnostics-b15.yml
+        27 ''Prepare Xcode project'' > "$RUNNER_TEMP/ipa14-step-27.sh"
+
+        bash "$RUNNER_TEMP/ipa14-step-27.sh"
+
+        echo "Xcode project preparation completed"
+
+        '
+    - name: Verify fresh signed IPA and extension executable reads
+      shell: bash
+      timeout-minutes: 15
+      run: "set -euo pipefail\npython3 - \"$RUNNER_TEMP/ipa14-capacity-smoke.swift\" <<'PY_SMOKE'\nimport pathlib,sys\nsource=pathlib.Path('ios/Sources/LoopbackInstallListener.swift').read_text()\n\
+        start=source.index('    static let maximumPackageBytes')\nend=source.index('    private static func isLoopbackOnly',start)\n\
+        helper=source[start:end]\nsmoke='''import Foundation\nimport Darwin\nenum Check {\n    enum Failure: Error { case\
+        \ badFile }\n''' + helper + '''}\nfunc rejects(_ url: URL) -> Bool { do { _ = try Check.validatedPackageSize(url);\
+        \ return false } catch { return true } }\nlet temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)\n\
         try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:false)\ndefer { try? FileManager.default.removeItem(at:temp)\
         \ }\nlet file=temp.appendingPathComponent(\"signed.ipa\")\nguard FileManager.default.createFile(atPath:file.path,contents:Data())\
         \ else { fatalError(\"create\") }\nlet handle=try FileHandle(forWritingTo:file)\ndefer { try? handle.close() }\nprecondition(rejects(file))\n\
@@ -2786,21 +2797,22 @@ jobs:
         \            assert q[key], (lang,key)\nprint('Background task metadata and all status localizations verified')\n\
         PY_BACKGROUND\n(cd \"$stage\" && shasum -a 256 IPA-Watch-1.4-beta10-unsigned.ipa > SHA256SUMS.txt)\ntar -C \"$stage\"\
         \ -czf \"$RUNNER_TEMP/ipa14-results.tar.gz\" .\ncat > \"$RUNNER_TEMP/ipa14-recipient.pem\" <<'CERT'\n-----BEGIN CERTIFICATE-----\n\
-        MIIEOzCCAqOgAwIBAgIUPMp53FV5iDbA5R6hYb4rgYKjg34wDQYJKoZIhvcNAQEL\nBQAwLTErMCkGA1UEAwwiSVBBIFdhdGNoIGJldGExMCBwcml2YXRlIHJlY2lwaWVu\n\
-        dDAeFw0yNjEyMjUyMTEwMTlaFw0yNjEyMzAyMTEwMTlaMC0xKzApBgNVBAMMIklQ\nQSBXYXRjaCBiZXRhMTAgcHJpdmF0ZSByZWNpcGllbnQwggGiMA0GCSqGSIb3DQEB\n\
-        AQUAA4IBjwAwggGKAoIBgQDktb9u1bFAtLPg7YyQsnrnt0aEkXS5U4ZAVHWkiuI1\nWTotex3UCfLMb+h1s2c1UT3Mset19mpwzrRdSoK/J4hhW+EuI8U21UKzP2ZVQRCr\n\
-        gOf1SEtD3rodh5j3kazAVoSo1WdmUPgwE57jaNlaCVXNTGWSJv6J4PStEW2JyAKF\nlBQk2fC8dkUvMnBM5DHfb9U6N7WvCM7aoP0mGqxvTY9Jbnu8tfR4t6Lx621wVtQI\n\
-        AOMKvocN6gAz3Y4kawsBVq61TMsXSh2a+byN1Yy5rijpl1iVJoJFJ8Rp/snDoraB\nIH+Y7zElZqBbPErlwQh7w6j1DaRN8n6sHdjtr87hkudtWiHLDuMi/Z29izU7fVRc\n\
-        9bI5M5ojF4p/AseQpQ9lZktOQViFlm3uCSnvGyU4QJCL3RWuADj1/g1HRPVp8HYs\nE6jPrxscAJDeIHgbPm5/PKVgKyvuHY46xnN5KWJ52TrPmXeItl3OYnRAjnWDWYh0\n\
-        p5WPXKfxYUgwKrnp+9vMQ6UCAwEAAaNTMFEwHQYDVR0OBBYEFKTFdNF7B6A2XMA2\nDKq7WTHETRlKMB8GA1UdIwQYMBaAFKTFdNF7B6A2XMA2DKq7WTHETRlKMA8GA1Ud\n\
-        EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAG7TA9vALmM9QhC05nAU1O+Z\nXX53lDMwc4BtdbXqmv6W7jLTIt16QwE4lWcogpttonpYIJR4yL0KrTZs57fBx9sC\n\
-        7s5aCb7157RlzIm+tm6pdT9LflbFO5zmGrxtfzVfcKordFq3Q5MgiZrNP14886op\ngIhDaEV1iHWVCShhf5S78Jo3RRqvZ0ttrrj8toB25wwA2P3ggwcsQolQIIJjYCXi\n\
-        s77EsLx5zLMQql7GP2qQZMNuDA8qtFAbW+fwdRW7oX3M60ggqNgH3d+Lx2QYGbs0\n4bbRbkqb675c7+WJSS48aEe42NcjU6qoHlVq6UFXUX0yNHopTCZxXOas/xJApJmn\n\
-        YUY7EmiTtXeFTfcZk5SLy3w+PtxRsGARos6e4yiViSEm/s9V747byUjvqiX1aj0p\nTU5I1FKSUNj69wAuu/Oj8zNWKscC2eyD/PR+3nbQswnywS8RvC0+bDm3P4O7Q1vm\n\
-        /pVwGqXQwpUnoYBjzavhsWnfHdUd4ABJkRkHXgRBRw==\n-----END CERTIFICATE-----\nCERT\nssl=\"$(brew --prefix openssl@3)/bin/openssl\"\
-        \ntest -x \"$ssl\"\n\"$ssl\" cms -encrypt -aes-256-gcm -binary -in \"$RUNNER_TEMP/ipa14-results.tar.gz\" -out \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta10-private-results.cms\"\
-        \ -outform DER \"$RUNNER_TEMP/ipa14-recipient.pem\"\ntest -s \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta10-private-results.cms\"\
-        \necho 'Encrypted private beta ready; no cleartext artifact uploaded.'\n"
+        MIIERzCCAq+gAwIBAgIURNuxpL8qi3cZy9mvixnik1okIhEwDQYJKoZIhvcNAQEL\nBQAwMzExMC8GA1UEAwwoSVBBIFdhdGNoIGJldGExMCByZXRyeSBwcml2YXRlIHJl\n\
+        Y2lwaWVudDAeFw0yNjEyMjYwNDIwNDlaFw0yNjEyMzEwNDIwNDlaMDMxMTAvBgNV\nBAMMKElQQSBXYXRjaCBiZXRhMTAgcmV0cnkgcHJpdmF0ZSByZWNpcGllbnQwggGi\n\
+        MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCc4magXylFM4fLICPwCrv0296k\n8fquiz36k21Z8IT6CokvxNTxu3JQD4SP8MMDa/YTg3xTkI42XpRvs+aVd6fcr+oa\n\
+        jb/l3ZPQ4pi6/XCHkTerRB2TqKmrr6heQBTLwoa435bQwkrC4dRn38100UyyTTmq\niinSLzCkFq7ijDAJEo1QexLo9iBlsToaNsK8OfAQpubRyckc6pL/XgRwZsY0/3ow\n\
+        dHtyLH/y6ayclu0Ujel7J4CbKmXBSB3OV41r8YMwM5L0GX7YslLgxHLOUKjGJkVe\n8qSZxr9roEH12VZY40b1G/JR+kcZ70LrkQkCs1Aay8q/NEdfpWfi93IZDUcb0iTj\n\
+        yMyol6df+qBtZkwjUQr6tbOTqEuVhxI2FM7u9f9m9VbSQw9maAdXnNhFW8N0/R/I\nmIX3BUfVIdBWp9nEKqH3rrMSI62Qm7SAj4QA9ZczmjGqs7cj27xLrVkpWod88lDD\n\
+        k7EZtOMHzQTcuVLd/JYAhRjzuZ5tzU6NvYA+4EUCAwEAAaNTMFEwHQYDVR0OBBYE\nFMXHEiQHgHgaZKeN7b+iFEMSaCsFMB8GA1UdIwQYMBaAFMXHEiQHgHgaZKeN7b+i\n\
+        FEMSaCsFMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAIAOWuGg\nRYGIzvEdvqoo1SXF/htR1a3QvZPG2+AjTKFXSODvcpinzn/xeuL9KthyuLV8FW2Q\n\
+        aQKf5POIimRreI+qOCSwO6R56/PQ50rnr71AMsHo79KtqOyIBHT/DDC5vxBMYWjJ\nZpsyjyB1AzLTLygQEqmA39uyz538dSXEd9OlbRC/TvmvZAik3sym5eWUVn4cxyxP\n\
+        lmZ72TQbk/On8dskOxnDV36k7FwelZnFgkYCSmJbOduSbqRHhq1bPKyT6JRi032o\n8MCdJarl/9OTTTzkDoDlEvJvI36Qf4ecS7ZY//7FiGUNVDs1cLLAM3iw8XhA74T2\n\
+        8pjeF0P7+ShQUC8iZlau23ipbWzNxoP8Y5uIjX5p7wNLxSauq2nPWUkyCLQPDpOl\npzhNaGbTlRWgiIsqMmFZgkCoKTA37L04fuMK1ffcPLgD4KJ/KdyMDrCUYPTPyn+n\n\
+        nSOc25T8MCPHxpbkNffeQEvXjzUqu5OBZYmNdwnAP55RktWhy5cih+oIQw==\n-----END CERTIFICATE-----\nCERT\nssl=\"$(brew --prefix\
+        \ openssl@3)/bin/openssl\"\ntest -x \"$ssl\"\n\"$ssl\" cms -encrypt -aes-256-gcm -binary -in \"$RUNNER_TEMP/ipa14-results.tar.gz\"\
+        \ -out \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta10-private-results.cms\" -outform DER \"$RUNNER_TEMP/ipa14-recipient.pem\"\
+        \ntest -s \"$RUNNER_TEMP/ipa14-encrypted/IPA-Watch-1.4-beta10-private-results.cms\"\necho 'Encrypted private beta\
+        \ ready; no cleartext artifact uploaded.'\n"
     - name: Upload encrypted private result only
       uses: actions/upload-artifact@v4
       with:
