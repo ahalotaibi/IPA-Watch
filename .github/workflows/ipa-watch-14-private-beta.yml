@@ -1708,19 +1708,19 @@ jobs:
         grep -Fq 'SmartTVDeviceGuides(accent: accent)' ios/Sources/AndroidTVDevicesView.swift
     - uses: actions/checkout@v4
       with:
-        ref: 27b1940eabe918bbc925c3e729ba39bb78175668
+        ref: e13c86d87ac9ef1b487baee956da3d2512f9ecb3
         path: close-apps-beta26
         persist-credentials: false
     - name: Apply verified private Close all apps feature and regression tests
       shell: bash
       run: |
         set -euo pipefail
-        test "$(git -C close-apps-beta26 rev-parse HEAD)" = 27b1940eabe918bbc925c3e729ba39bb78175668
+        test "$(git -C close-apps-beta26 rev-parse HEAD)" = e13c86d87ac9ef1b487baee956da3d2512f9ecb3
         python3 - "$RUNNER_TEMP/close-apps-beta26" <<'PY_CLOSE'
         import base64,hashlib,pathlib,sys,zipfile,io
         dest=pathlib.Path(sys.argv[1]); dest.mkdir()
-        data=base64.b64decode(pathlib.Path('close-apps-beta26/.github/validation/ipa26-close-apps-overlay.b64').read_text(),validate=True)
-        assert hashlib.sha256(data).hexdigest()=='8795e768123e894f64a508a7be413f1519b611cf28623fed5aa2233e0c162ad7'
+        data=base64.b64decode(pathlib.Path('close-apps-beta26/.github/validation/ipa26-close-apps-overlay-r2.b64').read_text(),validate=True)
+        assert hashlib.sha256(data).hexdigest()=='744049034ac50d288be292d8a84ed3ec46ff172d71f39eb05364782133ff8f8f'
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             assert z.testzip() is None
             assert set(z.namelist())=={'AndroidTVCloseApps.swift','AndroidTVCloseAppsTests.swift','apply.py','translations.json'}
