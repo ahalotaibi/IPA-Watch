@@ -1985,6 +1985,476 @@ jobs:
         p.write_text(s.replace(a,b,1))
         PICKER_TEST_ONLY
         grep -Fq 'files.cells["TV Send Test, Folder"]' ios/UITests/AndroidTVDevicesUITests.swift
+    - name: Repair Send File delegate staging and stable two-phase review
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'SEND_FLOW_FIX'
+        from pathlib import Path
+        
+        p=Path('ios/Sources/AndroidTVAPKPicker.swift')
+        s=p.read_text()
+        assert s.count('struct AndroidTVSendDocumentPicker: UIViewControllerRepresentable')==1
+        start=s.index('// SwiftUI owns the Send File sheet')
+        s=s[:start]+'''
+        // A single stable SwiftUI source/review sheet owns this presenter. The
+        // native picker is presented by its already-visible host, not by opening
+        // a second SwiftUI sheet during a dismissal transaction.
+        enum AndroidTVSendPickerEvent {
+            case stage(String)
+            case finished(Result<AndroidTVMediaFile?, Error>)
+        }
+        
+        enum AndroidTVSendDiagnostics {
+            static func mark(_ stage: String) {
+        #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-ipa-watch-ui-test-send-file") {
+                    Logger(subsystem: "org.ipawatch.app", category: "SendFile")
+                        .notice("send-flow: \\(stage, privacy: .public)")
+                }
+        #endif
+            }
+        }
+        
+        struct AndroidTVSendDocumentPickerHost: UIViewControllerRepresentable {
+            let request: UUID?
+            let onEvent: (AndroidTVSendPickerEvent) -> Void
+        
+            func makeCoordinator() -> Coordinator { Coordinator() }
+        
+            final class Host: UIViewController {
+                var ready: (() -> Void)?
+                override func viewDidAppear(_ animated: Bool) {
+                    super.viewDidAppear(animated)
+                    ready?()
+                }
+            }
+        
+            func makeUIViewController(context: Context) -> Host {
+                let host = Host()
+                host.view.backgroundColor = .clear
+                host.view.isUserInteractionEnabled = false
+                return host
+            }
+        
+            func updateUIViewController(_ host: Host, context: Context) {
+                let coordinator = context.coordinator
+                coordinator.onEvent = onEvent
+                coordinator.desired = request
+                let attempt = { [weak host, weak coordinator] in
+                    guard let host, let coordinator, let request else { return }
+                    coordinator.present(request, from: host)
+                }
+                host.ready = attempt
+                DispatchQueue.main.async(execute: attempt)
+            }
+        
+            final class Coordinator: NSObject, UIDocumentPickerDelegate {
+                var onEvent: ((AndroidTVSendPickerEvent) -> Void)?
+                var desired: UUID?
+                private var handled: UUID?
+                private var active = false
+                private var completing = false
+        
+                private func stage(_ name: String) {
+                    AndroidTVSendDiagnostics.mark(name)
+                    onEvent?(.stage(name))
+                }
+        
+                func present(_ request: UUID, from host: Host, attempt: Int = 0) {
+                    guard desired == request, handled != request, !active else { return }
+                    // UIKit chooses the appropriate ancestor of this already-visible
+                    // source sheet. Never walk another sheet's presented controllers.
+                    var presenter: UIViewController = host
+                    while let parent = presenter.parent { presenter = parent }
+                    guard host.viewIfLoaded?.window != nil, presenter.presentedViewController == nil,
+                          !presenter.isBeingDismissed, !presenter.isBeingPresented else {
+                        if attempt < 8 {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak host] in
+                                guard let self, let host else { return }
+                                self.present(request, from: host, attempt: attempt + 1)
+                            }
+                        } else {
+                            handled = request
+                            stage("presentation-failed")
+                            onEvent?(.finished(.failure(TVADBError.command("Could not open Files. Try again."))))
+                        }
+                        return
+                    }
+                    handled = request; active = true; completing = false
+                    let picker = UIDocumentPickerViewController(
+                        forOpeningContentTypes: AndroidTVAPKFile.pickerTypes, asCopy: true)
+                    picker.allowsMultipleSelection = false
+                    picker.delegate = self
+                    picker.isModalInPresentation = true
+        #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-ipa-watch-ui-test-send-file") {
+                        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                            .appendingPathComponent("TV Send Test", isDirectory: true)
+                        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                        try? Data([1,2,3]).write(to: dir.appendingPathComponent("Watch Test APK.apk"))
+                        try? Data("ordinary document".utf8).write(to: dir.appendingPathComponent("Watch Test Text.txt"))
+                        picker.directoryURL = dir
+                    }
+        #endif
+                    stage("picker-requested")
+                    presenter.present(picker, animated: true) { [weak self] in
+                        self?.stage("picker-presented")
+                    }
+                }
+        
+                private func finish(_ controller: UIDocumentPickerViewController,
+                                    result: Result<AndroidTVMediaFile?, Error>) {
+                    guard active, !completing else { return }
+                    completing = true
+                    // Deliver only after this native picker dismisses. The source
+                    // sheet stays visible; no confirmationDialog presentation race.
+                    let deliver = { [weak self] in
+                        guard let self, self.active else { return }
+                        self.active = false
+                        self.completing = false
+                        self.stage("picker-dismissed")
+                        self.onEvent?(.finished(result))
+                    }
+                    if controller.presentingViewController != nil && !controller.isBeingDismissed {
+                        controller.dismiss(animated: true, completion: deliver)
+                    } else if let transition = controller.transitionCoordinator {
+                        if !transition.animate(alongsideTransition: nil, completion: { _ in deliver() }) {
+                            DispatchQueue.main.async(execute: deliver)
+                        }
+                    } else {
+                        DispatchQueue.main.async(execute: deliver)
+                    }
+                }
+        
+                func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+                    guard active, !completing else { return }
+                    stage("delegate-selection")
+                    guard urls.count == 1, let url = urls.first else {
+                        finish(controller, result: .failure(TVADBError.command("tv-send-invalid-file")))
+                        return
+                    }
+                    // The provider URL is consumed immediately and never retained
+                    // beyond this delegate callback.
+                    do {
+                        let copy = try AndroidTVMediaFile.copyDocument(url)
+                        stage("copy-staged")
+                        finish(controller, result: .success(copy))
+                    } catch {
+                        stage("copy-failed")
+                        finish(controller, result: .failure(error))
+                    }
+                }
+        
+                func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+                    guard active, !completing else { return }
+                    stage("delegate-cancelled")
+                    finish(controller, result: .success(nil))
+                }
+            }
+        }
+        '''
+        assert 'import OSLog' not in s
+        s=s.replace('import UIKit\n','import UIKit\nimport OSLog\n',1)
+        p.write_text(s)
+        
+        p=Path('ios/Sources/AndroidTVMediaPicker.swift')
+        s=p.read_text()
+        a=s.index('    static func copyDocument(_ source: URL)')
+        b=s.index('    static func isMedia(',a)
+        s=s[:a]+'''    static func copyDocument(_ source: URL) throws -> AndroidTVMediaFile {
+                let originalName = source.lastPathComponent
+                guard source.isFileURL, AndroidTVSendFilePolicy.safeOriginalName(originalName) else {
+                    throw TVADBError.command("tv-send-invalid-name")
+                }
+                let access = source.startAccessingSecurityScopedResource()
+                AndroidTVSendDiagnostics.mark(access ? "scope-granted" : "scope-not-needed")
+                defer { if access { source.stopAccessingSecurityScopedResource() } }
+                if let initial = try? source.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
+                   initial.isSymbolicLink == true || initial.isDirectory == true {
+                    throw TVADBError.command("tv-send-invalid-file")
+                }
+                // Coordinate while the native picker still owns its provider URL.
+                // Some iCloud/third-party Files providers materialize only inside
+                // the coordinated read, even for a copy-mode picker.
+                let coordinator = NSFileCoordinator(filePresenter: nil)
+                var coordinationError: NSError?
+                var result: Result<AndroidTVMediaFile, Error>?
+                coordinator.coordinate(readingItemAt: source, options: .withoutChanges,
+                                       error: &coordinationError) { readable in
+                    result = Result { try copyCoordinatedDocument(readable, name: originalName) }
+                }
+                if coordinationError != nil {
+                    AndroidTVSendDiagnostics.mark("coordination-failed")
+                    throw TVADBError.command("tv-send-invalid-file")
+                }
+                guard let result else { throw TVADBError.command("tv-send-invalid-file") }
+                return try result.get()
+            }
+        
+            private static func copyCoordinatedDocument(_ source: URL, name: String) throws -> AndroidTVMediaFile {
+                guard source.isFileURL, AndroidTVSendFilePolicy.safeOriginalName(name),
+                      let metadata = try? source.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
+                      metadata.isRegularFile == true, metadata.isSymbolicLink != true,
+                      let size = metadata.fileSize, (1...maximumBytes).contains(size) else {
+                    throw TVADBError.command("tv-send-invalid-file")
+                }
+                let fm = FileManager.default
+                let directory = fm.temporaryDirectory.appendingPathComponent("IPAWatch-TV-File-" + UUID().uuidString, isDirectory: true)
+                try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                do {
+                    let target = directory.appendingPathComponent(name, isDirectory: false)
+                    guard fm.createFile(atPath: target.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+                        throw TVADBError.command("tv-send-invalid-file")
+                    }
+                    let input = try FileHandle(forReadingFrom: source)
+                    defer { try? input.close() }
+                    let output = try FileHandle(forWritingTo: target)
+                    defer { try? output.close() }
+                    var copied = 0
+                    while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
+                        guard chunk.count <= size - copied else { throw TVADBError.command("tv-send-invalid-file") }
+                        try output.write(contentsOf: chunk); copied += chunk.count
+                    }
+                    let v = try target.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+                    guard copied == size, v.isRegularFile == true, v.isSymbolicLink != true, v.fileSize == size else {
+                        throw TVADBError.command("tv-send-invalid-file")
+                    }
+                    return AndroidTVMediaFile(url: target, directory: directory)
+                } catch {
+                    try? fm.removeItem(at: directory)
+                    throw error
+                }
+            }
+        
+        '''+s[b:]
+        p.write_text(s)
+        
+        p=Path('ios/Sources/AndroidTVDevicesView.swift')
+        s=p.read_text()
+        # Explicit document states live in the stable Send File source sheet.
+        a='    @State private var chosenSendSource: TVSendFileSource?'
+        assert s.count(a)==1
+        s=s.replace(a,a+'''
+            @State private var sendDocumentRequest: UUID?
+            @State private var sendDocumentPhase = "source"
+            @State private var sendDocumentDiagnostic = "idle"
+            @State private var sendDocumentError: String?
+        ''',1)
+        a='''            chosenSendSource = nil
+                    chooseSendSource = true'''
+        b='''            chosenSendSource = nil
+                    sendDocumentRequest = nil; sendDocumentPhase = "source"
+                    sendDocumentDiagnostic = "idle"; sendDocumentError = nil
+                    chooseSendSource = true'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        # The native document branch no longer dismisses the source sheet first.
+        a='''        guard let source = chosenSendSource else { sendConnection = nil; return }'''
+        b='''        guard let source = chosenSendSource else {
+                    sendDocumentRequest = nil; sendDocumentPhase = "source"
+                    selectedFile = nil; selectedMedia = nil; sendConnection = nil
+                    return
+                }'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        a=s.index('case .file:\n            DispatchQueue.main.async')
+        b=s.index('        case .media:',a)
+        s=s[:a]+'''case .file:
+                    // File stays in the stable Send File sheet; an obsolete source
+                    // transition is never allowed to start a second presentation.
+                    sendConnection = nil
+        '''+s[b:]
+        a=s.index('        .sheet(isPresented: $chooseSendSource, onDismiss: presentSendSource)')
+        b=s.index('        .background(AndroidTVMediaPickerPresenter',a)
+        s=s[:a]+'''        .sheet(isPresented: $chooseSendSource, onDismiss: presentSendSource) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Text("Send file").font(.title2.bold())
+                        if sendDocumentPhase == "review", let selectedMedia,
+                           selectedFile == selectedMedia.url {
+                            Text(selectedMedia.url.lastPathComponent)
+                                .font(.headline).accessibilityIdentifier("android-tv-send-selected-name")
+                            Text(model.displayName)
+                            Text("tv-send-confirm-details")
+                            Button("Continue") {
+                                guard model.connected, !model.busy, let connection = sendConnection, connection == model.fileSelectionConnection else {
+                                    sendDocumentError = "The TV connection changed. Select the file again."
+                                    sendDocumentPhase = "source"; selectedFile = nil; self.selectedMedia = nil
+                                    AndroidTVSendDiagnostics.mark("connection-changed-before-confirm")
+                                    return
+                                }
+                                // Selection alone never transfers. This explicit tap
+                                // retains the owned copy for the verified ADB send.
+                                AndroidTVSendDiagnostics.mark("user-confirmed")
+                                model.sendFile(selectedMedia.url, ownedMedia: selectedMedia)
+                                selectedFile = nil; self.selectedMedia = nil
+                                sendConnection = nil; chooseSendSource = false
+                            }.buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("android-tv-send-confirm")
+                            Button("Cancel", role: .cancel) {
+                                AndroidTVSendDiagnostics.mark("review-cancelled")
+                                selectedFile = nil; self.selectedMedia = nil
+                                sendConnection = nil; chooseSendSource = false
+                            }.accessibilityIdentifier("android-tv-send-review-cancel")
+                        } else if sendDocumentPhase == "picking" {
+                            ProgressView()
+                        } else {
+                            if let sendDocumentError { Text(verbatim: sendDocumentError).font(.caption) }
+                            action("Photo or video", icon: "photo.on.rectangle") {
+                                chosenSendSource = .media; chooseSendSource = false
+                            }
+                            action("File", icon: "folder") {
+                                guard let connection = sendConnection, connection == model.fileSelectionConnection else {
+                                    sendDocumentError = "The TV connection changed. Select the file again."
+                                    AndroidTVSendDiagnostics.mark("connection-changed-before-pick")
+                                    return
+                                }
+                                selectedFile = nil; selectedMedia = nil; sendDocumentError = nil
+                                sendDocumentPhase = "picking"
+                                sendDocumentDiagnostic = "request"
+                                sendDocumentRequest = UUID()
+                            }.accessibilityIdentifier("android-tv-send-select-file")
+                            Button("Cancel", role: .cancel) { chosenSendSource = nil; chooseSendSource = false }
+                                .frame(maxWidth: .infinity)
+                        }
+        #if DEBUG
+                        if ProcessInfo.processInfo.arguments.contains("-ipa-watch-ui-test-send-file") {
+                            Text(verbatim: sendDocumentDiagnostic)
+                                .font(.caption2).accessibilityIdentifier("android-tv-send-diagnostic")
+                        }
+        #endif
+                    }
+                    .padding(24)
+                    .background(AndroidTVSendDocumentPickerHost(request: sendDocumentRequest) { event in
+                        switch event {
+                        case .stage(let stage):
+                            sendDocumentDiagnostic = stage
+                        case .finished(let result):
+                            sendDocumentRequest = nil
+                            switch result {
+                            case .success(let copy?):
+                                guard let connection = sendConnection, connection == model.fileSelectionConnection else {
+                                    selectedFile = nil; selectedMedia = nil
+                                    sendDocumentError = "The TV connection changed. Select the file again."
+                                    sendDocumentDiagnostic = "connection-changed"
+                                    sendDocumentPhase = "source"
+                                    AndroidTVSendDiagnostics.mark("connection-changed-after-copy")
+                                    return
+                                }
+                                selectedMedia = copy; selectedFile = copy.url
+                                fileAction = .send; sendDocumentPhase = "review"
+                                sendDocumentDiagnostic = "review-ready"
+                                AndroidTVSendDiagnostics.mark("review-ready")
+                            case .success(nil):
+                                selectedFile = nil; selectedMedia = nil
+                                sendDocumentPhase = "source"; sendDocumentDiagnostic = "cancelled"
+                            case .failure(let error):
+                                selectedFile = nil; selectedMedia = nil
+                                sendDocumentError = error.localizedDescription
+                                sendDocumentPhase = "source"; sendDocumentDiagnostic = "failed"
+                            }
+                        }
+                    }.frame(width: 1, height: 1))
+                    .presentationDetents([.medium, .large])
+                    .interactiveDismissDisabled(sendDocumentPhase == "picking")
+                }
+        '''+s[b:]
+        a=s.index('        .sheet(isPresented: $importer, onDismiss:')
+        b=s.index('        .confirmationDialog(fileAction == .install',a)
+        s=s[:a]+s[b:]
+        # Remove the now-unused document importer binding; Install APK has its own.
+        a='    @State private var importer = false\n'
+        assert s.count(a)==1
+        s=s.replace(a,'',1)
+        assert '$importer' not in s and 'AndroidTVSendDocumentPicker {' not in s
+        assert s.count('model.sendFile(selectedMedia.url, ownedMedia: selectedMedia)')==1
+        p.write_text(s)
+        
+        p=Path('ios/UITests/AndroidTVDevicesUITests.swift')
+        s=p.read_text()
+        a='''            XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 30))'''
+        b='''            let pickerBar = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
+                    XCTAssertTrue(pickerBar.waitForExistence(timeout: 40), app.debugDescription)'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        a='''        let confirm = app.buttons["Continue"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+                app.buttons["Cancel"].tap()
+                XCTAssertFalse(app.descendants(matching: .any)["android-tv-send-progress"].exists)
+                app.buttons["android-tv-tool-Send file"].tap()
+                XCTAssertTrue(file.waitForExistence(timeout: 10)); file.tap()
+                choose("Watch Test Text")
+                XCTAssertTrue(confirm.waitForExistence(timeout: 10)); confirm.tap()
+                XCTAssertTrue(app.descendants(matching: .any)["android-tv-send-progress"].firstMatch.waitForExistence(timeout: 10))'''
+        b='''        let confirm = app.buttons["android-tv-send-confirm"]
+                let selected = app.staticTexts["android-tv-send-selected-name"]
+                XCTAssertTrue(confirm.waitForExistence(timeout: 30), app.debugDescription)
+                XCTAssertEqual(selected.label, "Watch Test APK.apk")
+                XCTAssertFalse(app.descendants(matching: .any)["android-tv-send-progress"].exists)
+                app.buttons["android-tv-send-review-cancel"].tap()
+                XCTAssertFalse(app.descendants(matching: .any)["android-tv-send-progress"].exists)
+                app.buttons["android-tv-tool-Send file"].tap()
+                XCTAssertTrue(file.waitForExistence(timeout: 10)); file.tap()
+                choose("Watch Test Text")
+                XCTAssertTrue(confirm.waitForExistence(timeout: 30), app.debugDescription)
+                XCTAssertEqual(selected.label, "Watch Test Text.txt")
+                XCTAssertFalse(app.descendants(matching: .any)["android-tv-send-progress"].exists)
+                confirm.tap()
+                XCTAssertTrue(app.descendants(matching: .any)["android-tv-send-progress"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        p.write_text(s)
+        
+        p=Path('ios/Tests/AndroidTVAPKPickerTests.swift')
+        s=p.read_text()
+        a='''        XCTAssertThrowsError(try AndroidTVMediaFile.copyDocument(dir))'''
+        b='''        XCTAssertThrowsError(try AndroidTVMediaFile.copyDocument(dir))
+                let empty = dir.appendingPathComponent("Empty.txt")
+                try Data().write(to: empty)
+                XCTAssertThrowsError(try AndroidTVMediaFile.copyDocument(empty))
+                let link = dir.appendingPathComponent("Link.apk")
+                try FileManager.default.createSymbolicLink(at: link, withDestinationURL: dir.appendingPathComponent("Sample app.apk"))
+                XCTAssertThrowsError(try AndroidTVMediaFile.copyDocument(link))'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        p.write_text(s)
+        
+        p=Path('ios/UITests/AndroidTVDevicesUITests.swift')
+        s=p.read_text()
+        a='''        file.tap()
+                // The real UIDocumentPicker opens the seeded app Documents folder.'''
+        b='''        file.tap()
+                let nativeCancel = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].buttons["Cancel"].firstMatch
+                XCTAssertTrue(nativeCancel.waitForExistence(timeout: 40), app.debugDescription)
+                nativeCancel.tap()
+                XCTAssertTrue(file.waitForExistence(timeout: 20), app.debugDescription)
+                XCTAssertFalse(app.descendants(matching: .any)["android-tv-send-progress"].exists)
+                file.tap()
+                // The real UIDocumentPicker opens the seeded app Documents folder.'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        p.write_text(s)
+        
+        # Keep the SwiftUI type checker bounded: the long filePresentations chain
+        # references one independently type-checked source/review sheet.
+        p=Path('ios/Sources/AndroidTVDevicesView.swift')
+        s=p.read_text()
+        anchor='        .sheet(isPresented: $chooseSendSource, onDismiss: presentSendSource) {\n'
+        a=s.index(anchor)+len(anchor)
+        b=s.index('        .background(AndroidTVMediaPickerPresenter',a)
+        block=s[a:b]
+        assert block.endswith('        }\n')
+        content=block[:-len('        }\n')]
+        helper='    private var sendDocumentSheet: some View {\n'+''.join((line[4:] if line.startswith('    ') else line)+'\n' for line in content.rstrip('\n').split('\n'))+'    }\n'
+        s=s[:a]+'            sendDocumentSheet\n        }\n'+s[b:]
+        a=s.index('    private var filePresentations: some View {')
+        s=s[:a]+helper+s[a:]
+        p.write_text(s)
+        SEND_FLOW_FIX
+        grep -Fq 'private var sendDocumentSheet: some View' ios/Sources/AndroidTVDevicesView.swift
+        grep -Fq 'AndroidTVSendDocumentPickerHost(request:' ios/Sources/AndroidTVDevicesView.swift
+        grep -Fq 'NSFileCoordinator(filePresenter: nil)' ios/Sources/AndroidTVMediaPicker.swift
+        grep -Fq 'android-tv-send-confirm' ios/UITests/AndroidTVDevicesUITests.swift
     - name: Prepare Xcode project
       shell: bash
       timeout-minutes: 15
@@ -2134,6 +2604,8 @@ jobs:
         }
         failures=0
         run_ui 'IPAWatchUITests/AndroidTVDevicesUITests/testScreenCombinesCaptureAndPreviewWithSendPickerCancel' 'devices' || failures=$((failures + 1))
+        echo 'Native document picker redacted lifecycle diagnostics:'
+        xcrun simctl spawn "$udid" log show --last 20m --style compact --predicate 'subsystem == "org.ipawatch.app" AND category == "SendFile"' || true
         xcrun simctl shutdown "$udid" || true
         test "$failures" -eq 0
     - uses: actions/cache@v4
