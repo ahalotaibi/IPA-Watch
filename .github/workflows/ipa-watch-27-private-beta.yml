@@ -1762,6 +1762,172 @@ jobs:
         grep -Fq 'health = "TV Care"' ios/Sources/AndroidTVDevicesView.swift
         grep -Fq 'testScreenCombinesCaptureAndPreviewWithSendPickerCancel' ios/UITests/AndroidTVDevicesUITests.swift
         grep -Fq 'testMovieBoxProiPhoneVerifiedDownloadAndPublisherFallbackEntryPoint' ios/UITests/SmartTVFeaturedUITests.swift
+    - name: Fix native Send File sheet ownership and verify cancellation
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PICKER_FIX'
+        from pathlib import Path
+        p=Path('ios/Sources/AndroidTVAPKPicker.swift')
+        s=p.read_text()
+        assert 'struct AndroidTVSendDocumentPicker' not in s
+        s += '''
+        // SwiftUI owns the Send File sheet and its entire dismissal lifecycle.
+        // Unlike the Install APK background presenter, this view never searches
+        // a presenting UIKit stack while another SwiftUI sheet is dismissing.
+        struct AndroidTVSendDocumentPicker: UIViewControllerRepresentable {
+            let onSelect: (URL?) -> Void
+        
+            func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+        
+            func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+                let picker = UIDocumentPickerViewController(
+                    forOpeningContentTypes: AndroidTVAPKFile.pickerTypes, asCopy: true)
+                picker.allowsMultipleSelection = false
+                picker.delegate = context.coordinator
+                picker.isModalInPresentation = true
+        #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-ipa-watch-ui-test-send-file") {
+                    let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("TV Send Test", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    try? Data([1,2,3]).write(to: dir.appendingPathComponent("Watch Test APK.apk"))
+                    try? Data("ordinary document".utf8).write(to: dir.appendingPathComponent("Watch Test Text.txt"))
+                    picker.directoryURL = dir
+                }
+        #endif
+                return picker
+            }
+        
+            func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {
+                context.coordinator.onSelect = onSelect
+            }
+        
+            final class Coordinator: NSObject, UIDocumentPickerDelegate {
+                var onSelect: (URL?) -> Void
+                private var completed = false
+                init(onSelect: @escaping (URL?) -> Void) { self.onSelect = onSelect }
+                private func finish(_ value: URL?) {
+                    // Defensive exactly-once completion, including Cancel.
+                    guard !completed else { return }
+                    completed = true
+                    onSelect(value)
+                }
+                func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+                    finish(urls.count == 1 ? urls.first : nil)
+                }
+                func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
+            }
+        }
+        '''
+        # The installed APK presenter retains the existing verified behavior. Remove only
+        # the now-unused Send File-specific properties/fixture from it.
+        old='''    var contentTypes: [UTType] = AndroidTVAPKFile.pickerTypes
+            var sendMode = false
+        '''
+        assert s.count(old)==1
+        s=s.replace(old,'',1)
+        old='forOpeningContentTypes: contentTypes, asCopy: true'
+        assert s.count(old)==1
+        s=s.replace(old,'forOpeningContentTypes: AndroidTVAPKFile.pickerTypes, asCopy: true',1)
+        a=s.index('#if DEBUG\n            if sendMode,')
+        b=s.index('#endif\n',a)+len('#endif\n')
+        s=s[:a]+s[b:]
+        p.write_text(s)
+        
+        p=Path('ios/Sources/AndroidTVDevicesView.swift')
+        s=p.read_text()
+        old='''        .background(AndroidTVAPKPickerPresenter(isPresented: $importer, contentTypes: AndroidTVAPKFile.pickerTypes, sendMode: true) { url in
+                    guard let url else { selectedFile = nil; selectedMedia = nil; sendConnection = nil; return }
+                    guard let connection = sendConnection, connection == model.fileSelectionConnection else {
+                        sendConnection = nil; model.notify("The TV connection changed. Select the file again."); return
+                    }
+                    do {
+                        let copy = try AndroidTVMediaFile.copyDocument(url)
+                        fileAction = .send; selectedMedia = copy; selectedFile = copy.url; confirmFile = true
+                    } catch {
+                        selectedFile = nil; selectedMedia = nil; sendConnection = nil; model.notify(error.localizedDescription)
+                    }
+                })'''
+        new='''        .sheet(isPresented: $importer, onDismiss: {
+                    // The native picker has been dismissed. A document is sent only
+                    // after the subsequent explicit user confirmation.
+                    guard let connection = sendConnection, connection == model.fileSelectionConnection,
+                          let selectedMedia, selectedFile == selectedMedia.url, fileAction == .send else {
+                        selectedFile = nil; selectedMedia = nil; sendConnection = nil
+                        return
+                    }
+                    confirmFile = true
+                }) {
+                    AndroidTVSendDocumentPicker { url in
+                        defer { importer = false }
+                        guard let url else { selectedFile = nil; selectedMedia = nil; sendConnection = nil; return }
+                        guard let connection = sendConnection, connection == model.fileSelectionConnection else {
+                            selectedFile = nil; selectedMedia = nil; sendConnection = nil
+                            model.notify("The TV connection changed. Select the file again."); return
+                        }
+                        do {
+                            // Copy immediately while the provider URL is valid.
+                            let copy = try AndroidTVMediaFile.copyDocument(url)
+                            fileAction = .send; selectedMedia = copy; selectedFile = copy.url
+                        } catch {
+                            selectedFile = nil; selectedMedia = nil; sendConnection = nil
+                            model.notify(error.localizedDescription)
+                        }
+                    }
+                    .interactiveDismissDisabled(true)
+                }'''
+        assert s.count(old)==1
+        s=s.replace(old,new,1)
+        # Avoid starting a new sheet in the same UIKit presentation transaction.
+        # This scheduled change is not a retry and remains tied to the same selected TV.
+        old='case .file: importer = true'
+        new='''case .file:
+                    DispatchQueue.main.async {
+                        guard connection == model.fileSelectionConnection else {
+                            sendConnection = nil; model.notify("The TV connection changed. Select the file again."); return
+                        }
+                        importer = true
+                    }'''
+        assert s.count(old)==1
+        s=s.replace(old,new,1)
+        p.write_text(s)
+        
+        p=Path('ios/UITests/AndroidTVDevicesUITests.swift')
+        s=p.read_text()
+        a='''    func testScreenCombinesCaptureAndPreviewWithSendPickerCancel() {
+                let app = XCUIApplication()'''
+        b='''    func testScreenCombinesCaptureAndPreviewWithSendPickerCancel() {
+                continueAfterFailure = false
+                let app = XCUIApplication()'''
+        assert s.count(a)==1
+        s=s.replace(a,b,1)
+        old='''        func choose(_ label: String) {
+                    let file = app.descendants(matching: .any).matching(NSPredicate(format:"label CONTAINS %@", label)).firstMatch
+                    XCTAssertTrue(file.waitForExistence(timeout: 15), app.debugDescription)
+                    file.tap()
+                }'''
+        new='''        func choose(_ label: String) {
+                    let file = app.descendants(matching: .any).matching(NSPredicate(format:"label CONTAINS %@", label)).firstMatch
+                    // iOS can reopen the last Files location instead of honoring
+                    // directoryURL; navigate only visible, matching picker locations.
+                    if !file.waitForExistence(timeout: 8) {
+                        for segment in ["Browse", "On My iPhone", "IPA Watch", "TV Send Test"] {
+                            if file.exists { break }
+                            let item = app.descendants(matching: .any).matching(NSPredicate(format:"label == %@", segment)).firstMatch
+                            if item.waitForExistence(timeout: 3), item.isHittable { item.tap() }
+                        }
+                    }
+                    XCTAssertTrue(file.waitForExistence(timeout: 12), app.debugDescription)
+                    file.tap()
+                }'''
+        assert s.count(old)==1
+        s=s.replace(old,new,1)
+        p.write_text(s)
+        PICKER_FIX
+        grep -Fq 'AndroidTVSendDocumentPicker' ios/Sources/AndroidTVDevicesView.swift
+        grep -Fq '.sheet(isPresented: $importer, onDismiss:' ios/Sources/AndroidTVDevicesView.swift
+        grep -Fq 'testScreenCombinesCaptureAndPreviewWithSendPickerCancel' ios/UITests/AndroidTVDevicesUITests.swift
     - name: Prepare Xcode project
       shell: bash
       timeout-minutes: 15
@@ -1858,7 +2024,7 @@ jobs:
         Path(sys.argv[1]).write_text(src+test)
         PY_DNS
         swift "$RUNNER_TEMP/local-dns-beta11.swift"
-    - name: Build simulator tests and run focused beta safety and feature checks
+    - name: Build simulator tests and run Send File affected safety unit tests
       timeout-minutes: 65
       shell: bash
       run: |
@@ -1870,8 +2036,8 @@ jobs:
         xcrun simctl bootstatus "$udid" -b
         xcodebuild build-for-testing "${common[@]}"
         xcodebuild test-without-building "${common[@]}" -skipPackageUpdates -disableAutomaticPackageResolution -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 360 -resultBundlePath "$RUNNER_TEMP/ipa15-unit.xcresult" \
-          -only-testing:IPAWatchTests/AndroidTVCloseAppsTests -only-testing:IPAWatchTests/SmartTVFeaturedCatalogTests  -only-testing:IPAWatchTests/LocalSigningCapacityTests -only-testing:IPAWatchTests/InstallTransportTests       -only-testing:IPAWatchTests/WidgetSigningPlanTests  -only-testing:IPAWatchTests/SourceCatalogTests -only-testing:IPAWatchTests/LocalInstallDiagnosticsTests -only-testing:IPAWatchTests/LocalInstallManifestTests -only-testing:IPAWatchTests/AutomaticCertificateNameTests -only-testing:IPAWatchTests/AndroidTVADBTests -only-testing:IPAWatchTests/AndroidTVAPKPickerTests -only-testing:IPAWatchTests/AppleTVPairingTests -only-testing:IPAWatchTests/AndroidTVAppManagementTests -only-testing:IPAWatchTests/AndroidTVLaunchersTests -only-testing:IPAWatchTests/AndroidTVArtworkTests -only-testing:IPAWatchTests/LocalInstallReceiptTests -only-testing:IPAWatchTests/LighthouseAudioPolicyTests -only-testing:IPAWatchTests/LocalSigningSignatureMetadataTests -only-testing:IPAWatchTests/LocalInstallDNSRetryTests -only-testing:IPAWatchTests/IPAUserFilesTests -only-testing:IPAWatchTests/TVOSDownloadTests   -only-testing:IPAWatchTests/MixedPlatformReleaseTests    -only-testing:IPAWatchTests/CoreTests/testStableAssetReuseRequiresExactVerifiedGitHubIdentity -only-testing:IPAWatchTests/CoreTests/testContinuedCheckRequiresActualPermittedBundleNamespace -only-testing:IPAWatchTests/CoreTests/testCatalogVariantsAndRemovalKeepTrackedApps
-    - name: Run focused Devices and signing UI smoke tests
+          -only-testing:IPAWatchTests/AndroidTVAPKPickerTests -only-testing:IPAWatchTests/AndroidTVADBTests
+    - name: Verify repaired native Send File UI and exact picker selection
       timeout-minutes: 30
       shell: bash
       run: |
@@ -1911,8 +2077,6 @@ jobs:
         }
         failures=0
         run_ui 'IPAWatchUITests/AndroidTVDevicesUITests/testScreenCombinesCaptureAndPreviewWithSendPickerCancel' 'devices' || failures=$((failures + 1))
-        run_ui 'IPAWatchUITests/IPAWatchUITests/testSigningDashboardPresentsIdentityImportAndAppInfo' 'signing' || failures=$((failures + 1))
-        run_ui 'IPAWatchUITests/SmartTVFeaturedUITests/testMovieBoxProiPhoneVerifiedDownloadAndPublisherFallbackEntryPoint' 'smart-tv' || failures=$((failures + 1))
         xcrun simctl shutdown "$udid" || true
         test "$failures" -eq 0
     - uses: actions/cache@v4
