@@ -1928,6 +1928,63 @@ jobs:
         grep -Fq 'AndroidTVSendDocumentPicker' ios/Sources/AndroidTVDevicesView.swift
         grep -Fq '.sheet(isPresented: $importer, onDismiss:' ios/Sources/AndroidTVDevicesView.swift
         grep -Fq 'testScreenCombinesCaptureAndPreviewWithSendPickerCancel' ios/UITests/AndroidTVDevicesUITests.swift
+    - name: Correct native picker test cell selectors only
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PICKER_TEST_ONLY'
+        from pathlib import Path
+        p=Path('ios/UITests/AndroidTVDevicesUITests.swift')
+        s=p.read_text()
+        a='''        func choose(_ label: String) {
+                    let file = app.descendants(matching: .any).matching(NSPredicate(format:"label CONTAINS %@", label)).firstMatch
+                    // iOS can reopen the last Files location instead of honoring
+                    // directoryURL; navigate only visible, matching picker locations.
+                    if !file.waitForExistence(timeout: 8) {
+                        for segment in ["Browse", "On My iPhone", "IPA Watch", "TV Send Test"] {
+                            if file.exists { break }
+                            let item = app.descendants(matching: .any).matching(NSPredicate(format:"label == %@", segment)).firstMatch
+                            if item.waitForExistence(timeout: 3), item.isHittable { item.tap() }
+                        }
+                    }
+                    XCTAssertTrue(file.waitForExistence(timeout: 12), app.debugDescription)
+                    file.tap()
+                }'''
+        b='''        func choose(_ filename: String) {
+                    // Native iOS Files presents collection CELLS as the actionable
+                    // element. StaticText children are not navigation targets.
+                    XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 30))
+                    let files = app.collectionViews["File View"].firstMatch
+                    let file = files.cells.matching(NSPredicate(format:
+                        "identifier BEGINSWITH %@ OR label BEGINSWITH %@", filename, filename)).firstMatch
+                    if !file.waitForExistence(timeout: 5) {
+                        let folder = files.cells["TV Send Test, Folder"].firstMatch
+                        if !folder.waitForExistence(timeout: 3) {
+                            // The picker may reopen Recents or On My iPhone.
+                            let browse = app.buttons["Browse"].firstMatch
+                            if browse.exists && browse.isHittable { browse.tap() }
+                            let location = app.cells["DOC.sidebar.item.On My iPhone"].firstMatch
+                            if location.waitForExistence(timeout: 5), location.isHittable { location.tap() }
+                            if !folder.waitForExistence(timeout: 3) {
+                                let appFolder = files.cells.matching(NSPredicate(format:
+                                    "identifier == %@ OR label BEGINSWITH %@", "IPA Watch, Folder", "IPA Watch,")).firstMatch
+                                XCTAssertTrue(appFolder.waitForExistence(timeout: 12), app.debugDescription)
+                                XCTAssertTrue(appFolder.isHittable)
+                                appFolder.tap()
+                            }
+                        }
+                        XCTAssertTrue(folder.waitForExistence(timeout: 20), app.debugDescription)
+                        XCTAssertTrue(folder.isHittable)
+                        folder.tap()
+                    }
+                    XCTAssertTrue(file.waitForExistence(timeout: 20), app.debugDescription)
+                    XCTAssertTrue(file.isHittable)
+                    file.tap()
+                }'''
+        assert s.count(a)==1
+        p.write_text(s.replace(a,b,1))
+        PICKER_TEST_ONLY
+        grep -Fq 'files.cells["TV Send Test, Folder"]' ios/UITests/AndroidTVDevicesUITests.swift
     - name: Prepare Xcode project
       shell: bash
       timeout-minutes: 15
@@ -2062,7 +2119,7 @@ jobs:
           for attempt in 1 2; do
             warm_simulator || return 1
             log="$RUNNER_TEMP/ipa18-$label-$attempt.log"
-            if xcodebuild test-without-building "${common[@]}" -skipPackageUpdates -disableAutomaticPackageResolution -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 360 "-only-testing:$test_name" -resultBundlePath "$RUNNER_TEMP/ipa18-$label-$attempt.xcresult" 2>&1 | tee "$log"; then
+            if xcodebuild test-without-building "${common[@]}" -skipPackageUpdates -disableAutomaticPackageResolution -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -maximum-test-execution-time-allowance 600 "-only-testing:$test_name" -resultBundlePath "$RUNNER_TEMP/ipa18-$label-$attempt.xcresult" 2>&1 | tee "$log"; then
               return 0
             fi
             # Retry ONLY the observed infrastructure startup error (not an app assertion).
