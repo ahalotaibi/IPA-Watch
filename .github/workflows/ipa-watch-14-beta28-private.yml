@@ -1,4 +1,4 @@
-name: IPA Watch Beta34 r8 focused simulator verification
+name: IPA Watch Beta34 r8 focused private archive
 'on':
   push:
     branches:
@@ -2894,5 +2894,5 @@ jobs:
       max-parallel: 2
       matrix:
         task:
-        - guide-tests
+        - archive
     name: Beta34 ${{ matrix.task }}
