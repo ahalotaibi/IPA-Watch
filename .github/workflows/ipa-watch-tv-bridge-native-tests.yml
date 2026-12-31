@@ -1,0 +1,151 @@
+name: IPA Watch LG and Samsung isolated native simulator proof
+on:
+  push:
+    branches: [validation/tv-bridge-stage1-native-20261231]
+    paths: [.github/workflows/ipa-watch-tv-bridge-native-tests.yml]
+permissions:
+  contents: read
+jobs:
+  bridge-tests:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ad0152f26d6c30ce6f309a6d6067066e907eb33
+          persist-credentials: false
+          fetch-depth: 1
+          path: exact-source-branch
+      - name: Verify exact isolated source ZIPs and every source file
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C exact-source-branch rev-parse HEAD)" = 5ad0152f26d6c30ce6f309a6d6067066e907eb33
+          python3 - "$GITHUB_WORKSPACE/exact-source-branch/.github/validation/tv-bridge-stage1-exact-source.json" "$RUNNER_TEMP/tv-bridge-proof" <<'PY'
+          import sys,json,hashlib,base64,zipfile,io,pathlib,re
+          source=pathlib.Path(sys.argv[1]);root=pathlib.Path(sys.argv[2]);root.mkdir()
+          m=json.loads(source.read_text()); assert set(m)=={'lg','samsung','b34_base'}
+          assert m['b34_base']=='83387e2744b6725a5df06002e4ceecd93b3fd8dc'
+          pins={'lg':'b8d465cdc1c79fa29da140ed5b985c1be0a6a6b47f0c4ad7b16691deb52934a0',
+                'samsung':'714d7ae0efaccfbc52caa7a1ad9f1e62f8a7c7e3c3d446cf5558f3d0968b7ef4'}
+          sha=lambda d:hashlib.sha256(d).hexdigest()
+          for key,want in pins.items():
+              assert set(m[key])=={'sha256','zip_b64'} and m[key]['sha256']==want
+              raw=base64.b64decode(m[key]['zip_b64'],validate=True);assert sha(raw)==want
+              destination=root/key;destination.mkdir()
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+                  for entry in z.infolist():
+                      p=pathlib.PurePosixPath(entry.filename)
+                      assert not p.is_absolute() and '..' not in p.parts and not entry.is_dir()
+                      assert p.suffix.lower() not in {'.ipa','.apk','.p12','.pem','.key','.mobileprovision','.csr'}
+                      assert entry.file_size<=500_000
+                      data=z.read(entry)
+                      assert not any(word in data for word in (b'-----BEGIN PRIVATE KEY-----',b'-----BEGIN RSA PRIVATE KEY-----',b'-----BEGIN ENCRYPTED PRIVATE KEY-----',b'ghp_',b'github_pat_'))
+                      target=destination/p
+                      target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data)
+              package=destination/'LGWebOSStage1Proof' if key=='lg' else destination
+              if key=='lg':
+                  files={p:s for s,p in (line.split('  ',1) for line in (package/'SHA256SUMS.txt').read_text().splitlines())}
+                  unlisted='SHA256SUMS.txt'
+              else:
+                  manifest=json.loads((package/'manifest.json').read_text())
+                  assert manifest['B34_modified'] is False and manifest['physical_tv'] is False and manifest['swift_compiled'] is False
+                  files=manifest['files'];unlisted='manifest.json'
+              actual={str(p.relative_to(package)):sha(p.read_bytes()) for p in package.rglob('*') if p.is_file() and p.name!=unlisted}
+              assert actual==files,(key,set(actual)^set(files))
+              methods=[]
+              for p in (package/'Tests').rglob('*.swift'):
+                  methods+=re.findall(r'\bfunc (test[A-Za-z0-9_]+)\s*\(',p.read_text())
+              assert len(methods)==len(set(methods))==({'lg':9,'samsung':6}[key])
+              (root/(key+'-expected-tests.json')).write_text(json.dumps(sorted(methods)))
+              print('VERIFIED exact',key,'source ZIP',sha(raw),'file hashes',len(actual),'required native test methods',len(methods))
+          PY
+      - name: Select available iPhone iOS simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
+          test -n "$udid"
+          echo "BRIDGE_SIM_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$udid" -b
+      - name: Compile and run both exact SwiftPM native iOS simulator suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/tv-bridge-proof"
+          failed=0
+          for key in samsung lg; do
+              if [ "$key" = lg ]; then package="$root/lg/LGWebOSStage1Proof"; name=LGWebOSStage1Proof; else package="$root/samsung"; name=SamsungTizenStage1; fi
+              echo "::group::$name exact native simulator suite"
+              cd "$package"
+              if ! xcodebuild -list -json > "$root/$key-schemes.json"; then
+                  echo "ERROR: $name package scheme enumeration failed"; failed=1
+                  echo "::endgroup::"; continue
+              fi
+              if ! scheme=$(python3 - "$root/$key-schemes.json" "$name" <<'PY'
+          import json,sys
+          obj=json.load(open(sys.argv[1]));name=sys.argv[2]
+          schemes=set()
+          def collect(x):
+              if isinstance(x,dict):
+                  for k,v in x.items():
+                      if k=="schemes" and isinstance(v,list):schemes.update(v)
+                      else:collect(v)
+              elif isinstance(x,list):
+                  for v in x:collect(v)
+          collect(obj)
+          expected=[x for x in [name,name+"-Package"] if x in schemes]
+          assert expected,(schemes,name)
+          print(expected[0])
+          PY
+              ); then
+                  echo "ERROR: $name exact scheme missing"; failed=1
+                  echo "::endgroup::"; continue
+              fi
+              set +e
+              xcodebuild test -scheme "$scheme" -destination "platform=iOS Simulator,id=$BRIDGE_SIM_UDID" -derivedDataPath "$root/$key-derived" -resultBundlePath "$root/$key.xcresult" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 180 CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual SWIFT_VERSION=5.0 2>&1 | tee "$root/$key-test.log"
+              status=${PIPESTATUS[0]}
+              set -e
+              if [ "$status" -ne 0 ]; then
+                  echo "ERROR: $name native simulator compilation/test failed ($status)"
+                  failed=1
+              else
+                  if ! xcrun xcresulttool get test-results summary --path "$root/$key.xcresult" > "$root/$key-summary.json" ||
+                     ! xcrun xcresulttool get test-results tests --path "$root/$key.xcresult" > "$root/$key-test-tree.json"; then
+                      echo "ERROR: $name native result inspection failed"; failed=1
+                      echo "::endgroup::"; continue
+                  fi
+                  if ! python3 - "$root/$key-expected-tests.json" "$root/$key-summary.json" "$root/$key-test-tree.json" "$name" <<'PY'
+          import sys,json
+          expected=set(json.load(open(sys.argv[1])))
+          summary=json.load(open(sys.argv[2]));tree=json.load(open(sys.argv[3]))
+          name=sys.argv[4]
+          print(name,'native result summary:',json.dumps(summary,sort_keys=True))
+          assert summary.get('passedTests')==len(expected),summary
+          assert summary.get('failedTests')==0 and summary.get('skippedTests',0)==0,summary
+          seen=set()
+          def walk(x):
+              if isinstance(x,dict):
+                  if x.get('result')=='Passed':
+                      for k in ('name','nodeIdentifier','nodeIdentifierURL'):
+                          v=x.get(k)
+                          if isinstance(v,str):
+                              for method in expected:
+                                  if method in v:seen.add(method)
+                  for v in x.values():walk(v)
+              elif isinstance(x,list):
+                  for v in x:walk(v)
+          walk(tree)
+          assert seen==expected,(name,sorted(expected-seen))
+          print('NATIVE PASS',name,len(seen),'authored test methods:',','.join(sorted(seen)))
+          PY
+                  then
+                      echo "ERROR: $name native exact test results did not satisfy required gate"; failed=1
+                  fi
+              fi
+              echo "::endgroup::" 
+          done
+          test "$failed" -eq 0
+          echo "Both isolated native simulator suites passed. No physical TV, IPA, deployment, signing certificate, artifact upload, production code or release."
